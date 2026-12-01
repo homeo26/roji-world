@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { EMOTES } from '../kid.js';
-import { HAIRSTYLES, OUTFITS_BY, DEFAULT_LOOKS } from '../looks.js';
+import { DEFAULT_LOOKS, packLook, unpackLook } from '../looks.js';
 import { clamp, dampAngle } from '../util.js';
 import { RADIUS } from '../engine/movement.js';
 
@@ -10,8 +10,6 @@ import { RADIUS } from '../engine/movement.js';
 
 export const POSES = new Set(['stand', 'sit', 'sleep', 'ride', 'drive', 'swim', 'ski', 'bike', 'scoot', 'run', 'hang']);
 const MOUNTS = new Set(['none', 'car', 'pony', 'scooter']);
-const HEX = /^#[0-9a-fA-F]{6}$/;
-const LOOK_COLOURS = ['skin', 'hair', 'top', 'bottom', 'shoes', 'accent'];
 const SEAT_DRIVE = new THREE.Vector3(0.33, 0.66, -0.25);
 const SEAT_RIDE = new THREE.Vector3(-0.33, 0.66, -0.25);
 const SEAT_PONY = new THREE.Vector3(0, 1.1, -0.02);
@@ -43,24 +41,13 @@ export function cleanState(v, who) {
 }
 
 // The wardrobe look in a state, kept inside that kid's own wardrobe
+// The other player's look: checked and kept within their own wardrobe by src/looks.js
 export function cleanLook(str, id) {
-  let o;
-  try {
-    o = JSON.parse(str);
-  } catch {
-    return null;
-  }
-  if (!o || typeof o !== 'object') return null;
-  const base = DEFAULT_LOOKS[id];
-  const L = { ...base };
-  for (const k of LOOK_COLOURS) if (typeof o[k] === 'string' && HEX.test(o[k])) L[k] = o[k];
-  if (HAIRSTYLES[base.gender].includes(o.hairstyle)) L.hairstyle = o.hairstyle;
-  if (OUTFITS_BY[base.gender].includes(o.outfit)) L.outfit = o.outfit;
-  return L;
+  return DEFAULT_LOOKS[id] ? unpackLook(str, id) : null;
 }
 
 // What of a look goes over the wire
-export const lookString = (L) => JSON.stringify(Object.fromEntries(['hairstyle', 'outfit', ...LOOK_COLOURS].filter((k) => L[k]).map((k) => [k, L[k]])));
+export const lookString = (L) => packLook(L);
 
 const lerpAngle = (a, b, k) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k;
 
