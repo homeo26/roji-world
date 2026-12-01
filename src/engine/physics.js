@@ -56,6 +56,12 @@ export class Physics {
     const list = this.colliders;
     for (let i = 0; i < list.length; i++) {
       const c = list[i];
+      // Things that move every frame (the car) are always checked instead of filed in the grid, so the
+      // grid never has to be rebuilt while they move
+      if (c.dynamic) {
+        this.big.push(i);
+        continue;
+      }
       const ex = c.type === 'circle' ? c.r : c.hw;
       const ez = c.type === 'circle' ? c.r : c.hd;
       const x0 = Math.floor((c.x - ex) / cell);

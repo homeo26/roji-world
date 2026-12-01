@@ -6,7 +6,8 @@ import { STOPS } from './config.js';
 import { World, islandSdf, PADS, FUTURE, CAR_SPOT } from './world.js';
 import { Station, BUILDERS, makePony } from './stations.js';
 import { makeScooter } from './scooter.js';
-import { installTextureMemory, releaseCanvases, releaseGeometry } from './engine/texmem.js';
+import { BigMap } from './bigmap.js';
+import { installTextureMemory, releaseCanvases, releaseGeometry, warmPlace } from './engine/texmem.js';
 import { buildYumYum, buildPlaza } from './places.js';
 import { Kid } from './kid.js';
 import { Car } from './car.js';
@@ -392,7 +393,7 @@ car.yaw = CAR.yaw;
 car.root.position.set(CAR.x, 0, CAR.z);
 car.root.rotation.y = car.yaw;
 scene.add(car.root);
-const carCollider = { type: 'circle', x: CAR.x, z: CAR.z, r: 1.1, isCar: true, h: 1.25 };
+const carCollider = { type: 'circle', x: CAR.x, z: CAR.z, r: 1.1, isCar: true, h: 1.25, dynamic: true };
 world.addCollider(carCollider);
 
 // ------------------------------------------------------------------ beach balls
@@ -583,6 +584,25 @@ ui.setSound(sound.muted);
 ui.setPlayer(looks[playerId], looks[otherId(playerId)]);
 const minimap = new Minimap(document.getElementById('minimap'), world, stations);
 minimap.places = spaces.places.map((s) => ({ x: s.origin.x, z: s.origin.z, w: s.size.w, d: s.size.d, color: s.stop.color || '#21a99a' }));
+// Tap or click the minimap for the whole island; tap a place there to walk to it
+const bigMap = new BigMap({
+  world,
+  stations,
+  places: () => minimap.places,
+  state: () => ({
+    me: mount?.type === 'car' ? car.root.position : P().pos,
+    yaw: mount?.type === 'car' ? car.yaw : P().yaw,
+    other: C().pos,
+    car: car.root.position,
+    stamps,
+    inside: !!spaces.inside,
+  }),
+  onGo: (id) => {
+    if (mount) dismount();
+    travelTo(id);
+  },
+});
+document.getElementById('minimap').addEventListener('click', () => started && bigMap.show());
 const toast = (t, ms) => ui.toast(t, ms);
 
 // ------------------------------------------------------------------ hotspots
@@ -918,7 +938,6 @@ function onlineHooks() {
     moveCarCollider: (x, z) => {
       carCollider.x = x;
       carCollider.z = z;
-      physics.dirty = true;
     },
     refreshLooks: (save = false) => {
       ui.setPlayer(looks[playerId], looks[otherId(playerId)]);
@@ -1412,16 +1431,29 @@ function cullPlaces() {
   spaces.cull(viewFrustum, shadow);
 }
 
+const placeView = { pos: camera.position, far: 120 }; // places past the fog from the camera are not drawn
+const carVel = new THREE.Vector3();
+let carWide = 0;
+const sunBasis = new THREE.Matrix4();
+const sunRight = new THREE.Vector3();
+const sunUp = new THREE.Vector3();
+const sunCenter = new THREE.Vector3();
+const ORIGIN = new THREE.Vector3();
 function updateCamera(dt, t) {
   const p = P();
   const target = mount?.type === 'car' ? car.root.position : mount?.type === 'pony' ? mount.ctl.pony.root.position : p.pos;
-  const vel = mount?.type === 'car' ? new THREE.Vector3(Math.sin(car.yaw) * car.speed, 0, Math.cos(car.yaw) * car.speed) : p.vel;
+  // In the car the look-ahead and the zoom follow a smoothed speed, so a bump or a brake does not make
+  // the camera jump
+  if (mount?.type === 'car') carVel.lerp(lookTmp.set(Math.sin(car.yaw) * car.speed, 0, Math.cos(car.yaw) * car.speed), 1 - Math.exp(-2.5 * dt));
+  else carVel.set(0, 0, 0);
+  carWide = damp(carWide, mount?.type === 'car' ? clamp(carVel.length() / 24, 0, 1) * 0.18 : 0, 2, dt);
+  const vel = mount?.type === 'car' ? carVel : p.vel;
   const lead = mount?.type === 'car' ? 0.45 : 0.22;
   desiredLook.set(target.x + vel.x * lead, 0.9 + (mount ? 0 : p.y * 0.5), target.z + vel.z * lead);
   let z = zoom * aspectZoom();
   const inside = spaces.inside;
   offset.lerp(inside ? OFFSET_IN : OFFSET_OUT, 1 - Math.exp(-4 * dt));
-  if (mount?.type === 'car') z *= 1.3 + clamp(Math.abs(car.speed) / 24, 0, 1) * 0.25; // a wider view at speed
+  if (mount?.type === 'car') z *= 1.3 + carWide; // a little wider at speed
   if (mount?.type === 'pony') z *= 1.1;
   if (scooting) z *= 1.08;
   if (currentStation && !mount && !spaces.byId[currentStation.stop.id]) {
@@ -1465,8 +1497,18 @@ function updateCamera(dt, t) {
   lookTmp.lerpVectors(introLook, camLook, k);
   camera.lookAt(lookTmp);
   const center = k > 0.5 ? camLook : introLook;
-  sun.position.copy(center).add(SUN_OFFSET);
-  sun.target.position.copy(center);
+  // The shadow box moves in whole shadow-map pixels, so shadows stay put instead of shimmering while the
+  // camera glides (snapped along the light's own right and up axes)
+  const sc = sun.shadow.camera;
+  const texel = (sc.right - sc.left) / sun.shadow.mapSize.x;
+  sunBasis.lookAt(SUN_OFFSET, ORIGIN, sun.up);
+  sunRight.setFromMatrixColumn(sunBasis, 0);
+  sunUp.setFromMatrixColumn(sunBasis, 1);
+  const r0 = center.dot(sunRight);
+  const u0 = center.dot(sunUp);
+  sunCenter.copy(center).addScaledVector(sunRight, Math.round(r0 / texel) * texel - r0).addScaledVector(sunUp, Math.round(u0 / texel) * texel - u0);
+  sun.position.copy(sunCenter).add(SUN_OFFSET);
+  sun.target.position.copy(sunCenter);
 }
 
 // ------------------------------------------------------------------ start screen
@@ -1631,7 +1673,6 @@ function updatePlayer(dt, ax) {
     } else car.speed = fwd;
     carCollider.x = cp.x;
     carCollider.z = cp.z;
-    physics.dirty = true; // the car's own collider moves faster than the grid's margin
     car.update(dt, elapsed);
     sound.engineSpeed(car.speed);
     p.pos.copy(cp);
@@ -2074,7 +2115,13 @@ function frame() {
   if (frameCount % 300 === 150) releaseCanvases(scene); // new rooms and redrawn boards let go of their canvases too
 
   world.update(dt, t);
-  spaces.update(dt, t, P().pos);
+  placeView.far = scene.fog ? scene.fog.far : 120;
+  spaces.update(dt, t, P().pos, placeView);
+  // One town object every other frame goes to the GPU from the start screen on, so none of them stalls a frame later
+  // when it first comes into view
+  if (!spaces.inside && frameCount > 3 && frameCount % 2 === 0) {
+    if (warmPlace(scene, camera)) releaseCanvases(scene);
+  }
   if (!arena.active) game.life.emit('tick', dt, t);
   fx.update(dt, t);
   updateCamera(dt, t);

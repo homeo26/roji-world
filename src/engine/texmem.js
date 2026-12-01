@@ -114,3 +114,53 @@ export function releaseGeometry(root) {
   return n;
 }
 
+
+// Warm-up: a place far from the start is only sent to the GPU (its meshes uploaded, its textures made)
+// the first time it comes into view, which stalls that frame while you drive or walk into it. warmPlace
+// draws a few town objects at a time (places, stops, trees...) into a single pixel of the screen with the real lights, shadows and shaders, so that
+// work happens one place at a time on the start screen instead (the next frame paints over the pixel).
+// Returns false when nothing was left to warm.
+const scissor = new THREE.Vector4();
+const viewport = new THREE.Vector4();
+const warmed = new WeakSet();
+const isLight = (o) => o.isLight || o.isCamera || o.type === 'Object3D' && !o.children.length;
+export function warmPlace(scene, camera) {
+  if (!renderer) return false;
+  const kids = scene.children;
+  const batch = new Set();
+  for (const o of kids) {
+    if (batch.size >= 24) break;
+    if (!warmed.has(o) && !isLight(o)) batch.add(o);
+  }
+  if (!batch.size) return false;
+  const vis = kids.map((o) => o.visible);
+  const culled = [];
+  kids.forEach((o) => (o.visible = isLight(o) || batch.has(o)));
+  for (const o of batch) {
+    warmed.add(o);
+    o.traverse((c) => {
+      if (c.frustumCulled) {
+        c.frustumCulled = false;
+        culled.push(c);
+      }
+    });
+  }
+  const clear = renderer.autoClear;
+  const test = renderer.getScissorTest();
+  renderer.getScissor(scissor);
+  renderer.getViewport(viewport);
+  renderer.autoClear = false;
+  try {
+    renderer.setScissorTest(true);
+    renderer.setScissor(0, 0, 1, 1);
+    renderer.render(scene, camera);
+  } finally {
+    renderer.setScissor(scissor);
+    renderer.setScissorTest(test);
+    renderer.setViewport(viewport);
+    renderer.autoClear = clear;
+    for (const o of culled) o.frustumCulled = true;
+    kids.forEach((o, i) => (o.visible = vis[i]));
+  }
+  return true;
+}

@@ -318,7 +318,9 @@ export class Spaces {
     }
   }
 
-  update(dt, t, playerPos) {
+  // view: { pos, far } the camera position and the distance where the fog hides everything. A place is only
+  // skipped once it is fully in the fog as seen from the camera, so it never pops in or out in plain view.
+  update(dt, t, playerPos, view = null) {
     for (const rec of Object.values(this.interiors)) if (rec.space) rec.space.inst.group.visible = rec.space === this.inside;
     if (this.inside) {
       this.cutaway(this.inside, playerPos, dt);
@@ -329,7 +331,7 @@ export class Spaces {
       const dx = Math.abs(playerPos.x - s.origin.x) - s.size.w / 2;
       const dz = Math.abs(playerPos.z - s.origin.z) - s.size.d / 2;
       // Far away (beyond the fog and the camera's reach): skip drawing it at all
-      s.inst.group.visible = dx < 58 && dz < 52;
+      s.inst.group.visible = view ? s.bounds.distanceToPoint(view.pos) < view.far : dx < 58 && dz < 52;
       if (!s.inst.update) continue;
       const near = dx < 45 && dz < 40;
       if (near || s.inst.alwaysUpdate) s.inst.update(dt, t, s.api);
