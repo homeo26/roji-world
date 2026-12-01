@@ -1,0 +1,319 @@
+/* Wardrobe (src/looks/wardrobe.js), on the left sheet #wardrobe. Desktop: one column. Phones in
+   landscape: the preview on the left, the choices on the right, every button at least 44 px. */
+
+#wardrobe.wd-on {
+  width: min(460px, calc(100vw - 24px));
+  padding: 14px 16px 12px;
+}
+#wardrobe .wd {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+  min-height: 0;
+}
+#wardrobe .wd-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+#wardrobe .wd-head h3 {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 1.2rem;
+}
+#wardrobe .wd-left {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: none;
+}
+#wardrobe .wd-stage {
+  position: relative;
+  height: clamp(170px, 30vh, 250px);
+  border-radius: 18px;
+  overflow: hidden;
+  background: radial-gradient(120% 90% at 50% 18%, #fff9fb 0%, #ffeef3 55%, #fde1e9 100%);
+  box-shadow: inset 0 0 0 1px rgba(239, 91, 111, 0.12);
+}
+#wardrobe .wd-stage canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+}
+#wardrobe .wd-stage canvas:active {
+  cursor: grabbing;
+}
+#wardrobe .wd-stage.wd-noview canvas {
+  visibility: hidden;
+}
+#wardrobe .wd-moves {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+#wardrobe .wd-move {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--ink);
+  box-shadow: 0 2px 8px rgba(52, 40, 70, 0.16);
+  cursor: pointer;
+}
+#wardrobe .wd-move.on {
+  background: var(--rose);
+  color: #fff;
+}
+#wardrobe .wd-hint {
+  position: absolute;
+  left: 10px;
+  bottom: 8px;
+  font-size: 0.75rem;
+  color: var(--ink-soft);
+  background: rgba(255, 255, 255, 0.75);
+  border-radius: 999px;
+  padding: 2px 8px;
+  pointer-events: none;
+  transition: opacity 0.4s;
+}
+#wardrobe .wd-stage.wd-dragged .wd-hint {
+  opacity: 0;
+}
+#wardrobe .wd-kids {
+  display: flex;
+  gap: 8px;
+  order: -1;
+}
+#wardrobe .wd-kid {
+  flex: 1;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px 4px 5px;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: var(--paper-2);
+  color: var(--ink);
+  font: 600 0.95rem var(--font);
+  cursor: pointer;
+}
+#wardrobe .wd-kid.on {
+  border-color: var(--rose);
+  background: #fff;
+}
+#wardrobe .wd-cats {
+  display: flex;
+  gap: 6px;
+  flex: none;
+}
+#wardrobe .wd-cat {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 4px 2px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--paper-2);
+  color: var(--ink-soft);
+  font: 600 0.78rem var(--font);
+  cursor: pointer;
+}
+#wardrobe .wd-cat span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#wardrobe .wd-cat.on {
+  background: var(--ink);
+  color: #fff;
+}
+#wardrobe .wd-close2 {
+  display: none;
+}
+#wardrobe .wd-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0 4px 6px 2px;
+  -webkit-overflow-scrolling: touch;
+}
+#wardrobe .wd-sec h4 {
+  margin: 10px 0 6px;
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-soft);
+}
+#wardrobe .wd-chips,
+#wardrobe .wd-sws {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+#wardrobe .wd-chip {
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  border-radius: 999px;
+  padding: 6px 13px;
+  background: var(--paper-2);
+  color: var(--ink);
+  font: 500 0.88rem var(--font);
+  cursor: pointer;
+}
+#wardrobe .wd-chip.on {
+  background: var(--ink);
+  color: #fff;
+}
+#wardrobe .wd-tog.on {
+  background: var(--rose);
+}
+#wardrobe .wd-sw {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 3px solid #fff;
+  background: var(--sw);
+  box-shadow: 0 0 0 1px var(--line, rgba(59, 43, 63, 0.16));
+  cursor: pointer;
+  padding: 0;
+}
+#wardrobe .wd-sw.on {
+  box-shadow: 0 0 0 3px var(--ink);
+}
+#wardrobe .wd-note {
+  margin: 10px 2px;
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+}
+#wardrobe .wd-foot {
+  display: flex;
+  gap: 8px;
+  flex: none;
+}
+#wardrobe .wd-btn {
+  flex: 1;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 0;
+}
+#wardrobe button:focus-visible {
+  outline: 3px solid var(--rose);
+  outline-offset: 2px;
+}
+
+/* Touch screens: bigger targets everywhere */
+body.touch #wardrobe .wd-chip {
+  min-height: 44px;
+  padding: 8px 15px;
+}
+body.touch #wardrobe .wd-sw {
+  width: 44px;
+  height: 44px;
+}
+body.touch #wardrobe .wd-move {
+  width: 44px;
+  height: 44px;
+}
+body.touch #wardrobe .wd-chips,
+body.touch #wardrobe .wd-sws {
+  gap: 8px;
+}
+
+/* Phones in landscape: preview and kid tabs on the left, the choices on the right */
+@media (max-height: 520px) {
+  #wardrobe.wd-on {
+    top: 8px;
+    bottom: 8px;
+    left: max(8px, env(safe-area-inset-left));
+    width: min(600px, 72vw, calc(100vw - 24px));
+    padding: 8px 10px 8px 8px;
+    border-radius: 20px;
+  }
+  #wardrobe .wd {
+    display: grid;
+    grid-template-columns: minmax(150px, 36%) 1fr;
+    grid-template-rows: auto 1fr auto;
+    grid-template-areas: 'left cats' 'left scroll' 'left foot';
+    column-gap: 10px;
+    row-gap: 6px;
+  }
+  #wardrobe .wd-head {
+    display: none;
+  }
+  #wardrobe .wd-left {
+    grid-area: left;
+    min-height: 0;
+    gap: 6px;
+  }
+  #wardrobe .wd-stage {
+    flex: 1;
+    height: auto;
+    min-height: 0;
+  }
+  #wardrobe .wd-kids {
+    order: 0;
+    gap: 6px;
+  }
+  #wardrobe .wd-kid {
+    justify-content: center;
+    padding: 3px 6px;
+    gap: 4px;
+    font-size: 0.82rem;
+  }
+  #wardrobe .wd-kid .avatar {
+    width: 30px;
+    height: 30px;
+  }
+  #wardrobe .wd-cats {
+    grid-area: cats;
+  }
+  #wardrobe .wd-close2 {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 44px;
+    height: 44px;
+  }
+  #wardrobe .wd-scroll {
+    grid-area: scroll;
+  }
+  #wardrobe .wd-foot {
+    grid-area: foot;
+  }
+  #wardrobe .wd-btn {
+    min-height: 44px;
+    padding: 4px 10px;
+  }
+  #wardrobe .wd-sec h4 {
+    margin: 8px 0 5px;
+  }
+  #wardrobe .wd-hint {
+    display: none;
+  }
+}

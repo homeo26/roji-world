@@ -2,7 +2,6 @@ import { svgIcon, ICONS } from './icons.js';
 import { STOPS } from './config.js';
 import { avatar } from './games/avatar.js';
 import { EMOTES } from './kid.js';
-import { HAIRSTYLES, HAIRSTYLE_NAMES, OUTFITS_BY, OUTFIT_NAMES, PALETTE, DEFAULT_LOOKS } from './looks.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -628,60 +627,22 @@ export class UI {
   }
 
   // ---------------------------------------------------------------- wardrobe
+  // The wardrobe itself (a turning 3D preview, Clothes, Hair, Face and Accessories) is
+  // src/looks/wardrobe.js, loaded the first time it opens.
   openWardrobe(looks, editing, onChange, onClose) {
     const el = $('wardrobe');
     this.wardrobeState = { looks, editing, onChange, onClose };
-    this.renderWardrobe();
     el.classList.remove('hidden');
     document.body.classList.add('wardrobe-open');
+    this.renderWardrobe();
   }
 
   renderWardrobe() {
-    const { looks, editing, onChange, onClose } = this.wardrobeState;
-    const L = looks[editing];
-    const el = $('wardrobe');
-    const sw = (field, colors) =>
-      `<div class="swatches">${colors.map((c) => `<button class="sw ${L[field] === c ? 'on' : ''}" style="--sw:${c}" data-w="${field}:${c}" aria-label="${field} ${c}"></button>`).join('')}</div>`;
-    const chips = (field, items, names) =>
-      `<div class="chips">${items.map((v) => `<button class="wchip ${L[field] === v ? 'on' : ''}" data-w="${field}:${v}">${esc(names[v])}</button>`).join('')}</div>`;
-    const styles = HAIRSTYLES[L.gender];
-    el.innerHTML = `
-      <div class="sheet-head"><h3>${svgIcon('shirt', 22)} Wardrobe</h3><button class="round small" data-w="close:" aria-label="Close">${svgIcon('close', 16)}</button></div>
-      <div class="w-tabs">${['roji', 'homama'].map((id) => `<button class="w-tab ${id === editing ? 'on' : ''}" data-w="tab:${id}">${avatar(looks[id], 40)}<span>${esc(looks[id].name)}</span></button>`).join('')}</div>
-      <div class="w-scroll">
-        <h4>Haircut</h4>${chips('hairstyle', styles, HAIRSTYLE_NAMES)}
-        <h4>Hair colour</h4>${sw('hair', PALETTE.hair)}
-        <h4>Outfit</h4>${chips('outfit', OUTFITS_BY[L.gender], OUTFIT_NAMES)}
-        <h4>${L.outfit === 'dress' ? 'Dress colour' : 'Top colour'}</h4>${sw('top', PALETTE.clothes)}
-        ${L.outfit === 'dress' ? '' : `<h4>${L.outfit === 'skirt' ? 'Skirt colour' : 'Trousers colour'}</h4>${sw('bottom', PALETTE.clothes)}`}
-        <h4>Shoes</h4>${sw('shoes', PALETTE.shoes)}
-        <h4>Bow and ties</h4>${sw('accent', ['#ff7fa3', '#ffd166', '#7fd3ff', '#b9a6ff', '#ffffff', '#e5484d', '#3fbf7f'])}
-        <h4>Skin</h4>${sw('skin', PALETTE.skin)}
-        <button class="btn ghost" data-w="reset:">Back to ${esc(L.name)}'s usual look</button>
-      </div>`;
-    el.onclick = (e) => {
-      const b = e.target.closest('[data-w]');
-      if (!b) return;
-      const [field, value] = b.dataset.w.split(/:(.*)/s);
-      if (field === 'close') {
-        el.classList.add('hidden');
-        document.body.classList.remove('wardrobe-open');
-        onClose();
-        return;
-      }
-      if (field === 'tab') {
-        this.wardrobeState.editing = value;
-        onChange(value, null);
-      } else if (field === 'reset') {
-        looks[editing] = { ...DEFAULT_LOOKS[editing] };
-        onChange(editing, looks[editing]);
-      } else {
-        looks[editing] = { ...looks[editing], [field]: value };
-        if (field === 'outfit' && value === 'dress') looks[editing].bottom = looks[editing].top;
-        onChange(editing, looks[editing]);
-      }
-      this.renderWardrobe();
-    };
+    this.wardrobeMod ||= import('./looks/wardrobe.js');
+    this.wardrobeMod.then((m) => {
+      if ($('wardrobe').classList.contains('hidden')) return;
+      m.renderWardrobe($('wardrobe'), this.wardrobeState, () => this.closeWardrobe());
+    });
   }
 
   closeWardrobe() {
@@ -689,6 +650,7 @@ export class UI {
     if (el.classList.contains('hidden')) return false;
     el.classList.add('hidden');
     document.body.classList.remove('wardrobe-open');
+    this.wardrobeMod?.then((m) => m.closeWardrobe());
     this.wardrobeState?.onClose();
     return true;
   }
