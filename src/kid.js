@@ -241,8 +241,12 @@ export class Kid {
     const hair = hairMat(L.hair);
     const accent = mat(L.accent || '#ff7fa3', { rough: 0.5 });
     const B = this.body;
-    // Long hair hangs a little further back over a hood or a backpack
-    this.backPush = (F.acc.bunnybag || F.acc.backpack ? 0.06 : 0) + (F.design === 'hoodiedress' || F.design === 'cosy' ? 0.04 : 0);
+    // Hair down the back hangs a little further back over a hood or a backpack. Long hair would then hide
+    // the backpack, so with long or wavy hair the backpack sits over the hair instead
+    const bag = !!(F.acc.bunnybag || F.acc.backpack);
+    const hoodPush = F.design === 'hoodiedress' || F.design === 'cosy' ? 0.04 : 0;
+    this.bagOverHair = bag && (L.hairstyle === 'long' || L.hairstyle === 'wavy') ? 0.15 + hoodPush : 0;
+    this.backPush = (bag && !this.bagOverHair ? 0.06 : 0) + hoodPush;
 
     // Legs, torso, arms and clothes (sets legs, arms, torso, skirts, armRest)
     buildBody(this, L, F);
@@ -259,7 +263,11 @@ export class Kid {
     const R = 0.3;
     buildSkull(this, F, skin, HC, R);
     this.tails = [];
+    const bare = new Set(this.head.children);
     buildHair(this, L.hairstyle, hair, accent, HC, L);
+    // Everything the hair (or a headscarf) added to the head, for a hat to press in under its crown
+    this.hairPieces = [];
+    for (const o of this.head.children) if (!bare.has(o)) o.traverse((m) => m.isMesh && this.hairPieces.push(m));
     buildFeatures(this, L, F, HC, R);
     // kid.bow: everything worn on the head (places hide it, bow.visible = false, under a hat)
     buildAccessories(this, L, F, HC);
