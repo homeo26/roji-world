@@ -12,6 +12,7 @@ import {
   PATTERNS,
   PATTERN_NAMES,
   FACE_OPTIONS,
+  MOOD_MOUTH,
   ACCESSORIES,
   ACCESSORIES_BY,
   PALETTE,
@@ -164,14 +165,17 @@ class Wardrobe {
       if (L.hairstyle === 'hijab') html += sec('Eyebrows', sw('hair', PALETTE.hair, L.hair, 'Eyebrow colour'));
     } else if (this.cat === 'face') {
       const O = FACE_OPTIONS;
+      html += sec('Mood', chips('mood', Object.keys(O.mood), O.mood, F.mood));
       html += sec('Face shape', chips('face', Object.keys(O.face), O.face, F.face));
       html += sec('Skin', sw('skin', PALETTE.skin, L.skin, 'Skin'));
       html += sec('Eyes', chips('eyes', Object.keys(O.eyes), O.eyes, F.eyes));
+      html += sec('Eye size', chips('eyeSize', Object.keys(O.eyeSize), O.eyeSize, F.eyeSize));
       html += sec('Eye colour', sw('eyeColor', PALETTE.eyes, F.eyeColor, 'Eye colour'));
       html += sec('Lashes', chips('lashes', ['on', 'off'], { on: 'On', off: 'Off' }, F.lashes ? 'on' : 'off'));
       html += sec('Eyebrows', chips('brows', Object.keys(O.brows), O.brows, F.brows));
       html += sec('Nose', chips('nose', Object.keys(O.nose), O.nose, F.nose));
-      html += sec('Mouth', chips('mouth', Object.keys(O.mouth), O.mouth, F.mouth));
+      if (MOOD_MOUTH[F.mood]) html += sec('Mouth', `<p class="wd-note">The ${esc(O.mood[F.mood])} mood has its own mouth. Pick Smiling or Wink to choose one.</p>`);
+      else html += sec('Mouth', chips('mouth', Object.keys(O.mouth), O.mouth, F.mouth));
       html += sec('Lips', sw('lips', PALETTE.lips, F.lips, 'Lips'));
       html += sec('Blush', chips('blush', Object.keys(O.blush), O.blush, F.blush));
       html += sec('Freckles', chips('freckles', Object.keys(O.freckles), O.freckles, F.freckles));

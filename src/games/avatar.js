@@ -2,7 +2,7 @@
 // avatar(look, size): the look from looks.js with everything the wardrobe sets (resolveLook): face shape,
 // eyes, brows, nose, mouth, blush, freckles, glasses, every hairstyle, the outfit's neckline and print,
 // and the accessories that show in a head-and-shoulders picture.
-import { resolveLook } from '../looks.js';
+import { resolveLook, MOOD_MOUTH } from '../looks.js';
 
 function shade(hex, k) {
   const n = parseInt(hex.slice(1), 16);
@@ -186,10 +186,15 @@ function eyes(F, girl) {
   const iris = colored ? F.eyeColor : '#5b3a2b';
   const ring = colored ? shade(F.eyeColor, 0.32) : '#1d130f';
   let s = '';
+  const mood = F.mood || 'smile';
+  const S = ({ small: 0.8, normal: 1, big: 1.25 }[F.eyeSize] || 1) * (mood === 'surprised' ? 1.1 : 1);
   for (const [i, x] of EYE_X.entries()) {
-    const side = i ? 1 : -1; // outer corner direction
+    const side = i ? 1 : -1; // outer corner direction (the eye on the right is the kid's left)
     const y = 59;
-    switch (F.eyes) {
+    // Happy closes both eyes into smiling arcs; a wink closes the kid's left eye
+    const shape = mood === 'happy' || (mood === 'wink' && side === 1) ? 'happy' : F.eyes;
+    s += `<g transform="translate(${x} ${y}) scale(${S}) translate(${-x} ${-y})">`;
+    switch (shape) {
       case 'sparkle':
         s += `<ellipse cx="${x}" cy="${y}" rx="4.5" ry="5.8" fill="${ring}"/><ellipse cx="${x}" cy="${y + 0.8}" rx="3.2" ry="3.9" fill="${iris}"/><ellipse cx="${x}" cy="${y + 0.4}" rx="1.7" ry="2.2" fill="#1d130f"/><circle cx="${x + 1.5 * side}" cy="${y - 2.2}" r="1.5" fill="#fff"/><circle cx="${x - 1.3 * side}" cy="${y + 2.4}" r=".8" fill="#fff"/>`;
         break;
@@ -208,31 +213,66 @@ function eyes(F, girl) {
       default:
         s += `<ellipse cx="${x}" cy="${y}" rx="3.8" ry="4.8" fill="${ring}"/>${colored ? `<ellipse cx="${x}" cy="${y + 0.6}" rx="2.6" ry="3.3" fill="${iris}"/><ellipse cx="${x}" cy="${y + 0.4}" rx="1.4" ry="1.8" fill="#1d130f"/>` : ''}<circle cx="${x + 1.4 * side}" cy="${y - 1.8}" r="1.3" fill="#fff"/>`;
     }
-    if (F.lashes && F.eyes !== 'happy') {
-      const top = { sparkle: 6.2, almond: 3.6, sleepy: 0.6, dot: 3.2, classic: 5.1 }[F.eyes] ?? 5.1;
+    const lid = LIDS[mood] && RING[shape] ? eyeLid(x, y, side, RING[shape], LIDS[mood], skinOf(F)) : '';
+    s += lid;
+    if (F.lashes && shape !== 'happy' && !lid) {
+      const top = { sparkle: 6.2, almond: 3.6, sleepy: 0.6, dot: 3.2, classic: 5.1 }[shape] ?? 5.1;
       s += `<path d="M${x - 3.6} ${y - top + 1.4} Q${x} ${y - top - 0.8} ${x + 3.6} ${y - top + 1.4}" fill="none" stroke="#1d130f" stroke-width="1.3" stroke-linecap="round"/><path d="M${x + 3.6 * side} ${y - top + 1.4} L${x + 5.4 * side} ${y - top - 0.4}" stroke="#1d130f" stroke-width="1.2" stroke-linecap="round"/>`;
-    } else if (F.lashes && girl) {
-      s += `<path d="M${x + 4 * side} ${y + 1.5} L${x + 5.6 * side} ${y - 0.2}" stroke="#1d130f" stroke-width="1.2" stroke-linecap="round"/>`;
+    } else if (F.lashes && (girl || lid)) {
+      s += `<path d="M${x + 4 * side} ${y + (lid ? -0.5 : 1.5)} L${x + 5.6 * side} ${y - (lid ? 2.2 : 0.2)}" stroke="#1d130f" stroke-width="1.2" stroke-linecap="round"/>`;
     }
+    s += '</g>';
   }
   return s;
 }
 
+// Each open eye's half width and height in the portrait, and the eyelid each mood draws over it: its
+// edge crosses the eye's middle at c (share of the half height) and slopes by k (+ rising outward)
+const RING = { classic: [3.8, 4.8], sparkle: [4.5, 5.8], dot: [2.6, 2.9] };
+const LIDS = { sad: { c: 0.32, k: -0.5, rim: true }, angry: { c: 0.2, k: 0.62, rim: true }, calm: { c: 0.42, k: 0, rim: true }, shy: { c: 0.55, k: -0.15, rim: false } };
+const skinOf = (F) => F.skin || '#f8dccb';
+
+function eyeLid(cx, cy, side, [rx0, ry0], lid, skin) {
+  const rx = rx0 + 0.5;
+  const ry = ry0 + 0.5;
+  const top = [];
+  const edge = [];
+  for (let k = 0; k <= 12; k++) {
+    const x = -rx + (2 * rx * k) / 12;
+    const t = ry * Math.sqrt(Math.max(0, 1 - (x / rx) ** 2));
+    const e = Math.min(t, Math.max(-t, ry * (lid.c + lid.k * side * (x / rx))));
+    top.push([cx + x, cy - t]);
+    edge.push([cx + x, cy - e]);
+  }
+  const f = ([x, y]) => `${x.toFixed(2)} ${y.toFixed(2)}`;
+  let s = `<path d="M${top.map(f).join(' L')} L${edge.slice().reverse().map(f).join(' L')} Z" fill="${skin}"/>`;
+  if (lid.rim) s += `<path d="M${edge.slice(1, -1).map(f).join(' L')}" fill="none" stroke="#1d130f" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>`;
+  return s;
+}
+
+// Eyebrows per mood: extra tilt (+ lowers the inner end, in radians as on the 3D face) and height
+const BROWS = { happy: [-0.1, -0.8], sad: [-0.45, -0.6], angry: [0.55, 1.2], surprised: [-0.12, -2.4], shy: [-0.25, -0.4], calm: [0, 0.3] };
+
 function brows(F, hair) {
-  if (F.brows === 'none') return '';
+  const mood = F.mood || 'smile';
+  const style = F.brows === 'none' && (mood === 'sad' || mood === 'angry' || mood === 'surprised') ? 'soft' : F.brows;
+  if (style === 'none') return '';
   const c = shade(hair, 0.85);
-  const w = { thick: 3, straight: 2, soft: 1.6, arched: 1.8 }[F.brows] || 1.8;
+  const w = { thick: 3, straight: 2, soft: 1.6, arched: 1.8 }[style] || 1.8;
+  const [mt, my] = BROWS[mood] || [0, 0];
+  const S = { small: 0.8, normal: 1, big: 1.25 }[F.eyeSize] || 1;
   let s = '';
   for (const [i, x] of EYE_X.entries()) {
     const side = i ? 1 : -1;
-    const y = F.eyes === 'sparkle' ? 50.5 : 51.5;
+    const y = (F.eyes === 'sparkle' ? 50.5 : 51.5) - (S - 1) * 6 + my;
     const d =
-      F.brows === 'arched'
+      style === 'arched'
         ? `M${x - 4.6 * side} ${y + 1} Q${x + 0.6 * side} ${y - 3.2} ${x + 5 * side} ${y + 0.6}`
-        : F.brows === 'straight'
+        : style === 'straight'
           ? `M${x - 4.6 * side} ${y} L${x + 4.6 * side} ${y - 0.4}`
           : `M${x - 4.4 * side} ${y + 0.6} Q${x} ${y - 1.4} ${x + 4.4 * side} ${y + 0.4}`;
-    s += `<path d="${d}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round"/>`;
+    const deg = (-side * mt * 45).toFixed(1);
+    s += `<path d="${d}" transform="rotate(${deg} ${x} ${y})" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round"/>`;
   }
   return s;
 }
@@ -253,7 +293,17 @@ function nose(F, skin) {
 
 function mouth(F) {
   const c = F.lips;
-  switch (F.mouth) {
+  switch (MOOD_MOUTH[F.mood] || F.mouth) {
+    case 'line':
+      return `<path d="M45 69.6 Q50 70.6 55 69.6" fill="none" stroke="${c}" stroke-width="2.4" stroke-linecap="round"/>`;
+    case 'frown':
+      return `<path d="M44 72 Q50 66.6 56 72" fill="none" stroke="${c}" stroke-width="2.6" stroke-linecap="round"/>`;
+    case 'grumpy':
+      return `<path d="M44.6 70.6 Q50 68.4 55.4 70.6" fill="none" stroke="${c}" stroke-width="3" stroke-linecap="round"/>`;
+    case 'o':
+      return `<ellipse cx="50" cy="70.6" rx="3.4" ry="4.1" fill="${shade(c, 0.8)}"/><ellipse cx="50" cy="71" rx="1.9" ry="2.3" fill="${shade(c, 0.45)}"/>`;
+    case 'shy':
+      return `<path d="M46.8 68.6 Q50 71.4 53.2 68.6" fill="none" stroke="${c}" stroke-width="2.2" stroke-linecap="round"/>`;
     case 'grin':
       return `<path d="M43 68 Q50 70 57 68 Q56.5 76 50 76.5 Q43.5 76 43 68 Z" fill="${shade(c, 0.7)}"/><path d="M44 68.6 Q50 70.2 56 68.6 L55.6 70.4 Q50 71.6 44.4 70.4 Z" fill="#fff"/><ellipse cx="50" cy="74.2" rx="3.2" ry="1.6" fill="#ff8fa0"/>`;
     case 'cat':
@@ -269,7 +319,8 @@ function mouth(F) {
 
 function cheeks(F) {
   let s = '';
-  const o = { soft: 0.36, rosy: 0.6 }[F.blush];
+  const blush = F.mood === 'shy' ? 'shy' : F.blush === 'off' && F.mood === 'happy' ? 'soft' : F.blush;
+  const o = { soft: 0.36, rosy: 0.6, shy: 0.82 }[blush];
   if (o) s += `<ellipse cx="31" cy="67" rx="5" ry="3.2" fill="#ff8fa0" opacity="${o}"/><ellipse cx="69" cy="67" rx="5" ry="3.2" fill="#ff8fa0" opacity="${o}"/>`;
   if (F.freckles !== 'off') {
     const spots = F.freckles === 'lots' ? [[-3.5, -1.5], [0, 0], [3.5, -1.2], [-1.8, 2], [2, 2.2], [5, 1]] : [[-2.5, -0.5], [1, 0.8], [3.5, -1]];
@@ -351,6 +402,7 @@ export function avatar(look, size = 64) {
   const girl = F.girl;
   const hair = look.hair || '#2a1a13';
   const skin = look.skin || '#f8dccb';
+  F.skin = skin; // the eyelids are skin coloured
   const top = look.top || '#ef5b6f';
   const accent = look.accent || '#ff7fa3';
   const style = look.hairstyle || (girl ? 'pigtails' : 'short');
