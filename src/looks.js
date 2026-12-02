@@ -93,7 +93,12 @@ export const FACE_OPTIONS = {
   blush: { off: 'Off', soft: 'Soft', rosy: 'Rosy' },
   freckles: { off: 'Off', light: 'A few', lots: 'Lots' },
   glasses: { none: 'None', round: 'Round', square: 'Square', cateye: 'Cat-eye', heart: 'Heart sunglasses' },
+  // The resting expression: eyebrows, mouth and eyelids together (Smiling keeps the chosen mouth)
+  mood: { smile: 'Smiling', happy: 'Happy', calm: 'Calm', sad: 'Sad', angry: 'Angry', surprised: 'Surprised', shy: 'Shy', wink: 'Wink' },
+  eyeSize: { small: 'Small', normal: 'Normal', big: 'Big' },
 };
+// Moods that set the mouth themselves (the others keep the chosen mouth)
+export const MOOD_MOUTH = { happy: 'grin', calm: 'line', sad: 'frown', angry: 'grumpy', surprised: 'o', shy: 'shy' };
 const FACE_KEYS = Object.fromEntries(Object.entries(FACE_OPTIONS).map(([k, v]) => [k, Object.keys(v)]));
 export const EYE_DEFAULT = '#1d130f';
 export const LIPS_DEFAULT = '#b23a48';
@@ -218,6 +223,8 @@ export function resolveLook(look) {
     freckles: pick(look.freckles, F.freckles, 'off'),
     glasses: pick(look.glasses, F.glasses, 'none'),
     glassesColor: hex(look.glassesColor) || '#3b2b3f',
+    mood: pick(look.mood, F.mood, 'smile'),
+    eyeSize: pick(look.eyeSize, F.eyeSize, 'normal'),
     acc: accessoriesOf(look),
   };
 }
@@ -295,6 +302,9 @@ export function packLook(L) {
   face.push(L.lashes === true ? '1' : L.lashes === false ? '0' : '-');
   const fs = face.join('').replace(/-+$/, '');
   if (fs) x.f = fs;
+  // Mood and eye size: their own field, so a device from before them still reads "f" as it was
+  const ms = ['mood', 'eyeSize'].map((k) => (L[k] && FACE_KEYS[k].includes(L[k]) ? b36(FACE_KEYS[k].indexOf(L[k])) : '-')).join('').replace(/-+$/, '');
+  if (ms) x.m = ms;
   if (L.acc && typeof L.acc === 'object') {
     let a = '';
     // Seven characters each: the accessory's index and its colour (000000 for the bow, which takes the accent)
@@ -327,6 +337,12 @@ export function unpackLook(str, id) {
     });
     if (x.f[FACE_ORDER.length] === '1') L.lashes = true;
     if (x.f[FACE_ORDER.length] === '0') L.lashes = false;
+  }
+  if (typeof x.m === 'string') {
+    ['mood', 'eyeSize'].forEach((k, i) => {
+      const n = parseInt(x.m[i], 36);
+      if (Number.isInteger(n) && FACE_KEYS[k][n]) L[k] = FACE_KEYS[k][n];
+    });
   }
   if (typeof x.a === 'string') {
     L.acc = {};
@@ -381,6 +397,8 @@ export function randomLook(look, r = Math.random) {
     freckles: r() < 0.22 ? any(['light', 'lots']) : 'off',
     glasses: r() < 0.2 ? any(FACE_KEYS.glasses.slice(1)) : 'none',
     glassesColor: any(PALETTE.frames),
+    mood: r() < 0.6 ? 'smile' : any(['happy', 'calm', 'shy', 'wink', 'surprised']),
+    eyeSize: r() < 0.5 ? 'normal' : any(['small', 'big']),
   };
   if (L.style === undefined) delete L.style;
   const acc = {};
