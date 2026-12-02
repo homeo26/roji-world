@@ -49,6 +49,10 @@ Every building can be entered: walk to its door and press E, or use "Go inside" 
 
 The town follows the player's own clock, with sunrise and sunset that move with the seasons: dawn, sunrise, morning, noon, afternoon, golden hour, sunset, dusk and night, when the lamps and windows light up. Tap the clock at the top left to pick Live, a fast mode (a whole day in 4 minutes) or a fixed moment.
 
+## Weather
+
+The town follows the live weather in Amman from [Open-Meteo](https://open-meteo.com) (free, no key), read when the game starts and every 15 minutes: clear, partly cloudy, overcast, fog, drizzle, rain, snow and thunderstorms. Clouds make the light greyer and the shadows softer, rain falls in streaks with splashes and a soft hiss, storms add lightning and thunder, snow drifts down, and fog closes in. Rain falls as snow up at the ski hill, and nothing falls inside or in a game. Tap the weather chip next to the clock to see the reading or pick a weather yourself. If the weather can't be read, the sky stays clear.
+
 ## Two characters
 
 - **Roji** and **Homama**. Pick one on the start screen, or switch at any time with Tab or the avatar button.
@@ -94,7 +98,7 @@ Then open http://127.0.0.1:8765. Opening `index.html` directly from disk does no
 
 The start screen shows a real loading percentage: the download share comes from `loading.json`, the list of files the game needs before it can start, with their sizes. After adding or removing modules, run `node tools/loading-list.mjs` from the project root to update it.
 
-For testing, `?time=night` fixes the time of day. The other names are `dawn`, `sunrise`, `morning`, `noon`, `afternoon`, `golden`, `sunset` and `dusk`.
+For testing, `?weather=rain` fixes the weather (`clear`, `cloudy`, `rain`, `storm`, `snow` or `fog`), and `?time=night` fixes the time of day. The other time names are `dawn`, `sunrise`, `morning`, `noon`, `afternoon`, `golden`, `sunset` and `dusk`.
 
 ## Publish on GitHub Pages
 
@@ -111,6 +115,7 @@ Each browser keeps its own stamps, looks and notes, so two phones don't share pr
 
 - [three.js](https://threejs.org) r186, MIT licence (`vendor/three/LICENSE`).
 - [Fredoka](https://github.com/hafontia/Fredoka-One) font, SIL Open Font License 1.1 (`fonts/OFL.txt`).
+- Weather data by [Open-Meteo.com](https://open-meteo.com/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 ## Controls
 
@@ -146,6 +151,8 @@ Everything about the stops is in `src/config.js`: titles, tags, texts and colour
 | `src/main.js` | Renderer, lights, camera, both kids, mounts, hotspots, the game loop |
 | `src/engine/manifest.js` | Every place, interior and 3D minigame, and where each place sits on the map |
 | `src/engine/daylight.js` | Time of day from the local clock |
+| `src/engine/weather.js` | The live weather in Amman (Open-Meteo), or a weather picked on the card |
+| `src/weatherfx.js` | Rain, snow, lightning, splashes, and the cloudy light and fog |
 | `src/engine/spaces.js` | Going inside buildings and coming back out |
 | `src/engine/arena.js` | Runs a 3D minigame in its own scene |
 | `src/engine/movement.js`, `physics.js` | Walking, jumping onto things, double jump, swimming and collisions |

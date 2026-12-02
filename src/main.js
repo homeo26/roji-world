@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { STOPS } from './config.js';
-import { World, islandSdf, PADS, FUTURE, CAR_SPOT } from './world.js';
+import { World, islandSdf, PADS, FUTURE, CAR_SPOT, snowAt } from './world.js';
 import { Station, BUILDERS, makePony } from './stations.js';
 import { makeScooter } from './scooter.js';
 import { BigMap } from './bigmap.js';
@@ -23,6 +23,8 @@ import { damp, dampAngle, clamp, canvasTexture, easeInOut, Tweens, bakeStatic } 
 import * as UTIL from './util.js';
 import { ICONS } from './icons.js';
 import { Daylight, TIME_CHOICES } from './engine/daylight.js';
+import { Weather, WEATHER_CHOICES } from './engine/weather.js';
+import { WeatherFx } from './weatherfx.js';
 import { choose } from './engine/choose.js';
 import { Physics } from './engine/physics.js';
 import { Spaces } from './engine/spaces.js';
@@ -349,6 +351,60 @@ function setSkyTint(day) {
   if (rgb) skyTintEl.style.setProperty('--tint', rgb);
   skyTintEl.style.setProperty('--tint-a', alpha);
 }
+// ------------------------------------------------------------------ the weather in Amman
+const weather = new Weather({ override: params.get('weather') });
+const weatherFx = new WeatherFx({ scene, camera, phone: TOUCH_DEVICE, sound, snowAt });
+const FOG = { near: scene.fog.near, far: scene.fog.far }; // the weather closes the fog in from here
+const weatherEl = document.getElementById('weather');
+const wIcon = (body) => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+const CLOUD = '<path d="M7 18h10a4 4 0 0 0 .5-7.97A6 6 0 0 0 6.1 11.2 3.5 3.5 0 0 0 7 18z"/>';
+const W_ICONS = {
+  clear: wIcon('<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/>'),
+  night: wIcon('<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>'),
+  partly: wIcon('<path d="M8.5 3.5v1.6M3.6 8.4h1.6M5 5l1.1 1.1M12 5l-1.1 1.1"/><path d="M6.2 10.8A3.4 3.4 0 0 1 11.6 7"/><path d="M9 19h8a3.5 3.5 0 0 0 .4-6.97A5 5 0 0 0 8 12.3 3.3 3.3 0 0 0 9 19z"/>'),
+  cloudy: wIcon(CLOUD),
+  drizzle: wIcon('<path d="M7 15h10a4 4 0 0 0 .5-7.97A6 6 0 0 0 6.1 8.2 3.5 3.5 0 0 0 7 15z"/><path d="M9 18.5v1M13 18.5v1M17 18.5v1"/>'),
+  rain: wIcon('<path d="M7 14h10a4 4 0 0 0 .5-7.97A6 6 0 0 0 6.1 7.2 3.5 3.5 0 0 0 7 14z"/><path d="M8.5 17l-1 3M12.5 17l-1 3M16.5 17l-1 3"/>'),
+  storm: wIcon('<path d="M7 14h10a4 4 0 0 0 .5-7.97A6 6 0 0 0 6.1 7.2 3.5 3.5 0 0 0 7 14z"/><path d="M12.5 14.5l-2 3.5h3l-2 3.5"/>'),
+  snow: wIcon('<path d="M7 14h10a4 4 0 0 0 .5-7.97A6 6 0 0 0 6.1 7.2 3.5 3.5 0 0 0 7 14z"/><path d="M8.5 18h.01M12 20h.01M15.5 18h.01M10 21.5h.01M14 21.5h.01"/>'),
+  fog: wIcon('<path d="M4 9h16M3 13h18M5 17h14"/>'),
+};
+let weatherKey = '';
+function updateWeather() {
+  const L = weather.label();
+  const night = daylight.label().night;
+  const icon = W_ICONS[L.kind === 'clear' && night ? 'night' : L.kind] || W_ICONS.cloudy;
+  const key = `${L.kind}|${L.temp}|${L.name}|${night}`;
+  if (key === weatherKey) return;
+  weatherKey = key;
+  const main = !L.live ? L.name : L.temp !== null ? `${L.temp}°` : 'Amman';
+  weatherEl.innerHTML = `${icon}<span class="c-time">${main}</span>${L.live && L.name ? `<span class="c-phase">${L.name}</span>` : ''}`;
+  weatherEl.classList.toggle('night', night);
+  const what = L.name ? `${L.name}${L.temp !== null ? `, ${L.temp}°C` : ''}` : 'Weather';
+  weatherEl.title = L.live ? `${what} in Amman` : `${what} (set by you)`;
+  weatherEl.setAttribute('aria-label', weatherEl.title);
+}
+weather.onChange(() => {
+  weatherKey = '';
+  updateWeather();
+});
+weatherEl.addEventListener('click', async () => {
+  sound.ui('tap');
+  const L = weather.label();
+  const r = weather.live;
+  const at = r && /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(r.time || '') ? r.time.slice(11) : null;
+  const credit = '<br><a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a>';
+  let text;
+  if (!L.live) text = `The weather is set to ${L.name.toLowerCase()}. Live follows the weather in Amman.`;
+  else if (L.status === 'none') text = 'Roji World follows the weather in Amman. It could not be read just now, so the sky is clear until it can.';
+  else text = `Roji World follows the weather in Amman: ${L.name.toLowerCase()}, ${L.temp}°C, wind ${L.wind} km/h${at ? ` (at ${at} Amman time)` : ''}.${credit}`;
+  const id = await choose({ title: 'Weather', text, options: WEATHER_CHOICES });
+  if (!id) return;
+  weather.setMode(id);
+  ui.toast(id === 'live' ? 'Back to the weather in Amman' : `Now it is ${WEATHER_CHOICES.find((c) => c.id === id)?.label.toLowerCase()}`, 2400);
+});
+weather.start();
+
 const greeting = () => {
   const h = daylight.state.hour;
   return h < 5 || h >= 22 ? 'Good night' : h < 12 ? 'Good morning' : h < 17.5 ? 'Good afternoon' : 'Good evening';
@@ -1888,6 +1944,8 @@ const insideColor = new THREE.Color();
 // Test hooks for headless checks
 window.__roji = {
   renderer,
+  weather,
+  weatherFx,
   releaseCanvases: () => releaseCanvases(scene),
   scoot: () => toggleScooting(),
   scooting: () => scooting,
@@ -1985,11 +2043,15 @@ function frame() {
   if (arena.active) {
     renderer.toneMappingExposure = 1;
     setSkyTint(null);
+    sound.rain(0);
     arena.frame(dt, t);
     online?.background();
     return;
   }
-  if (gameOpen) return void online?.background(); // a 2D minigame owns the screen
+  if (gameOpen) {
+    sound.rain(0);
+    return void online?.background(); // a 2D minigame owns the screen
+  }
 
   camera.getWorldDirection(camFwd);
   camFwd.y = 0;
@@ -2105,13 +2167,24 @@ function frame() {
     world.setGlow(glow, day.water, day.cloud, day.cloudI);
     for (const [m, base] of glowMats) m.emissiveIntensity = base * (1 + glow * 1.8);
   }
+  const W = weather.update(dt);
   renderer.toneMappingExposure = spaces.inside ? 1 - day.dark * 0.06 : day.exp;
-  setSkyTint(spaces.inside ? null : day);
+  setSkyTint(spaces.inside ? null : weatherFx.tint(day, W));
   scene.environmentIntensity = 0.3 * (1 - day.dark * (spaces.inside ? 0.3 : 0.75));
+  // The weather in Amman: greyer light under cloud, the fog closing in, lightning
+  if (!spaces.inside) weatherFx.light({ W, sun, hemi, bg, fog: scene.fog, renderer, base: FOG, cloudMat: world.cloudMat });
+  else {
+    scene.fog.near = FOG.near;
+    scene.fog.far = FOG.far;
+    sun.shadow.intensity = 1;
+  }
   if (frameCount === 0) scene.background.copy(bg);
   else scene.background.lerp(bg, 1 - Math.exp(-6 * dt));
   scene.fog.color.copy(scene.background);
-  if (frameCount % 30 === 0) updateClock();
+  if (frameCount % 30 === 0) {
+    updateClock();
+    updateWeather();
+  }
   if (frameCount % 300 === 150) releaseCanvases(scene); // new rooms and redrawn boards let go of their canvases too
 
   world.update(dt, t);
@@ -2125,6 +2198,7 @@ function frame() {
   if (!arena.active) game.life.emit('tick', dt, t);
   fx.update(dt, t);
   updateCamera(dt, t);
+  weatherFx.update(dt, t, W, camLook, !spaces.inside);
   cullPlaces();
   online?.late();
   if (started && !spaces.inside && frameCount % 2 === 0) minimap.draw(mount?.type === 'car' ? car.root.position : P().pos, mount?.type === 'car' ? car.yaw : P().yaw, stamps, t, C().pos, car.root.position);

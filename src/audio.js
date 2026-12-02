@@ -251,4 +251,52 @@ export class Sound {
     if (!this.ctx) return;
     this.tone(220, this.ctx.currentTime, 0.12, { slideTo: 120, gain: 0.12 });
   }
+
+  // Rain on the town: soft filtered noise, level 0..1 (eased, so it can be called every frame)
+  rain(level) {
+    if (!this.ctx) return;
+    const v = Math.max(0, Math.min(1, level)) * 0.16;
+    if (!this.rainGain) {
+      if (v < 0.002) return;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noise;
+      src.loop = true;
+      const lo = this.ctx.createBiquadFilter();
+      lo.type = 'lowpass';
+      lo.frequency.value = 2600;
+      const hi = this.ctx.createBiquadFilter();
+      hi.type = 'highpass';
+      hi.frequency.value = 380;
+      this.rainGain = this.ctx.createGain();
+      this.rainGain.gain.value = 0;
+      src.connect(lo).connect(hi).connect(this.rainGain).connect(this.sfx);
+      src.start();
+      this.rainLevel = -1;
+    }
+    if (Math.abs(v - this.rainLevel) < 0.004) return;
+    this.rainLevel = v;
+    this.rainGain.gain.setTargetAtTime(v, this.ctx.currentTime, 0.6);
+  }
+
+  // A thunder roll: a low rumble that swells and fades over a few seconds
+  thunder() {
+    if (!this.ctx || this.muted) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    src.loop = true;
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.setValueAtTime(420, t);
+    f.frequency.exponentialRampToValueAtTime(90, t + 3.2);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.5, t + 0.12);
+    g.gain.exponentialRampToValueAtTime(0.22, t + 0.9);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 3.6);
+    src.connect(f).connect(g).connect(this.sfx);
+    src.start(t, Math.random() * 0.4);
+    src.stop(t + 3.7);
+  }
 }

@@ -1712,11 +1712,15 @@ body.wardrobe-open #dock {
   display: none !important;
 }
 
-/* Time of day clock, under the brand */
-.clock {
+/* Time of day clock and the weather in Amman, under the brand */
+.skychips {
   position: fixed;
   top: calc(max(14px, env(safe-area-inset-top)) + 64px);
   left: 14px;
+  display: flex;
+  gap: 6px;
+}
+.clock {
   display: none;
   align-items: center;
   gap: 6px;
@@ -1755,9 +1759,11 @@ body.wardrobe-open .clock {
   display: none !important;
 }
 @media (max-height: 520px) {
-  .clock {
+  .skychips {
     top: calc(max(8px, env(safe-area-inset-top)) + 50px);
     left: max(10px, env(safe-area-inset-left));
+  }
+  .clock {
     padding: 4px 10px 4px 8px;
     font-size: 0.78rem;
   }
