@@ -17,7 +17,12 @@ export class Player {
     this.name = this.look.name;
     const kid = ctx.makeKid(id);
     this.kid = kid;
-    this.hands = kid.arms.map((a) => a.children.find((c) => c.isMesh && Math.abs(c.position.y + 0.28) < 0.01));
+    // The hand sits on the forearm (the elbow joint) 0.28 below the shoulder
+    this.hands = kid.arms.map((a, i) => {
+      const e = kid.elbows?.[i];
+      const y = e ? -0.28 - e.position.y : -0.28;
+      return (e || a).children.find((c) => c.isMesh && Math.abs(c.position.y - y) < 0.01);
+    });
     bakeLiveKid(kid, keepHands ? this.hands : []);
     kid.onEmoteFx = () => ctx.fx.heartsAt(kid.head.localToWorld(V(0, 0.75, 0)), 4);
     ctx.scene.add(kid.root);
