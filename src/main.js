@@ -1112,7 +1112,7 @@ function jump() {
     }, holding ? 40 : 160);
   }
 }
-// A cute hop: stretch up, a little sparkle, and a sparkly flip on the double jump
+// A cute hop: stretch up and a dust puff, and on the double jump a flip with a ring of air under the feet
 function hop(a, kind, quiet = false) {
   a.kid.squash = kind === 'double' ? 1.18 : 1.3;
   if (!quiet) {
@@ -1121,7 +1121,7 @@ function hop(a, kind, quiet = false) {
       sound.ui('pop');
     } else sound.jump();
   }
-  if (kind === 'double') fx.burst(new THREE.Vector3(a.pos.x, a.y + 0.8, a.pos.z), ['#ffd166', '#ffffff', '#ff8fb1', '#b9a6ff'], 18);
+  if (kind === 'double') fx.airRing(a.pos, a.y);
   else fx.puff(a.pos);
 }
 

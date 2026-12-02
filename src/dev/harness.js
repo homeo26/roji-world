@@ -262,7 +262,7 @@ function jump() {
   if (!r) return;
   P().kid.squash = r === 'double' ? 1.15 : 1.25;
   sound.jump();
-  if (r === 'double') fx.burst(P().kid.root.position.clone().setY(P().y + 0.6), ['#ffd166', '#ffffff', '#ff8fb1'], 16);
+  if (r === 'double') fx.airRing(P().pos, P().y);
 }
 const ray = new THREE.Raycaster();
 const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);

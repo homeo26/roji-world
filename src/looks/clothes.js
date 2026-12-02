@@ -97,35 +97,88 @@ export function buildBody(kid, L, F) {
 
 // ------------------------------------------------------------------ legs and arms
 // kind: 'skin' bare legs, 'shorts' bare legs with shorts, 'long' trouser legs in m
+// Knees and elbows: each leg and arm is two parts, the lower one on a joint group (kid.knees, kid.elbows),
+// so a limb can bend. A piece that runs across the joint is made as two, each ending in a round cap on the
+// joint, so the limb stays whole when it bends. Everything else that sits below the joint (cuffs, socks,
+// feet, hands, a watch) moves onto the joint once the kid is built (settleLimbs).
+export const KNEE_Y = -0.13; // below the hip
+export const ELBOW_Y = -0.14; // below the shoulder
+function joint(pivot, y) {
+  const j = new THREE.Group();
+  j.position.y = y;
+  pivot.add(j);
+  return j;
+}
+// A capsule whose outer ends are at top and bottom (in the limb's space), in two at the joint j
+function splitCapsule(pivot, j, r, top, bottom, m, { radial = 10, tile = null, rLow = r } = {}) {
+  const J = j.position.y;
+  const upLen = Math.max(0, top - r - J);
+  const lowLen = Math.max(0, J - bottom - rLow);
+  const up = new THREE.CapsuleGeometry(r, upLen, 4, radial);
+  const lo = new THREE.CapsuleGeometry(rLow, lowLen, 4, radial);
+  if (tile) {
+    tileUV(up, tile[0], (tile[1] * (upLen + 2 * r)) / (top - bottom));
+    tileUV(lo, tile[0], (tile[1] * (lowLen + 2 * rLow)) / (top - bottom));
+  }
+  const a = mesh(up, m);
+  a.position.y = (top - r + J) / 2;
+  pivot.add(a);
+  const b = mesh(lo, m);
+  b.position.y = -lowLen / 2;
+  j.add(b);
+  return [a, b];
+}
+// A thin box from top to bottom at (x, z), in two at the joint j
+function splitBox(pivot, j, w, d, top, bottom, x, z, m) {
+  const J = j.position.y;
+  const a = mesh(new THREE.BoxGeometry(w, top - J, d), m, { cast: false });
+  a.position.set(x, (top + J) / 2, z);
+  pivot.add(a);
+  const b = mesh(new THREE.BoxGeometry(w, J - bottom, d), m, { cast: false });
+  b.position.set(x, (bottom - J) / 2, z);
+  j.add(b);
+}
+// Once the kid is dressed: what sits below a joint moves onto it
+export function settleLimbs(kid) {
+  const pairs = [...kid.legs.map((l, i) => [l, kid.knees?.[i]]), ...kid.arms.map((a, i) => [a, kid.elbows?.[i]])];
+  for (const [limb, j] of pairs) {
+    if (!j) continue;
+    const J = j.position.y;
+    for (const o of [...limb.children]) {
+      if (o === j) continue;
+      let y = o.position.y;
+      if (o.geometry) {
+        o.geometry.computeBoundingBox();
+        const b = o.geometry.boundingBox;
+        y += ((b.min.y + b.max.y) / 2) * o.scale.y;
+      }
+      if (y >= J - 0.005) continue;
+      o.position.y -= J;
+      j.add(o);
+    }
+  }
+}
+
 function legs(c, { kind, m = c.bottom, cuff = null, stripe = null }) {
   const kid = c.kid;
   kid.legs = [];
+  kid.knees = [];
   for (const side of [1, -1]) {
     const pivot = new THREE.Group();
     pivot.position.set(0.1 * side, 0.33, 0);
+    const knee = joint(pivot, KNEE_Y);
+    kid.knees.push(knee);
     if (kind === 'long') {
-      const g = new THREE.CapsuleGeometry(0.062, 0.16, 4, 10);
-      if (m.map) tileUV(g, 4, 3);
-      const leg = mesh(g, m);
-      leg.position.y = -0.11;
-      pivot.add(leg);
+      splitCapsule(pivot, knee, 0.062, 0.032, -0.252, m, { tile: m.map ? [4, 3] : null });
       if (cuff) {
         const t = mesh(new THREE.TorusGeometry(0.064, 0.016, 6, 18), cuff);
         t.rotation.x = Math.PI / 2;
         t.position.y = -0.19;
         pivot.add(t);
       }
-      if (stripe) {
-        for (const dz of [-0.013, 0.013]) {
-          const s = mesh(new THREE.BoxGeometry(0.008, 0.21, 0.009), stripe, { cast: false });
-          s.position.set(0.062 * side, -0.09, dz);
-          pivot.add(s);
-        }
-      }
+      if (stripe) for (const dz of [-0.013, 0.013]) splitBox(pivot, knee, 0.008, 0.009, 0.015, -0.195, 0.062 * side, dz, stripe);
     } else {
-      const leg = mesh(new THREE.CapsuleGeometry(0.052, 0.12, 4, 10), c.skin);
-      leg.position.y = -0.1;
-      pivot.add(leg);
+      splitCapsule(pivot, knee, 0.052, 0.012, -0.212, c.skin);
       if (kind === 'shorts') {
         const s = mesh(new THREE.CylinderGeometry(0.075, 0.08, 0.12, 12), m);
         s.position.y = -0.03;
@@ -168,20 +221,21 @@ function puffGeo(r) {
 function arms(c, { sleeve, m = c.top, cuff = null, stripe = null, extra = null }) {
   const kid = c.kid;
   kid.arms = [];
+  kid.elbows = [];
   kid.sleeve = sleeve;
   for (const side of [1, -1]) {
     const pivot = new THREE.Group();
     pivot.position.set(0.19 * side, 0.69, 0);
     pivot.rotation.z = kid.armRest * side;
+    const elbow = joint(pivot, ELBOW_Y);
+    kid.elbows.push(elbow);
     let skinArm = true;
     if (sleeve === 'puffPlain') {
       const s = mesh(new THREE.SphereGeometry(0.085, 14, 10), m);
       s.scale.set(1, 0.9, 1);
       pivot.add(s);
     } else if (sleeve === 'hoodiePlain') {
-      const s = mesh(new THREE.CapsuleGeometry(0.055, 0.18, 4, 10), m);
-      s.position.y = -0.14;
-      pivot.add(s);
+      splitCapsule(pivot, elbow, 0.055, 0.005, -0.285, m);
       skinArm = false;
     } else if (sleeve === 'tee' || sleeve === 'short') {
       const g = new THREE.CylinderGeometry(0.07, 0.065, 0.12, 12);
@@ -205,36 +259,24 @@ function arms(c, { sleeve, m = c.top, cuff = null, stripe = null, extra = null }
       t.position.y = -0.098;
       pivot.add(t);
     } else if (sleeve === 'long') {
-      const g = new THREE.CapsuleGeometry(0.056, 0.15, 4, 12);
-      if (m.map) tileUV(g, 4, 3);
-      const s = mesh(g, m);
-      s.position.y = -0.1;
-      pivot.add(s);
+      splitCapsule(pivot, elbow, 0.056, 0.031, -0.231, m, { radial: 12, tile: m.map ? [4, 3] : null });
       const t = mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.04, 14), cuff || m);
       t.position.y = -0.2;
       pivot.add(t);
       skinArm = false;
     } else if (sleeve === 'bell') {
-      const pts = [[0.074, -0.255], [0.07, -0.2], [0.062, -0.13], [0.058, -0.05], [0.062, 0.03]];
-      pivot.add(mesh(revolve(pts, { segs: 18, tile: TILE }), c.fab('top', { side: DS })));
+      // The bell sleeve in two at the elbow, with a round cap of the same cloth over the joint
+      pivot.add(mesh(revolve([[0.063, -0.15], [0.058, -0.05], [0.062, 0.03]], { segs: 18, tile: TILE }), c.fab('top', { side: DS })));
+      elbow.add(mesh(revolve([[0.074, -0.115], [0.07, -0.06], [0.064, 0.0], [0.061, 0.02]], { segs: 18, tile: TILE }), c.fab('top', { side: DS })));
+      elbow.add(mesh(new THREE.SphereGeometry(0.06, 14, 10), c.fab('top')));
       const cap = mesh(new THREE.SphereGeometry(0.066, 14, 10), c.fab('top'));
       cap.scale.set(1, 0.85, 1);
       pivot.add(cap);
       if (cuff) pivot.add(mesh(tileUV(revolve([[0.077, -0.258], [0.074, -0.215]], { segs: 18, smooth: false }), 8, 1), cuff, { cast: false }));
       skinArm = false;
     }
-    if (stripe && (sleeve === 'long' || sleeve === 'hoodiePlain')) {
-      for (const dz of [-0.013, 0.013]) {
-        const s = mesh(new THREE.BoxGeometry(0.008, 0.2, 0.009), stripe, { cast: false });
-        s.position.set(0.057 * side, -0.1, dz);
-        pivot.add(s);
-      }
-    }
-    if (skinArm) {
-      const arm = mesh(new THREE.CapsuleGeometry(0.047, 0.17, 4, 10), c.skin);
-      arm.position.y = -0.15;
-      pivot.add(arm);
-    }
+    if (stripe && (sleeve === 'long' || sleeve === 'hoodiePlain')) for (const dz of [-0.013, 0.013]) splitBox(pivot, elbow, 0.008, 0.009, 0, -0.2, 0.057 * side, dz, stripe);
+    if (skinArm) splitCapsule(pivot, elbow, 0.047, -0.018, -0.282, c.skin);
     extra?.(pivot, side);
     const hand = mesh(new THREE.SphereGeometry(0.058, 12, 10), c.skin);
     hand.position.y = -0.28;

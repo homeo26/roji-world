@@ -124,12 +124,20 @@ export class Effects {
     this.confetti.instanceColor.needsUpdate = true;
   }
 
-  puff(pos) {
+  puff(pos, y = 0.12) {
     const d = this.dust[this.dustNext];
     this.dustNext = (this.dustNext + 1) % this.dust.length;
     d.life = 1;
     d.s.visible = true;
-    d.s.position.set(pos.x + (Math.random() - 0.5) * 0.2, 0.12, pos.z + (Math.random() - 0.5) * 0.2);
+    d.s.position.set(pos.x + (Math.random() - 0.5) * 0.2, y, pos.z + (Math.random() - 0.5) * 0.2);
+  }
+
+  // The double jump: a small ring of air under the feet, gone in about half a second
+  airRing(pos, y) {
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      this.puff({ x: pos.x + Math.cos(a) * 0.28, z: pos.z + Math.sin(a) * 0.28 }, y + 0.05);
+    }
   }
 
   showMarker(p) {
