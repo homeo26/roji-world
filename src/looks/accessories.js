@@ -101,6 +101,7 @@ export function buildAccessories(kid, L, F, HC) {
     g.add(bow);
     g.rotation.x = -0.14;
     onHead(g, 0, 0.03, -0.005);
+    pressHair(kid, group, g, crown.scale.clone().multiplyScalar(0.352), 0.352 * 0.92 * Math.cos(1.18));
   }
   if (A.cap) {
     const cm = mat(A.cap, { rough: 0.6 });
@@ -141,6 +142,7 @@ export function buildAccessories(kid, L, F, HC) {
     g.add(logo);
     g.rotation.x = -0.1;
     onHead(g, 0, 0.012, 0);
+    pressHair(kid, group, g, crown.scale.clone().multiplyScalar(0.352), 0.352 * 0.96 * Math.cos(1.24));
   }
   if (A.headphones) {
     const hm = mat(A.headphones, { rough: 0.45 });
@@ -240,9 +242,55 @@ export function buildAccessories(kid, L, F, HC) {
   }
 }
 
+// Hair (and a headscarf) under a hat's crown is pressed in just inside it, so no lock pokes through the
+// crown and no surface flickers against it; below the crown's edge it fades out, so the hair under the
+// brim keeps its shape. group: the accessories group on the head, hat: the hat inside it, R: the crown's
+// radii, edge: the height of the crown's lower edge in the hat's own space.
+const PV = new THREE.Vector3();
+function pressHair(kid, group, hat, R, edge) {
+  group.updateMatrix();
+  hat.updateMatrix();
+  const toHead = new THREE.Matrix4().multiplyMatrices(group.matrix, hat.matrix);
+  const fromHead = toHead.clone().invert();
+  const K = 0.955; // how far inside the crown the hair ends up
+  for (const m of kid.hairPieces || []) {
+    const rel = new THREE.Matrix4();
+    for (let o = m; o && o !== kid.head; o = o.parent) {
+      o.updateMatrix();
+      rel.premultiply(o.matrix);
+    }
+    const toHat = new THREE.Matrix4().multiplyMatrices(fromHead, rel);
+    const back = toHat.clone().invert();
+    const g = m.geometry.clone();
+    const p = g.attributes.position;
+    let moved = false;
+    for (let i = 0; i < p.count; i++) {
+      PV.fromBufferAttribute(p, i).applyMatrix4(toHat);
+      const x = (PV.y - (edge - 0.05)) / 0.05;
+      if (x <= 0) continue;
+      const t = x >= 1 ? 1 : x * x * (3 - 2 * x);
+      const d = Math.hypot(PV.x / R.x, PV.y / R.y, PV.z / R.z);
+      if (d <= K) continue;
+      PV.multiplyScalar(1 + (K / d - 1) * t).applyMatrix4(back);
+      p.setXYZ(i, PV.x, PV.y, PV.z);
+      moved = true;
+    }
+    if (!moved) {
+      g.dispose();
+      continue;
+    }
+    g.computeBoundingSphere();
+    m.geometry = g;
+  }
+}
+
 // A backpack: a bunny for Roji, a boxy one with a front pocket for Homama. Straps over the shoulders.
 function bag(kid, L, A) {
-  const B = kid.body;
+  // Over long hair the whole bag sits further back (kid.bagOverHair), with the straps reaching forward
+  const out = kid.bagOverHair || 0;
+  const B = new THREE.Group();
+  B.position.z = -out;
+  kid.body.add(B);
   const color = A.bunnybag || A.backpack;
   const m = mat(color, { rough: 0.7 });
   const dark = mat(shade(color, 0.82), { rough: 0.7 });
@@ -284,7 +332,7 @@ function bag(kid, L, A) {
     B.add(zip, charm);
   }
   for (const s of [1, -1]) {
-    const pts = [[0.075, 0.66, -0.21], [0.11, 0.792, -0.04], [0.126, 0.735, 0.132], [0.14, 0.62, 0.168], [0.168, 0.55, 0.1]].map(([x, y, z]) => new THREE.Vector3(x * s, y, z));
+    const pts = [[0.075, 0.66, -0.21], [0.11, 0.792, -0.04], [0.126, 0.735, 0.132], [0.14, 0.62, 0.168], [0.168, 0.55, 0.1]].map(([x, y, z], i) => new THREE.Vector3(x * s, y, z + (i === 0 ? 0 : i === 1 ? out * 0.75 : out)));
     B.add(mesh(tube(pts, 0.013, { segs: 16, radial: 5 }), dark));
   }
 }

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mat, mesh } from '../util.js';
 import { strand, spherePath, onSphere, merge, revolve, tube } from './geo.js';
+import { buildHijab } from './hijab.js';
 
 // Hairstyles for Kid (src/kid.js): a cap and a back piece as before, with locks of hair on top (bangs,
 // side locks, the nape, tails) that taper to soft points, so the hair reads as clumps of strands. The
@@ -309,43 +310,10 @@ export function buildHair(kid, style, hair, accent, HC, look) {
       }
       break;
     }
-    case 'hijab': {
-      // A headscarf in the accent colour: round the head with the face open, and draped over the
-      // shoulders (the drape is on the body, so it stays put while the head turns)
-      const fab = mat(look.accent || '#b9668e', { rough: 0.85 });
-      const fold = mat(shade(look.accent || '#b9668e', 0.9), { rough: 0.85 });
-      const top = add(mesh(new THREE.SphereGeometry(0.338, 32, 14, 0, Math.PI * 2, 0, 1.22), fab));
-      top.position.copy(HC);
-      const win = 1.5;
-      const sides = add(mesh(new THREE.SphereGeometry(0.338, 32, 16, Math.PI / 2 + win / 2, Math.PI * 2 - win, 1.15, 1.5), fab));
-      sides.position.copy(HC);
-      sides.material.side = THREE.DoubleSide;
-      // The folded edge round the face
-      const edge = [];
-      for (let i = 0; i <= 18; i++) {
-        const k = i / 18;
-        let th;
-        let az;
-        if (k < 0.3) {
-          th = 2.55 - (k / 0.3) * 1.3;
-          az = win / 2;
-        } else if (k < 0.7) {
-          th = 1.25 - Math.sin(((k - 0.3) / 0.4) * Math.PI) * 0.05;
-          az = win / 2 - ((k - 0.3) / 0.4) * win;
-        } else {
-          th = 1.25 + ((k - 0.7) / 0.3) * 1.3;
-          az = -win / 2;
-        }
-        edge.push(sph(0.34, th, az));
-      }
-      const rim = add(mesh(tube(edge, 0.016, { segs: 48, radial: 6 }), fold));
-      rim.castShadow = true;
-      const drape = mesh(revolve([[0.3, 0.72], [0.27, 0.76], [0.23, 0.82], [0.2, 0.87], [0.185, 0.93]], { segs: 32 }), fab);
-      drape.material.side = THREE.DoubleSide;
-      kid.body.add(drape);
-      kid.hijabDrape = drape;
+    case 'hijab':
+      // A headscarf in the accent colour (src/looks/hijab.js)
+      buildHijab(kid, look, HC, add);
       return;
-    }
     // ------------------------------------------------------------ boys
     case 'curly': {
       cap(1.15);

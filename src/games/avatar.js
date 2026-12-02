@@ -1,5 +1,8 @@
 // 2D chibi portrait of a character, as an SVG string. Used by minigames and menus.
-// avatar(look, size) where look comes from looks.js (skin, hair, hairstyle, top, accent, gender).
+// avatar(look, size): the look from looks.js with everything the wardrobe sets (resolveLook): face shape,
+// eyes, brows, nose, mouth, blush, freckles, glasses, every hairstyle, the outfit's neckline and print,
+// and the accessories that show in a head-and-shoulders picture.
+import { resolveLook } from '../looks.js';
 
 function shade(hex, k) {
   const n = parseInt(hex.slice(1), 16);
@@ -10,6 +13,9 @@ function shade(hex, k) {
   return '#' + ((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1);
 }
 
+let uid = 0;
+
+// ---------------------------------------------------------------- hair
 function hairBack(style, c) {
   switch (style) {
     case 'pigtails':
@@ -20,15 +26,34 @@ function hairBack(style, c) {
       return `<path d="M17 50 C17 22 83 22 83 50 L85 80 C78 86 70 84 66 80 L34 80 C30 84 22 86 15 80 Z" fill="${c}"/>`;
     case 'long':
       return `<path d="M16 50 C16 20 84 20 84 50 L88 96 L12 96 Z" fill="${c}"/>`;
+    case 'wavy':
+      return `<path d="M16 50 C16 20 84 20 84 50 C89 60 82 66 88 74 C93 82 84 88 89 97 L11 97 C16 88 7 82 12 74 C18 66 11 60 16 50 Z" fill="${c}"/>`;
     case 'buns':
       return `<circle cx="26" cy="24" r="12" fill="${c}"/><circle cx="74" cy="24" r="12" fill="${c}"/>`;
+    case 'puffs': {
+      let s = '';
+      for (const [cx, cy] of [[24, 24], [76, 24]]) {
+        s += `<circle cx="${cx}" cy="${cy}" r="13" fill="${c}"/>`;
+        for (let k = 0; k < 8; k++) {
+          const a = (k / 8) * Math.PI * 2;
+          s += `<circle cx="${(cx + Math.cos(a) * 11).toFixed(1)}" cy="${(cy + Math.sin(a) * 11).toFixed(1)}" r="4.6" fill="${c}"/>`;
+        }
+      }
+      return s;
+    }
+    case 'braid': {
+      // The braid comes over her right shoulder
+      let s = '';
+      for (let k = 0; k < 5; k++) s += `<ellipse cx="${k % 2 ? 80 : 78}" cy="${64 + k * 7.5}" rx="${6.4 - k * 0.35}" ry="5" transform="rotate(${k % 2 ? 22 : -22} ${k % 2 ? 80 : 78} ${64 + k * 7.5})" fill="${c}" stroke="${shade(c, 0.78)}" stroke-width="1"/>`;
+      return s;
+    }
     default:
       return '';
   }
 }
 
 // Hair volume behind the face, slightly larger than the head, so the crown is never bare.
-function hairBase(style, c, girl) {
+function hairBase(girl, c) {
   return girl ? `<ellipse cx="50" cy="50" rx="34" ry="32" fill="${c}"/>` : `<ellipse cx="50" cy="51" rx="32.5" ry="30.5" fill="${c}"/>`;
 }
 
@@ -37,6 +62,7 @@ function hairFront(style, c) {
   const hi = shade(c, 1.35);
   const shine = `<path d="M30 34 C38 27 50 25 60 27" fill="none" stroke="${hi}" stroke-width="3" stroke-linecap="round" opacity=".55"/>`;
   const cap = `<path d="M17 58 C13 11 87 11 83 58 C79 46 71 40 63 41 C59 47 54 48 50 44 C46 48 41 47 37 41 C29 40 21 46 17 58 Z" fill="${c}"/>` + shine;
+  const girlBangs = cap + `<path d="M26 46 C30 52 36 52 40 46 C44 52 52 52 56 46 C60 52 68 52 74 46 L74 40 L26 40 Z" fill="${c}"/>`;
   switch (style) {
     case 'short':
       return `<path d="M18 56 C13 13 87 13 82 56 C77 46 68 41 60 42 L56 37 L50 43 C40 41 26 45 18 56 Z" fill="${c}"/>` + shine;
@@ -49,29 +75,314 @@ function hairFront(style, c) {
       return `<path d="M19 56 C15 22 85 22 81 56 C72 44 28 44 19 56 Z" fill="${c}"/><path d="M20 50 L18 34 L28 37 L27 20 L38 29 L44 14 L52 27 L60 14 L64 29 L74 20 L72 37 L82 34 L80 50 Z" fill="${c}"/>`;
     case 'sidepart':
       return `<path d="M18 57 C13 12 87 12 82 57 C80 46 74 40 66 38 C54 36 40 40 30 50 C26 52 22 54 18 57 Z" fill="${c}"/>` + shine;
+    case 'buzz':
+      // Close to the head: a short cap with a high, even hairline
+      return `<path d="M20 54 C16 14 84 14 80 54 C76 42 66 38 50 38 C34 38 24 42 20 54 Z" fill="${c}"/><path d="M32 31 C40 26 52 25 62 27" fill="none" stroke="${hi}" stroke-width="2.4" stroke-linecap="round" opacity=".45"/>`;
+    case 'quiff':
+      return `<path d="M19 56 C15 22 85 22 81 56 C74 45 66 41 58 41 L30 46 C25 49 21 52 19 56 Z" fill="${c}"/><path d="M30 44 C24 30 34 12 56 12 C72 12 80 24 74 34 C68 26 58 24 50 30 C44 34 38 40 30 44 Z" fill="${c}"/><path d="M38 30 C46 18 62 16 70 24" fill="none" stroke="${hi}" stroke-width="2.6" stroke-linecap="round" opacity=".55"/>`;
+    case 'messy': {
+      let s = `<path d="M18 56 C13 13 87 13 82 56 C77 46 68 41 60 42 L56 37 L50 43 C40 41 26 45 18 56 Z" fill="${c}"/>`;
+      for (const [x, y, a, l] of [[26, 26, -40, 12], [40, 18, -15, 12], [56, 17, 12, 13], [70, 24, 38, 12], [80, 38, 70, 10], [20, 40, -75, 10], [48, 22, -2, 10]]) {
+        s += `<path d="M${x - 4} ${y + 4} L${(x + Math.sin((a * Math.PI) / 180) * l).toFixed(1)} ${(y - Math.cos((a * Math.PI) / 180) * l).toFixed(1)} L${x + 4} ${y + 4} Z" fill="${c}"/>`;
+      }
+      return s;
+    }
+    case 'fringe':
+      // Straight bangs low across the forehead
+      return `<path d="M17 60 C12 11 88 11 83 60 C82 54 80 50 77 49 L23 49 C20 50 18 54 17 60 Z" fill="${c}"/>` + shine;
+    case 'wavy':
+      // Swept to one side from a part on her left
+      return `<path d="M17 60 C12 12 88 12 83 60 C80 46 70 38 56 36 C44 36 34 40 26 48 C22 52 19 56 17 60 Z" fill="${c}"/><path d="M56 36 C64 42 72 46 82 50" fill="none" stroke="${shade(c, 0.8)}" stroke-width="2" stroke-linecap="round"/>` + shine;
+    case 'puffs': {
+      let s = `<path d="M18 58 C13 13 87 13 82 58 C74 46 26 46 18 58 Z" fill="${c}"/>`;
+      for (let k = 0; k < 9; k++) {
+        const x = 24 + k * 6.5;
+        s += `<circle cx="${x}" cy="${44 - Math.sin((k / 8) * Math.PI) * 4}" r="4.8" fill="${c}"/>`;
+      }
+      return s;
+    }
     default:
-      return cap + `<path d="M26 46 C30 52 36 52 40 46 C44 52 52 52 56 46 C60 52 68 52 74 46 L74 40 L26 40 Z" fill="${c}"/>`;
+      return girlBangs;
   }
 }
 
+// The headscarf: behind the head down over the shoulders, and a frame round the face drawn over it
+function scarfBack(c) {
+  return `<path d="M50 16 C78 16 90 38 90 62 C90 82 84 98 78 104 L22 104 C16 98 10 82 10 62 C10 38 22 16 50 16 Z" fill="${c}"/>`;
+}
+function scarfFront(c) {
+  const fold = shade(c, 0.82);
+  return `<path fill-rule="evenodd" fill="${c}" d="M50 18 C76 18 86 38 86 60 C86 80 74 92 50 92 C26 92 14 80 14 60 C14 38 24 18 50 18 Z M50 34.5 C36 34.5 26.5 45 26.5 60 C26.5 75 37 85.5 50 85.5 C63 85.5 73.5 75 73.5 60 C73.5 45 64 34.5 50 34.5 Z"/>
+    <path d="M27 58 C28 44 38 35 50 35 C62 35 72 44 73 58" fill="none" stroke="${fold}" stroke-width="2" opacity=".7"/>
+    <path d="M36 89 C44 95 58 95 66 89" fill="none" stroke="${fold}" stroke-width="2" stroke-linecap="round" opacity=".8"/>`;
+}
+
+// ---------------------------------------------------------------- clothes
+const BODY = 'M22 100 C24 84 36 80 50 80 C64 80 76 84 78 100 Z';
+
+function printPattern(id, kind, col) {
+  const c = col;
+  const tile = {
+    dots: `<circle cx="4" cy="4" r="1.6" fill="${c}"/>`,
+    stripes: `<rect width="8" height="3" fill="${c}"/>`,
+    gingham: `<rect width="4" height="8" fill="${c}" opacity=".45"/><rect width="8" height="4" fill="${c}" opacity=".45"/>`,
+    hearts: `<path d="M4 6.2 C1 4 1.4 1.8 3 1.9 C3.6 1.9 4 2.4 4 2.4 C4 2.4 4.4 1.9 5 1.9 C6.6 1.8 7 4 4 6.2 Z" fill="${c}"/>`,
+    stars: `<path d="M4 1 L4.9 3.1 L7.2 3.2 L5.4 4.6 L6 6.8 L4 5.5 L2 6.8 L2.6 4.6 L0.8 3.2 L3.1 3.1 Z" fill="${c}"/>`,
+    flowers: `<g fill="${c}"><circle cx="4" cy="2.6" r="1.1"/><circle cx="5.3" cy="3.6" r="1.1"/><circle cx="4.8" cy="5.1" r="1.1"/><circle cx="3.2" cy="5.1" r="1.1"/><circle cx="2.7" cy="3.6" r="1.1"/></g><circle cx="4" cy="4" r=".8" fill="#ffd166"/>`,
+  }[kind];
+  if (!tile) return '';
+  return `<defs><pattern id="${id}" width="8" height="8" patternUnits="userSpaceOnUse">${tile}</pattern></defs>`;
+}
+
+// What shows of the outfit at the neck and shoulders, drawn over the body and under the face
+function neckline(F, look) {
+  const top = look.top || '#ef5b6f';
+  const bottom = look.bottom || '#2c3e66';
+  const trim = F.trim;
+  const dark = shade(top, 0.8);
+  const vCollar = `<path d="M40 81 L50 90 L60 81" fill="none" stroke="#fffaf4" stroke-width="4" stroke-linejoin="round"/>`;
+  switch (F.design) {
+    case 'sundress':
+      return `<path d="M33 87 C40 84 60 84 67 87 L72 100 L28 100 Z" fill="none"/><path d="M38 80 L38 88 M62 80 L62 88" stroke="${dark}" stroke-width="3" stroke-linecap="round"/><path d="M30 90 C40 86 60 86 70 90" fill="none" stroke="${trim}" stroke-width="2.5"/>`;
+    case 'puff':
+      return `<ellipse cx="25" cy="92" rx="8" ry="7" fill="${top}"/><ellipse cx="75" cy="92" rx="8" ry="7" fill="${top}"/><path d="M50 82 C44 81 37 83 38 88 C40 92 47 91 50 85 C53 91 60 92 62 88 C63 83 56 81 50 82 Z" fill="${trim}"/><circle cx="50" cy="93" r="1.5" fill="${trim}"/><circle cx="50" cy="98" r="1.5" fill="${trim}"/>`;
+    case 'cardigan':
+      return `<path d="M41 81 L50 96 L59 81 Z" fill="${trim}"/><path d="M41 81 L50 96 L59 81" fill="none" stroke="${dark}" stroke-width="2"/><path d="M42 82 L47 86 L50 82 M58 82 L53 86 L50 82" fill="none" stroke="${shade(trim, 0.85)}" stroke-width="1.4"/><circle cx="50" cy="99" r="1.4" fill="${dark}"/>`;
+    case 'abaya':
+      return `<path d="M38 82 C44 86 56 86 62 82" fill="none" stroke="${trim}" stroke-width="3"/><path d="M50 85 L50 100" stroke="${trim}" stroke-width="2.4" stroke-dasharray="2 2"/>`;
+    case 'overalls':
+    case 'heart':
+      return `${vCollar}<path d="M36 100 L38 90 L62 90 L64 100 Z" fill="${bottom}"/><path d="M36 90 L34 82 M64 90 L66 82" stroke="${bottom}" stroke-width="3.4" stroke-linecap="round"/><circle cx="39" cy="91.5" r="1.5" fill="#ffd166"/><circle cx="61" cy="91.5" r="1.5" fill="#ffd166"/>${F.design === 'heart' ? `<path d="M50 99 C44 95 45 91.5 47.5 91.8 C48.7 91.9 50 93 50 93 C50 93 51.3 91.9 52.5 91.8 C55 91.5 56 95 50 99 Z" fill="${trim}"/>` : ''}`;
+    case 'hoodie':
+    case 'cosy':
+    case 'hoodiedress': {
+      const s = F.design === 'hoodie' ? '#fffaf4' : trim;
+      return `<path d="M44 84 L43 96 M56 84 L57 96" stroke="${s}" stroke-width="1.8" stroke-linecap="round"/><circle cx="43" cy="97" r="1.6" fill="${s}"/><circle cx="57" cy="97" r="1.6" fill="${s}"/>`;
+    }
+    case 'polo':
+      return `<path d="M50 83 L40 80 L37 87 Z M50 83 L60 80 L63 87 Z" fill="${trim}"/><path d="M50 84 L50 95" stroke="${dark}" stroke-width="1.4"/><circle cx="50" cy="88" r="1.2" fill="${trim}"/><circle cx="50" cy="92" r="1.2" fill="${trim}"/><path d="M60 92 C58 90.5 58.4 89.4 59.2 89.5 C59.6 89.5 60 89.9 60 89.9 C60 89.9 60.4 89.5 60.8 89.5 C61.6 89.4 62 90.5 60 92 Z" fill="${look.accent || '#ff7fa3'}"/>`;
+    case 'vest':
+      return `<path d="M40 81 L50 90 L60 81" fill="none" stroke="#fffaf4" stroke-width="3" stroke-linejoin="round"/><path d="M30 100 C31 90 36 84 42 82 L50 96 L58 82 C64 84 69 90 70 100 Z" fill="${trim}"/><path d="M44 84 L50 87 L56 84 L56 90 L50 87 L44 90 Z" fill="${look.accent || '#ffd166'}"/>`;
+    case 'thobe':
+      return `<path d="M42 82 C46 85 54 85 58 82" fill="none" stroke="${shade(top, 0.85)}" stroke-width="2.4"/><path d="M50 85 L50 100" stroke="${shade(top, 0.85)}" stroke-width="1.6"/><circle cx="50" cy="89" r="1.3" fill="${trim}"/><circle cx="50" cy="94" r="1.3" fill="${trim}"/>`;
+    case 'tracksuit':
+      return `<path d="M44 81 L50 84 L56 81" fill="none" stroke="${trim}" stroke-width="2"/><path d="M50 84 L50 100" stroke="${shade(top, 0.7)}" stroke-width="1.6"/><path d="M26 96 C29 89 34 85 38 84 M74 96 C71 89 66 85 62 84" fill="none" stroke="${trim}" stroke-width="2.2"/>`;
+    default:
+      return vCollar;
+  }
+}
+
+// A hood lying behind the neck, under the head
+function hood(F, look) {
+  if (F.design !== 'hoodie' && F.design !== 'cosy' && F.design !== 'hoodiedress') return '';
+  return `<path d="M24 92 C22 76 34 70 50 70 C66 70 78 76 76 92 Z" fill="${shade(look.top || '#3f7bf0', 0.85)}"/>`;
+}
+
+// ---------------------------------------------------------------- face
+const EYE_X = [39, 61];
+
+function eyes(F, girl) {
+  const colored = F.eyeColor !== '#1d130f';
+  const iris = colored ? F.eyeColor : '#5b3a2b';
+  const ring = colored ? shade(F.eyeColor, 0.32) : '#1d130f';
+  let s = '';
+  for (const [i, x] of EYE_X.entries()) {
+    const side = i ? 1 : -1; // outer corner direction
+    const y = 59;
+    switch (F.eyes) {
+      case 'sparkle':
+        s += `<ellipse cx="${x}" cy="${y}" rx="4.5" ry="5.8" fill="${ring}"/><ellipse cx="${x}" cy="${y + 0.8}" rx="3.2" ry="3.9" fill="${iris}"/><ellipse cx="${x}" cy="${y + 0.4}" rx="1.7" ry="2.2" fill="#1d130f"/><circle cx="${x + 1.5 * side}" cy="${y - 2.2}" r="1.5" fill="#fff"/><circle cx="${x - 1.3 * side}" cy="${y + 2.4}" r=".8" fill="#fff"/>`;
+        break;
+      case 'almond':
+        s += `<g transform="rotate(${-10 * side} ${x} ${y})"><ellipse cx="${x}" cy="${y}" rx="4.8" ry="3.4" fill="${ring}"/>${colored ? `<ellipse cx="${x}" cy="${y + 0.3}" rx="2.7" ry="2.4" fill="${iris}"/>` : ''}<path d="M${x - 5} ${y - 1.6} Q${x} ${y - 4.6} ${x + 5} ${y - 1.6}" fill="none" stroke="#1d130f" stroke-width="1.6" stroke-linecap="round"/><circle cx="${x + 1.4 * side}" cy="${y - 1.2}" r="1" fill="#fff"/></g>`;
+        break;
+      case 'sleepy':
+        s += `<path d="M${x - 4.4} ${y} A4.4 3.6 0 0 0 ${x + 4.4} ${y} Z" fill="${ring}"/>${colored ? `<path d="M${x - 2.6} ${y} A2.6 2.4 0 0 0 ${x + 2.6} ${y} Z" fill="${iris}"/>` : ''}<path d="M${x - 4.8} ${y - 0.2} L${x + 4.8} ${y + 0.3 * side}" stroke="#1d130f" stroke-width="1.8" stroke-linecap="round"/>`;
+        break;
+      case 'dot':
+        s += `<ellipse cx="${x}" cy="${y}" rx="2.6" ry="2.9" fill="${ring}"/><circle cx="${x + 0.8 * side}" cy="${y - 1}" r=".8" fill="#fff"/>`;
+        break;
+      case 'happy':
+        s += `<path d="M${x - 4} ${y + 1.5} Q${x} ${y - 4} ${x + 4} ${y + 1.5}" fill="none" stroke="${ring}" stroke-width="2.4" stroke-linecap="round"/>`;
+        break;
+      default:
+        s += `<ellipse cx="${x}" cy="${y}" rx="3.8" ry="4.8" fill="${ring}"/>${colored ? `<ellipse cx="${x}" cy="${y + 0.6}" rx="2.6" ry="3.3" fill="${iris}"/><ellipse cx="${x}" cy="${y + 0.4}" rx="1.4" ry="1.8" fill="#1d130f"/>` : ''}<circle cx="${x + 1.4 * side}" cy="${y - 1.8}" r="1.3" fill="#fff"/>`;
+    }
+    if (F.lashes && F.eyes !== 'happy') {
+      const top = { sparkle: 6.2, almond: 3.6, sleepy: 0.6, dot: 3.2, classic: 5.1 }[F.eyes] ?? 5.1;
+      s += `<path d="M${x - 3.6} ${y - top + 1.4} Q${x} ${y - top - 0.8} ${x + 3.6} ${y - top + 1.4}" fill="none" stroke="#1d130f" stroke-width="1.3" stroke-linecap="round"/><path d="M${x + 3.6 * side} ${y - top + 1.4} L${x + 5.4 * side} ${y - top - 0.4}" stroke="#1d130f" stroke-width="1.2" stroke-linecap="round"/>`;
+    } else if (F.lashes && girl) {
+      s += `<path d="M${x + 4 * side} ${y + 1.5} L${x + 5.6 * side} ${y - 0.2}" stroke="#1d130f" stroke-width="1.2" stroke-linecap="round"/>`;
+    }
+  }
+  return s;
+}
+
+function brows(F, hair) {
+  if (F.brows === 'none') return '';
+  const c = shade(hair, 0.85);
+  const w = { thick: 3, straight: 2, soft: 1.6, arched: 1.8 }[F.brows] || 1.8;
+  let s = '';
+  for (const [i, x] of EYE_X.entries()) {
+    const side = i ? 1 : -1;
+    const y = F.eyes === 'sparkle' ? 50.5 : 51.5;
+    const d =
+      F.brows === 'arched'
+        ? `M${x - 4.6 * side} ${y + 1} Q${x + 0.6 * side} ${y - 3.2} ${x + 5 * side} ${y + 0.6}`
+        : F.brows === 'straight'
+          ? `M${x - 4.6 * side} ${y} L${x + 4.6 * side} ${y - 0.4}`
+          : `M${x - 4.4 * side} ${y + 0.6} Q${x} ${y - 1.4} ${x + 4.4 * side} ${y + 0.4}`;
+    s += `<path d="${d}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round"/>`;
+  }
+  return s;
+}
+
+function nose(F, skin) {
+  const c = shade(skin, 0.82);
+  switch (F.nose) {
+    case 'round':
+      return `<ellipse cx="50" cy="64.5" rx="2.6" ry="2" fill="${c}"/>`;
+    case 'tiny':
+      return `<circle cx="50" cy="64.5" r=".9" fill="${shade(skin, 0.72)}"/>`;
+    case 'pointy':
+      return `<path d="M50.5 61.5 L48.6 65.4 L51 65.6" fill="none" stroke="${shade(skin, 0.7)}" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>`;
+    default:
+      return `<ellipse cx="50" cy="64.6" rx="1.6" ry="1.1" fill="${c}"/>`;
+  }
+}
+
+function mouth(F) {
+  const c = F.lips;
+  switch (F.mouth) {
+    case 'grin':
+      return `<path d="M43 68 Q50 70 57 68 Q56.5 76 50 76.5 Q43.5 76 43 68 Z" fill="${shade(c, 0.7)}"/><path d="M44 68.6 Q50 70.2 56 68.6 L55.6 70.4 Q50 71.6 44.4 70.4 Z" fill="#fff"/><ellipse cx="50" cy="74.2" rx="3.2" ry="1.6" fill="#ff8fa0"/>`;
+    case 'cat':
+      return `<path d="M44 68.5 Q47 72 50 68.5 Q53 72 56 68.5" fill="none" stroke="${c}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`;
+    case 'small':
+      return `<ellipse cx="50" cy="70" rx="2.4" ry="2.8" fill="${shade(c, 0.85)}"/>`;
+    case 'smirk':
+      return `<path d="M44.5 70 Q50 72.5 56 67.5" fill="none" stroke="${c}" stroke-width="2.6" stroke-linecap="round"/>`;
+    default:
+      return `<path d="M44 68 Q50 74 56 68" fill="none" stroke="${c}" stroke-width="2.6" stroke-linecap="round"/>`;
+  }
+}
+
+function cheeks(F) {
+  let s = '';
+  const o = { soft: 0.36, rosy: 0.6 }[F.blush];
+  if (o) s += `<ellipse cx="31" cy="67" rx="5" ry="3.2" fill="#ff8fa0" opacity="${o}"/><ellipse cx="69" cy="67" rx="5" ry="3.2" fill="#ff8fa0" opacity="${o}"/>`;
+  if (F.freckles !== 'off') {
+    const spots = F.freckles === 'lots' ? [[-3.5, -1.5], [0, 0], [3.5, -1.2], [-1.8, 2], [2, 2.2], [5, 1]] : [[-2.5, -0.5], [1, 0.8], [3.5, -1]];
+    for (const [x0] of [[31], [69]]) for (const [dx, dy] of spots) s += `<circle cx="${(x0 + dx).toFixed(1)}" cy="${(64.5 + dy).toFixed(1)}" r=".75" fill="#a0643c" opacity=".55"/>`;
+  }
+  return s;
+}
+
+function glasses(F) {
+  if (F.glasses === 'none') return '';
+  const c = F.glassesColor;
+  const bridge = `<path d="M45.5 58 Q50 55.5 54.5 58" fill="none" stroke="${c}" stroke-width="1.6"/>`;
+  const arms = `<path d="M31 57 L23 55.5 M69 57 L77 55.5" stroke="${c}" stroke-width="1.6" stroke-linecap="round"/>`;
+  let rims = '';
+  for (const x of EYE_X) {
+    if (F.glasses === 'square') rims += `<rect x="${x - 7}" y="53" width="14" height="11" rx="2.6" fill="#fff" fill-opacity=".18" stroke="${c}" stroke-width="1.8"/>`;
+    else if (F.glasses === 'cateye') {
+      const side = x > 50 ? 1 : -1;
+      rims += `<path d="M${x - 6.5 * side} 57 Q${x - 6.5 * side} 64.5 ${x} 64.5 Q${x + 6.8 * side} 64.5 ${x + 7.4 * side} 57.5 L${x + 8.4 * side} 52 Q${x + 2 * side} 53.5 ${x - 6.5 * side} 57 Z" fill="#fff" fill-opacity=".18" stroke="${c}" stroke-width="1.8" stroke-linejoin="round"/>`;
+    } else if (F.glasses === 'heart') rims += `<path d="M${x} 65 C${x - 9} 59 ${x - 7.5} 52 ${x - 3.6} 52.4 C${x - 1.6} 52.6 ${x} 54.6 ${x} 54.6 C${x} 54.6 ${x + 1.6} 52.6 ${x + 3.6} 52.4 C${x + 7.5} 52 ${x + 9} 59 ${x} 65 Z" fill="${shade(c, 0.6)}" fill-opacity=".55" stroke="${c}" stroke-width="1.8" stroke-linejoin="round"/>`;
+    else rims += `<circle cx="${x}" cy="58.5" r="7" fill="#fff" fill-opacity=".18" stroke="${c}" stroke-width="1.8"/>`;
+  }
+  return arms + bridge + rims;
+}
+
+// ---------------------------------------------------------------- accessories
+function headwear(A, accent) {
+  let s = '';
+  if (A.headband) s += `<path d="M20 46 C22 22 78 22 80 46" fill="none" stroke="${A.headband}" stroke-width="4.5" stroke-linecap="round"/>`;
+  if (A.flower) {
+    const c = A.flower;
+    s += `<g transform="translate(73 37)">${[0, 72, 144, 216, 288].map((a) => `<circle cx="${(Math.cos((a * Math.PI) / 180) * 3.6).toFixed(2)}" cy="${(Math.sin((a * Math.PI) / 180) * 3.6).toFixed(2)}" r="3.1" fill="${c}"/>`).join('')}<circle r="2" fill="#ffd166"/></g>`;
+  }
+  if (A.sunhat) {
+    const c = A.sunhat;
+    s += `<ellipse cx="50" cy="33" rx="42" ry="9" fill="${c}"/><path d="M27 33 C27 12 73 12 73 33 Z" fill="${c}"/><path d="M27.5 30 C36 33.5 64 33.5 72.5 30 L72.8 26 C64 29.5 36 29.5 27.2 26 Z" fill="${accent}"/><path d="M14 35 C30 41 70 41 86 35" fill="none" stroke="${shade(c, 0.85)}" stroke-width="1.4"/>`;
+  }
+  if (A.cap) {
+    const c = A.cap;
+    s += `<path d="M18 44 C16 16 84 16 82 44 C70 38 30 38 18 44 Z" fill="${c}"/><path d="M18 44 C30 38 54 38 66 42 C58 50 30 52 10 47 C10 45 14 44 18 44 Z" fill="${shade(c, 0.82)}"/><circle cx="50" cy="20.5" r="2" fill="${shade(c, 0.8)}"/>`;
+  }
+  if (A.headphones) {
+    const c = A.headphones;
+    s += `<path d="M18 56 C14 18 86 18 82 56" fill="none" stroke="${c}" stroke-width="4" stroke-linecap="round"/><rect x="11" y="50" width="10" height="15" rx="4.5" fill="${c}"/><rect x="79" y="50" width="10" height="15" rx="4.5" fill="${c}"/>`;
+  }
+  return s;
+}
+
+function bow(color) {
+  return `<g transform="translate(30 30) rotate(-20)"><ellipse cx="-6" cy="0" rx="7" ry="5" fill="${color}"/><ellipse cx="6" cy="0" rx="7" ry="5" fill="${color}"/><circle r="3" fill="${shade(color, 0.8)}"/></g>`;
+}
+
+function chest(A) {
+  let s = '';
+  if (A.bunnybag || A.backpack) {
+    const c = shade(A.bunnybag || A.backpack, 0.82);
+    s += `<path d="M31 100 L33 84 M69 100 L67 84" stroke="${c}" stroke-width="3.6" stroke-linecap="round"/>`;
+  }
+  if (A.scarf) {
+    const c = A.scarf;
+    s += `<path d="M32 86 C38 80 62 80 68 86 C68 91 32 91 32 86 Z" fill="${c}"/><path d="M58 88 L62 100 L55 100 L53 89 Z" fill="${shade(c, 0.88)}"/>`;
+  }
+  if (A.necklace) {
+    const c = A.necklace;
+    s += `<path d="M40 82 Q50 92 60 82" fill="none" stroke="${c}" stroke-width="1.1"/><path d="M50 93 C46.5 90.5 47 88.4 48.6 88.5 C49.3 88.5 50 89.2 50 89.2 C50 89.2 50.7 88.5 51.4 88.5 C53 88.4 53.5 90.5 50 93 Z" fill="${c}"/>`;
+  }
+  if (A.badge) s += `<path d="M44 82 L56 92" stroke="#3b2b3f" stroke-width="1" opacity=".6"/><rect x="54" y="90" width="9" height="7" rx="1.5" fill="#fffaf4" stroke="${A.badge}" stroke-width="1.6"/><rect x="56" y="92" width="5" height="1.4" fill="${A.badge}"/>`;
+  return s;
+}
+
+// ---------------------------------------------------------------- portrait
 export function avatar(look, size = 64) {
+  let F;
+  try {
+    F = resolveLook(look);
+  } catch {
+    F = resolveLook({ gender: look.gender || 'girl' });
+  }
+  const girl = F.girl;
   const hair = look.hair || '#2a1a13';
   const skin = look.skin || '#f8dccb';
   const top = look.top || '#ef5b6f';
-  const style = look.hairstyle || 'pigtails';
-  const ties = style === 'pigtails' ? `<circle cx="20" cy="58" r="3.5" fill="${look.accent || '#ff7fa3'}"/><circle cx="80" cy="58" r="3.5" fill="${look.accent || '#ff7fa3'}"/>` : '';
-  const bow = look.gender === 'girl' ? `<g transform="translate(30 30) rotate(-20)"><ellipse cx="-6" cy="0" rx="7" ry="5" fill="${look.accent || '#ff7fa3'}"/><ellipse cx="6" cy="0" rx="7" ry="5" fill="${look.accent || '#ff7fa3'}"/><circle r="3" fill="${shade(look.accent || '#ff7fa3', 0.8)}"/></g>` : '';
-  return `<svg class="avatar" width="${size}" height="${size}" viewBox="0 0 100 100" aria-label="${look.name || ''}" role="img">
-    ${hairBack(style, hair)}
-    ${hairBase(style, hair, look.gender === 'girl')}
-    <path d="M22 100 C24 84 36 80 50 80 C64 80 76 84 78 100 Z" fill="${top}"/>
-    <path d="M40 81 L50 90 L60 81" fill="none" stroke="#fffaf4" stroke-width="4" stroke-linejoin="round"/>
-    <circle cx="50" cy="55" r="30" fill="${skin}"/>
-    ${hairFront(style, hair)}
-    ${ties}${bow}
-    <ellipse cx="39" cy="59" rx="3.8" ry="4.8" fill="#1d130f"/><ellipse cx="61" cy="59" rx="3.8" ry="4.8" fill="#1d130f"/>
-    <circle cx="40.4" cy="57.2" r="1.3" fill="#fff"/><circle cx="62.4" cy="57.2" r="1.3" fill="#fff"/>
-    <ellipse cx="31" cy="67" rx="5" ry="3.2" fill="#ff8fa0" opacity=".55"/><ellipse cx="69" cy="67" rx="5" ry="3.2" fill="#ff8fa0" opacity=".55"/>
-    <path d="M44 68 Q50 74 56 68" fill="none" stroke="#b23a48" stroke-width="2.6" stroke-linecap="round"/>
+  const accent = look.accent || '#ff7fa3';
+  const style = look.hairstyle || (girl ? 'pigtails' : 'short');
+  const A = F.acc || {};
+  const scarf = style === 'hijab';
+  const hatOn = A.sunhat || A.cap;
+  const id = `av${++uid}`;
+  const print = F.pattern !== 'none' && F.printOn === 'top' ? printPattern(id, F.pattern, F.print) : '';
+  const faceShape =
+    F.face === 'oval'
+      ? `<ellipse cx="50" cy="56" rx="28" ry="31.5" fill="${skin}"/>`
+      : F.face === 'heart'
+        ? `<path d="M50 88 C40 87 24 78 21 62 C18 44 30 25 50 25 C70 25 82 44 79 62 C76 78 60 87 50 88 Z" fill="${skin}"/>`
+        : `<circle cx="50" cy="55" r="30" fill="${skin}"/>`;
+  const ties = style === 'pigtails' ? `<circle cx="20" cy="58" r="3.5" fill="${accent}"/><circle cx="80" cy="58" r="3.5" fill="${accent}"/>` : '';
+  return `<svg class="avatar" width="${size}" height="${size}" viewBox="0 0 100 100" aria-label="${look.name || ''}" role="img">${print}
+    ${scarf ? scarfBack(accent) : hairBack(style, hair)}
+    ${hood(F, look)}
+    ${scarf ? '' : hairBase(girl, hair)}
+    <path d="${BODY}" fill="${top}"/>${print ? `<path d="${BODY}" fill="url(#${id})" opacity=".9"/>` : ''}
+    ${neckline(F, look)}
+    ${chest(A)}
+    ${faceShape}
+    ${scarf ? scarfFront(accent) : hairFront(style, hair)}
+    ${scarf ? '' : ties}
+    ${A.bow && !scarf && !hatOn ? bow(A.bow) : ''}
+    ${headwear(A, accent)}
+    ${brows(F, hair)}
+    ${eyes(F, girl)}
+    ${cheeks(F)}
+    ${nose(F, skin)}
+    ${mouth(F)}
+    ${glasses(F)}
   </svg>`;
 }
