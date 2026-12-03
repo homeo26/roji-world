@@ -2,6 +2,14 @@
 
 A small 3D browser game about Roji and Homama. Play as either of them. They walk an island path where every stop is one weekend, and a town full of places to visit together. Roji is a doctor and Homama is a software engineer.
 
+**Play it:** [homeo26.github.io/roji-world](https://homeo26.github.io/roji-world/), on a computer or a phone held sideways.
+
+![Roji World: the home, the zoo, the pool, the park, three rooms of the home, the diner and four of the games](docs/media/collage.jpg)
+
+| Walking together, with a double jump | A kart race |
+|---|---|
+| <img src="docs/media/walk.gif" width="420" alt="Roji walks along the path with Homama and does a double jump with a somersault"> | <img src="docs/media/kart.gif" width="420" alt="The start of a kart race: the countdown, Go, and the karts racing round the first bend"> |
+
 ## The weekends (checkpoints)
 
 Each numbered pad on the path is a weekend checkpoint. Stand on it to open its card and collect the stamp. Collecting a stamp sets off confetti, marks the weekend in the top bar and lights the path up to that stop. A stamped card has an Unstamp button if you change your mind. The Journey list (J, or the book button) shows every checkpoint, lets you travel to it and holds your notes.
@@ -19,6 +27,8 @@ Progress, looks and notes are saved in the browser. "Start the journey over" in 
 ## The town
 
 Every building can be entered: walk to its door and press E, or use "Go inside" on its card.
+
+![Nine places in the town: Roji's Home, Island Zoo, City Pool, Roji World Karting, the Football Pitch, the Play Park, Roji's Harbour, Little Stars Primary and Snowflake Peak](docs/media/town.jpg)
 
 - **Roji's Home.** A bigger cottage ringed with flowers. Inside, side by side:
   - Kitchen: open the fridge (pecan cake, German cake, cookies, a burger, candy, Spanish latte, shawerma, mansaf, strawberries, ice cream), cook together and eat together.
@@ -45,13 +55,25 @@ Every building can be entered: walk to its door and press E, or use "Go inside" 
 - **The car.** Parked by the home. Press E to drive: it goes where you point the stick or keys. Space honks.
 - **The pony.** At the Horse Riding stop. Press E to ride it.
 
+Inside the buildings:
+
+![Nine interiors: the kitchen, the living room, the bedroom and the study at home, Sunny Hill Hospital, Roji's YumYum, the Cinema, the Clay Café and the Tech Studio](docs/media/inside.jpg)
+
+| The island map (tap the minimap) | Driving the car |
+|---|---|
+| <img src="docs/media/map.jpg" width="420" alt="The map of the whole island with every stop and place"> | <img src="docs/media/drive.gif" width="420" alt="The car pulls out of the garage at Roji's Home and drives down the street"> |
+
 ## Time of day
 
 The town follows the player's own clock, with sunrise and sunset that move with the seasons: dawn, sunrise, morning, noon, afternoon, golden hour, sunset, dusk and night, when the lamps and windows light up. Tap the clock at the top left to pick Live, a fast mode (a whole day in 4 minutes) or a fixed moment.
 
+![Roji's Home at dawn, noon, sunset and night](docs/media/daytime.jpg)
+
 ## Weather
 
 The town follows the live weather in Amman from [Open-Meteo](https://open-meteo.com) (free, no key), read when the game starts and every 15 minutes: clear, partly cloudy, overcast, fog, drizzle, rain, snow and thunderstorms. Clouds make the light greyer and the shadows softer, rain falls in streaks with splashes and a soft hiss, storms add lightning and thunder, snow drifts down, and fog closes in. Rain falls as snow up at the ski hill, and nothing falls inside or in a game. Tap the weather chip next to the clock to see the reading or pick a weather yourself. If the weather can't be read, the sky stays clear.
+
+![The town when it is sunny, raining, in a thunderstorm and in the snow at Snowflake Peak](docs/media/weather.jpg)
 
 ## Two characters
 
@@ -61,9 +83,15 @@ The town follows the live weather in Amman from [Open-Meteo](https://open-meteo.
 - **Jumping:** jump onto benches, beds and other things, and press jump again in the air for a double jump with a flip.
 - **Moves:** 1 wave, 2 dance, 3 spin, 4 cheer, 5 heart, 6 bow. The partner joins in when close.
 
+| A dance, then a heart | The wardrobe |
+|---|---|
+| <img src="docs/media/dance.gif" width="420" alt="Roji dances next to Homama, then makes a heart"> | <img src="docs/media/wardrobe.gif" width="420" alt="The wardrobe: the preview turns and Randomise picks new outfits, hair and faces"> |
+
 ## Minigames
 
 All minigames are 3D and you play them as Roji or Homama in the same style as the town.
+
+![Sixteen of the games: Kart Race, Horse Race, Ski Race, Football, Fencing Duel, Bumper Cars, Splash Gala, The Comet, Roji Land Parade, Harbour Fishing, Leaf Catch, Pottery Wheel, Four in a Row, Driving Lesson, Ghost Train and Ship It!](docs/media/games.jpg)
 
 | Where | Games |
 |---|---|
@@ -74,7 +102,10 @@ All minigames are 3D and you play them as Roji or Homama in the same style as th
 | Clay at the Café | Pottery Wheel |
 | Drawing | Drawing Pad (drawings hang in the home) |
 | Roji's YumYum | Roji's YumYum Kitchen |
-| Play Park | Memory Match |
+| Play Park | Memory Match, The Comet (roller coaster), Log Flume, Bumper Cars, Ghost Train, Roji Land Parade, Games Alley |
+| Island Zoo | Leaf Catch (with Jodi and Jouri) |
+| City Pool | Splash Gala |
+| Roji's Harbour | Harbour Fishing |
 | Sunny Hill Hospital | Patient Rounds |
 | Tech Studio | Ship It! |
 | Football Pitch | Football |
@@ -137,6 +168,8 @@ Each browser keeps its own stamps, looks and notes, so two phones don't share pr
 
 Phones held upright see a "turn your phone sideways" screen.
 
+![The game on a phone in landscape, with the thumbstick, the action buttons and the minimap](docs/media/phone.jpg)
+
 ## Change the weekends
 
 Everything about the stops is in `src/config.js`: titles, tags, texts and colours.
@@ -173,3 +206,4 @@ Everything about the stops is in `src/config.js`: titles, tags, texts and colour
 | `src/games/*.js` | The older 2D minigames, used only if a 3D one fails to load |
 | `games.html` | Opens a single 2D minigame for testing |
 | `loading.json`, `tools/loading-list.mjs` | The start-up files and their sizes for the loading percentage, and the script that writes the list |
+| `docs/media/` | The screenshots and clips in this README |
