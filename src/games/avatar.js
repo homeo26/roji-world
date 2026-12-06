@@ -16,7 +16,11 @@ function shade(hex, k) {
 let uid = 0;
 
 // ---------------------------------------------------------------- hair
-function hairBack(style, c) {
+// hat: a hat or a cap is on, and what sits on top of the head (buns, a knot, the top of an afro) is under it
+function hairBack(style, c, hat = false) {
+  if (hat && ['buns', 'puffs', 'highbun', 'topknot'].includes(style)) return '';
+  if (hat && style === 'afro') return `<ellipse cx="50" cy="58" rx="36" ry="24" fill="${c}"/>`;
+  if (hat && style === 'halfup') return hairBack('long', c);
   switch (style) {
     case 'pigtails':
       return `<circle cx="14" cy="64" r="11" fill="${c}"/><circle cx="86" cy="64" r="11" fill="${c}"/><circle cx="10" cy="80" r="8" fill="${c}"/><circle cx="90" cy="80" r="8" fill="${c}"/>`;
@@ -45,6 +49,33 @@ function hairBack(style, c) {
       // The braid comes over her right shoulder
       let s = '';
       for (let k = 0; k < 5; k++) s += `<ellipse cx="${k % 2 ? 80 : 78}" cy="${64 + k * 7.5}" rx="${6.4 - k * 0.35}" ry="5" transform="rotate(${k % 2 ? 22 : -22} ${k % 2 ? 80 : 78} ${64 + k * 7.5})" fill="${c}" stroke="${shade(c, 0.78)}" stroke-width="1"/>`;
+      return s;
+    }
+    case 'highbun':
+      return `<circle cx="50" cy="15" r="12.5" fill="${c}"/><path d="M41 14 C45 8 55 8 59 14" fill="none" stroke="${shade(c, 0.75)}" stroke-width="1.6" stroke-linecap="round"/>`;
+    case 'sidepony':
+      return `<ellipse cx="85" cy="62" rx="9" ry="18" transform="rotate(-14 85 62)" fill="${c}"/><ellipse cx="88" cy="80" rx="6" ry="8" fill="${c}"/>`;
+    case 'twinbraids': {
+      let s = '';
+      for (const [x0, d] of [[21, -1], [79, 1]]) {
+        for (let k = 0; k < 5; k++) {
+          const x = x0 + d * (k % 2 ? 1.5 : -0.5);
+          s += `<ellipse cx="${x}" cy="${66 + k * 7}" rx="${6 - k * 0.35}" ry="4.8" transform="rotate(${k % 2 ? 22 : -22} ${x} ${66 + k * 7})" fill="${c}" stroke="${shade(c, 0.78)}" stroke-width="1"/>`;
+        }
+      }
+      return s;
+    }
+    case 'halfup':
+      return `<path d="M16 50 C16 20 84 20 84 50 L87 93 L13 93 Z" fill="${c}"/><circle cx="50" cy="19" r="7" fill="${c}"/>`;
+    case 'topknot':
+      return `<ellipse cx="50" cy="15" rx="9.5" ry="8" fill="${c}"/>`;
+    case 'afro': {
+      let s = `<circle cx="50" cy="43" r="38" fill="${c}"/>`;
+      // Bumps round the top of the cloud, from his right ear over to his left
+      for (let k = 0; k <= 12; k++) {
+        const a = Math.PI * (0.92 + (k / 12) * 1.16);
+        s += `<circle cx="${(50 + Math.cos(a) * 38).toFixed(1)}" cy="${(43 + Math.sin(a) * 38).toFixed(1)}" r="7" fill="${c}"/>`;
+      }
       return s;
     }
     default:
@@ -93,6 +124,33 @@ function hairFront(style, c) {
     case 'wavy':
       // Swept to one side from a part on her left
       return `<path d="M17 60 C12 12 88 12 83 60 C80 46 70 38 56 36 C44 36 34 40 26 48 C22 52 19 56 17 60 Z" fill="${c}"/><path d="M56 36 C64 42 72 46 82 50" fill="none" stroke="${shade(c, 0.8)}" stroke-width="2" stroke-linecap="round"/>` + shine;
+    case 'highbun':
+    case 'topknot':
+    case 'slickback':
+      // Combed back from a high, even hairline
+      return `<path d="M17 56 C13 12 87 12 83 56 C78 44 66 37 50 37 C34 37 22 44 17 56 Z" fill="${c}"/><path d="M34 36 C40 30 46 28 50 28 M50 28 C54 28 60 30 66 36" fill="none" stroke="${shade(c, 0.78)}" stroke-width="1.6" stroke-linecap="round"/>` + shine;
+    case 'sidepony':
+      // Bangs swept across to her left
+      return `<path d="M17 58 C12 12 88 12 83 58 C80 47 74 41 66 40 C56 39 44 44 34 52 C28 55 22 56 17 58 Z" fill="${c}"/>` + shine;
+    case 'twinbraids':
+      // Parted in the middle
+      return `<path d="M17 58 C13 12 87 12 83 58 C80 48 70 41 58 39 L50 30 L42 39 C30 41 20 48 17 58 Z" fill="${c}"/>` + shine;
+    case 'pixie': {
+      let s = `<path d="M18 54 C13 12 87 12 82 54 C79 45 72 41 64 41 L60 36 L56 42 C46 39 30 42 18 54 Z" fill="${c}"/>`;
+      for (const [x, y] of [[30, 44], [42, 41], [54, 40]]) s += `<path d="M${x - 6} ${y - 4} L${x} ${y + 5} L${x + 6} ${y - 4} Z" fill="${c}"/>`;
+      return s + shine;
+    }
+    case 'undercut':
+      // Short sides, a longer top swept over to his left
+      return `<path d="M21 52 C17 18 83 18 79 52 C76 44 68 40 56 40 C42 40 28 44 21 52 Z" fill="${shade(c, 0.85)}"/><path d="M24 40 C24 18 60 10 78 26 C82 32 80 38 76 40 C68 32 52 30 38 34 C32 36 27 38 24 40 Z" fill="${c}"/>` + shine;
+    case 'bowl':
+      // A round cut with a blunt fringe straight across
+      return `<path d="M15 60 C10 10 90 10 85 60 L83 50 L17 50 Z" fill="${c}"/><path d="M17 50 L83 50" stroke="${shade(c, 0.8)}" stroke-width="1.6"/>` + shine;
+    case 'afro': {
+      let s = `<path d="M18 54 C14 14 86 14 82 54 C76 44 24 44 18 54 Z" fill="${c}"/>`;
+      for (let k = 0; k < 9; k++) s += `<circle cx="${(22 + k * 7).toFixed(1)}" cy="${(44 - Math.sin((k / 8) * Math.PI) * 6).toFixed(1)}" r="5" fill="${c}"/>`;
+      return s;
+    }
     case 'puffs': {
       let s = `<path d="M18 58 C13 13 87 13 82 58 C74 46 26 46 18 58 Z" fill="${c}"/>`;
       for (let k = 0; k < 9; k++) {
@@ -419,7 +477,7 @@ export function avatar(look, size = 64) {
         : `<circle cx="50" cy="55" r="30" fill="${skin}"/>`;
   const ties = style === 'pigtails' ? `<circle cx="20" cy="58" r="3.5" fill="${accent}"/><circle cx="80" cy="58" r="3.5" fill="${accent}"/>` : '';
   return `<svg class="avatar" width="${size}" height="${size}" viewBox="0 0 100 100" aria-label="${look.name || ''}" role="img">${print}
-    ${scarf ? scarfBack(accent) : hairBack(style, hair)}
+    ${scarf ? scarfBack(accent) : hairBack(style, hair, hatOn)}
     ${hood(F, look)}
     ${scarf ? '' : hairBase(girl, hair)}
     <path d="${BODY}" fill="${top}"/>${print ? `<path d="${BODY}" fill="url(#${id})" opacity=".9"/>` : ''}

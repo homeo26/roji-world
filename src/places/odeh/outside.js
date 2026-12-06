@@ -146,6 +146,25 @@ export function setupOutside(ctx, F, H) {
   };
 
   // ---------------------------------------------------------------- Hanan runs out to hug Roji
+  // Where each kid stands for the hug: the one who came up stays put; the other stands beside them in the
+  // courtyard. The other kid may still be down the path (or left behind at the street), and the scene must
+  // never send Hanan down there after them.
+  const V0 = new THREE.Vector3();
+  const inYard = (p) => ({ x: clamp(p.x, PLATEAU.x0 + 1.0, PLATEAU.x1 - 1.0), z: clamp(p.z, -5.6, PLATEAU.z1 - 0.6) });
+  const besideSpot = (at) => {
+    const s = at.x > 0 ? -1 : 1;
+    const w = api.world(at.x + s * 1.0, Math.min(at.z, PLATEAU.z1 - 0.9) - 0.2, TOP);
+    // Not inside a bench or a tree
+    api.game?.physics?.resolve(w, 0.32, V0.set(0, 0, 0), { feet: TOP, bounds: false });
+    return inYard(api.local(w));
+  };
+  const hugSpots = () => {
+    const pAt = kidPos(api.player);
+    const cAt = kidPos(api.partner);
+    const near = onPlateau(api.partner) && Math.hypot(cAt.x - pAt.x, cAt.z - pAt.z) < 2.2;
+    const partnerAt = near ? cAt : besideSpot(pAt);
+    return api.playerId === 'roji' ? { rojiAt: pAt, homAt: partnerAt } : { rojiAt: partnerAt, homAt: pAt };
+  };
   async function arrival() {
     const live = F.begin('arrival');
     if (!live) return;
@@ -155,23 +174,32 @@ export function setupOutside(ctx, F, H) {
     fromDoor(hanan);
     hanan.runSpeed = 3.2;
     say('hanan', 'hananHug', 2600);
-    const rp = kidPos(roji);
-    const hp0 = kidPos(homama);
-    const side = rp.x >= hp0.x ? 1 : -1;
-    const meet = { x: rp.x + side * 0.64, z: rp.z };
+    const plan = hugSpots();
+    const side = plan.rojiAt.x >= plan.homAt.x ? 1 : -1;
+    const meetAt = (at) => inYard({ x: at.x + side * 0.64, z: at.z });
     // Sultan zooms out after her
     F.wait(0.7).then(() => live() && fromDoor(sultan, 0.4));
-    const arrived = await Promise.race([hanan.go([meet], { run: true }), F.wait(4).then(() => false)]);
+    await Promise.race([hanan.go([meetAt(plan.rojiAt)], { run: true }), F.wait(4).then(() => false)]);
+    if (!live()) return live.done();
+    // The other kid catches up with the one who came up first
+    for (let k = 0; k < 15 && live(); k++) {
+      const p = kidPos(api.player);
+      const c = kidPos(api.partner);
+      if (onPlateau(api.partner) && Math.hypot(c.x - p.x, c.z - p.z) < 2.2) break;
+      await F.wait(0.2);
+    }
     if (!live()) return live.done();
     // Stand both kids still for the hug (the player can walk off any time)
-    const rojiAt = kidPos(roji);
-    const homAt = kidPos(homama);
+    const { rojiAt, homAt } = hugSpots();
+    const meet = meetAt(rojiAt);
+    if (Math.hypot(hanan.pos.x - meet.x, hanan.pos.z - meet.z) > 0.5) await Promise.race([hanan.go([meet], { run: true }), F.wait(2.5)]);
+    if (!live()) return live.done();
     let ended = false;
     const act = api.activity({
       label: 'Ahlan!',
       seats: [
-        { who: 'roji', x: rojiAt.x, z: rojiAt.z, y: roji.y, yaw: yawTo(rojiAt, hanan.pos), pose: 'stand' },
-        { who: 'homama', x: homAt.x, z: homAt.z, y: homama.y, yaw: yawTo(homAt, hanan.pos), pose: 'stand' },
+        { who: 'roji', x: rojiAt.x, z: rojiAt.z, y: rojiAt.y ?? TOP, yaw: yawTo(rojiAt, hanan.pos), pose: 'stand' },
+        { who: 'homama', x: homAt.x, z: homAt.z, y: homAt.y ?? TOP, yaw: yawTo(homAt, hanan.pos), pose: 'stand' },
       ],
       focus: { x: (rojiAt.x + hanan.pos.x) / 2, z: (rojiAt.z + hanan.pos.z) / 2, y: TOP + 1.0, zoom: 0.52 },
       onEnd: () => (ended = true),
@@ -187,7 +215,8 @@ export function setupOutside(ctx, F, H) {
     if (live()) runCircle(sultan, { x: clamp(homAt.x, PLATEAU.x0 + 1.3, PLATEAU.x1 - 1.3), z: clamp(homAt.z, -5.6, PLATEAU.z1 - 1.25) }, 0.95, 2.4);
     await F.wait(2.4);
     if (live() && !ended) {
-      await hanan.go([{ x: rojiAt.x + side * 0.4, z: rojiAt.z + 0.75 }, { x: homAt.x - side * 0.7, z: homAt.z + 0.62 }, { x: homAt.x - side * 0.64, z: homAt.z }]);
+      // Round the front of the kids to Homama, keeping to the courtyard (never onto the steps)
+      await hanan.go([inYard({ x: rojiAt.x + side * 0.4, z: rojiAt.z + 0.75 }), inYard({ x: homAt.x - side * 0.7, z: homAt.z + 0.62 }), inYard({ x: homAt.x - side * 0.64, z: homAt.z })]);
       hanan.face({ x: homAt.x, z: homAt.z });
       say('hanan', 'hananPinch', 2400);
       hanan.emote('wave');

@@ -13,8 +13,8 @@
 // Roji is a girl and Homama is a boy: fit() keeps each in their own wardrobe.
 
 export const HAIRSTYLES = {
-  girl: ['pigtails', 'ponytail', 'bob', 'long', 'buns', 'braid', 'wavy', 'puffs', 'hijab'],
-  boy: ['short', 'curly', 'spiky', 'sidepart', 'buzz', 'quiff', 'messy', 'fringe'],
+  girl: ['pigtails', 'ponytail', 'bob', 'long', 'buns', 'braid', 'wavy', 'puffs', 'highbun', 'sidepony', 'twinbraids', 'pixie', 'halfup', 'hijab'],
+  boy: ['short', 'curly', 'spiky', 'sidepart', 'buzz', 'quiff', 'messy', 'fringe', 'undercut', 'slickback', 'bowl', 'topknot', 'afro'],
 };
 export const ALL_HAIRSTYLES = [...HAIRSTYLES.girl, ...HAIRSTYLES.boy];
 export const HAIRSTYLE_NAMES = {
@@ -26,6 +26,11 @@ export const HAIRSTYLE_NAMES = {
   braid: 'Braid',
   wavy: 'Long waves',
   puffs: 'Curly puffs',
+  highbun: 'Top bun',
+  sidepony: 'Side ponytail',
+  twinbraids: 'Two braids',
+  pixie: 'Pixie cut',
+  halfup: 'Half up',
   hijab: 'Headscarf',
   short: 'Short',
   curly: 'Curly',
@@ -35,9 +40,14 @@ export const HAIRSTYLE_NAMES = {
   quiff: 'Quiff',
   messy: 'Messy',
   fringe: 'Fringe',
+  undercut: 'Undercut',
+  slickback: 'Slicked back',
+  bowl: 'Bowl cut',
+  topknot: 'Top knot',
+  afro: 'Afro',
 };
 // Hairstyles that tie with the accent colour (ribbons, bobbles); the headscarf is drawn in it
-export const TIED = new Set(['pigtails', 'ponytail', 'buns', 'braid', 'puffs', 'hijab']);
+export const TIED = new Set(['pigtails', 'ponytail', 'buns', 'braid', 'puffs', 'highbun', 'sidepony', 'twinbraids', 'halfup', 'hijab']);
 
 // Silhouettes. Each kid only sees their own (OUTFITS_BY); people in town may wear any.
 export const OUTFITS = ['dress', 'tee-shorts', 'tee-pants', 'overalls', 'hoodie', 'skirt', 'thobe'];
@@ -185,7 +195,7 @@ export function designOf(look) {
 // wears her ribbon bow, as before (not with space buns or a headscarf).
 export function accessoriesOf(look) {
   const out = {};
-  const src = look.acc && typeof look.acc === 'object' ? look.acc : look.gender === 'girl' && look.hairstyle !== 'buns' && look.hairstyle !== 'hijab' ? { bow: true } : {};
+  const src = look.acc && typeof look.acc === 'object' ? look.acc : look.gender === 'girl' && !['buns', 'highbun', 'hijab'].includes(look.hairstyle) ? { bow: true } : {};
   const slots = new Set();
   for (const id of ACC_IDS) {
     if (!src[id]) continue;

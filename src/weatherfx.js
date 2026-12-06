@@ -7,10 +7,11 @@ import * as THREE from 'three';
 // - cloud and fog: greyer, softer light and shadows, and the fog closes in.
 // Each effect is one draw call and is only made the first time it is needed. Nothing shows inside or in a game.
 
-const RAIN_N = (phone) => (phone ? 420 : 900);
+const RAIN_N = (phone) => (phone ? 480 : 1000);
 const SNOW_N = (phone) => (phone ? 420 : 900);
 const SPLASH_N = 48;
 const BOX = { x: 30, y: 22, z: 30 }; // the volume round the camera's target that the drops fill
+const FALL = 12; // metres the rain and snow fall through (the camera is about 13 m up at the usual zoom)
 const GREY = new THREE.Color('#aab2bd');
 const STORM_GREY = new THREE.Color('#6d7683');
 const LIGHT_GREY = new THREE.Color('#dde2e8');
@@ -82,12 +83,13 @@ export class WeatherFx {
       uAmount: { value: 0 },
       uWind: { value: new THREE.Vector2() },
       uBox: { value: new THREE.Vector3(BOX.x, BOX.y, BOX.z) },
-      uTop: { value: BOX.y },
+      uCeil: { value: FALL },
       uOpacity: { value: 0.5 },
       uWidth: { value: this.phone ? 0.04 : 0.032 },
     };
     const m = new THREE.ShaderMaterial({
       uniforms: u,
+      defines: { FALL: FALL.toFixed(1) },
       transparent: true,
       depthWrite: false,
       side: THREE.DoubleSide,
@@ -100,22 +102,23 @@ export class WeatherFx {
         uniform vec2 uWind;
         uniform vec3 uBox;
         uniform float uWidth;
-        uniform float uTop;
+        uniform float uCeil;
         varying float vA;
         float wrapTo(float s, float c, float b) { return c + (fract((s * b - c) / b + 0.5) - 0.5) * b; }
         void main() {
           if (aSeed.w > uAmount) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
           float speed = 17.0 + 6.0 * uAmount;
-          float fall = fract(aSeed.y + uTime * speed / uTop);
+          float fall = fract(aSeed.y + uTime * speed / FALL);
           vec3 p = vec3(wrapTo(aSeed.x, uCenter.x - uWind.x * 0.25 * fall, uBox.x) + uWind.x * 0.25 * fall,
-                        uTop * (1.0 - fall) - 0.5,
+                        FALL * (1.0 - fall) - 0.5,
                         wrapTo(aSeed.z, uCenter.z - uWind.y * 0.25 * fall, uBox.z) + uWind.y * 0.25 * fall);
           float len = 0.6 + 0.4 * uAmount;
           vec3 dir = normalize(vec3(-uWind.x * 0.06, 1.0, -uWind.y * 0.06));
           vec3 side = aCorner.z < 0.5 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 0.0, 1.0);
           p += dir * len * aCorner.y + side * aCorner.x * uWidth;
-          // fade at the ground, and close to the camera, where a streak would fill the screen
-          vA = (0.25 + 0.75 * (1.0 - aCorner.y)) * smoothstep(-0.4, 0.6, p.y) * smoothstep(5.0, 10.0, distance(p, cameraPosition));
+          // fade at the ground, near the top (just under the camera) and close to the camera, where a streak
+          // would fill the screen
+          vA = (0.25 + 0.75 * (1.0 - aCorner.y)) * smoothstep(-0.4, 0.6, p.y) * smoothstep(uCeil, uCeil - 2.0, p.y) * smoothstep(5.0, 10.0, distance(p, cameraPosition));
           gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
         }`,
       fragmentShader: `
@@ -167,8 +170,9 @@ export class WeatherFx {
     const rain = show ? (cold ? 0 : W.rain) : 0;
     const snow = show ? Math.max(W.snow, cold ? W.rain : 0) : 0;
     this.center.copy(at);
-    // Drops fall from a little below the camera, so none passes right in front of it
-    const top = Math.max(6, Math.min(BOX.y, (this.o.camera?.position.y ?? BOX.y + 4) - 4));
+    // Drops fall through the same fixed height wherever the camera is, so they never jump when the camera
+    // rises or falls (a jump, a zoom, the car speeding up); the ones that would pass right by the camera fade
+    const ceil = (this.o.camera?.position.y ?? FALL + 4) - 3;
     // Where the wind blows the drops toward (the reading says where it comes from; north is -z here)
     const a = (W.windDir * Math.PI) / 180;
     const wx = -Math.sin(a) * W.wind;
@@ -182,7 +186,7 @@ export class WeatherFx {
       u.uTime.value = t;
       u.uCenter.value.copy(at);
       u.uWind.value.set(wx, wz);
-      u.uTop.value = top;
+      u.uCeil.value = ceil;
       u.uOpacity.value = 0.42 + 0.3 * rain;
     }
     // Splashes on the ground near the camera's target
@@ -218,11 +222,12 @@ export class WeatherFx {
       if (count > 0) {
         const speed = 1.6 + 0.6 * snow;
         for (let i = 0; i < count; i++) {
-          N.fall[i] = (N.fall[i] + (dt * speed) / top) % 1;
+          N.fall[i] = (N.fall[i] + (dt * speed) / FALL) % 1;
           const ph = N.seed[i * 3 + 1] * 6.28;
           const x = at.x + (N.seed[i * 3] - 0.5) * BOX.x + Math.sin(t * 0.9 + ph) * 0.6 + wx * 0.6 * N.fall[i];
           const z = at.z + (N.seed[i * 3 + 2] - 0.5) * BOX.z + Math.cos(t * 0.7 + ph) * 0.6 + wz * 0.6 * N.fall[i];
-          N.pos.set([x, top * (1 - N.fall[i]) - 0.3, z], i * 3);
+          const y = FALL * (1 - N.fall[i]) - 0.3;
+          N.pos.set([x, y < ceil ? y : -60, z], i * 3); // above the ceiling: out of sight below the ground
         }
         N.pts.geometry.attributes.position.needsUpdate = true;
         N.pts.geometry.setDrawRange(0, count);
