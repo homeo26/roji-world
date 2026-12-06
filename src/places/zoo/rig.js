@@ -47,6 +47,16 @@ function paint(g, color) {
 
 // Meshes tagged userData.coat = [repeatU, repeatV] use coatMaterial with tiled UVs; the rest take
 // their material colour as vertex colours. Returns the skinned meshes (added to holder).
+// Bounds for culling: the bind pose, padded for legs, necks and tails moving away from it. The animal or
+// person moves by moving the holder, which carries the skinned mesh and these bounds with it, so one that is
+// off screen (or outside the shadow box) is skipped instead of drawn every frame.
+export function cullable(sk) {
+  sk.geometry.computeBoundingSphere();
+  sk.boundingSphere = sk.geometry.boundingSphere.clone();
+  sk.boundingSphere.radius = sk.boundingSphere.radius * 1.3 + 0.4;
+  sk.frustumCulled = true;
+}
+
 export function skinify(holder, { coatMaterial = null, rough = 0.62 } = {}) {
   holder.updateMatrixWorld(true);
   const inv = holder.matrixWorld.clone().invert();
@@ -87,7 +97,7 @@ export function skinify(holder, { coatMaterial = null, rough = 0.62 } = {}) {
     const sk = new THREE.SkinnedMesh(mergeGeometries(list, false), material);
     sk.castShadow = true;
     sk.receiveShadow = true;
-    sk.frustumCulled = false;
+    cullable(sk);
     holder.add(sk);
     sk.bind(skeleton);
     out.push(sk);
