@@ -158,10 +158,14 @@ export class Daylight {
     const s = this.state;
     const h = Math.floor(s.hour);
     const m = Math.floor((s.hour - h) * 60);
-    const d = new Date();
-    d.setHours(h, m, 0, 0);
-    const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-    return { time, phase: s.phase, night: s.dark > 0.5, mode: this.mode };
+    // The clock text changes once a minute; formatting it is slow, so it is kept until then
+    if (this.timeKey !== h * 60 + m) {
+      const d = new Date();
+      d.setHours(h, m, 0, 0);
+      this.timeKey = h * 60 + m;
+      this.timeText = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    }
+    return { time: this.timeText, phase: s.phase, night: s.dark > 0.5, mode: this.mode };
   }
 }
 

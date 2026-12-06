@@ -149,9 +149,56 @@ export function warmPlace(scene, camera, { shadows = true, max = 24 } = {}) {
     if (!done.has(o)) batch.add(o);
   }
   if (!batch.size) return false;
+  for (const o of batch) done.add(o);
+  drawUnits(scene, camera, units, batch, shadows);
+  return true;
+}
+
+// Warm a room before anyone goes in, as if they were inside: drawn from a camera in the room, with the room's
+// own lights on (a light changes every shader it falls on) and the kids drawn with it; everything else stays as
+// it is, so what a visit also draws (things that are never culled) gets ready too. room: the room's group
+// (hidden); camera: a camera looking into the room; extra: the kids' roots. Call until it returns false.
+const roomsDone = new WeakMap();
+export function warmRoom(scene, camera, room, extra = [], { max = 8 } = {}) {
+  if (!renderer) return false;
+  if (!roomsDone.has(room)) roomsDone.set(room, new WeakSet());
+  const done = roomsDone.get(room);
+  const units = warmUnits(scene);
+  const inRoom = (o) => {
+    for (let p = o; p; p = p.parent) if (p === room) return true;
+    return false;
+  };
+  const batch = new Set();
+  for (const o of units) {
+    if (batch.size >= max) break;
+    if (!done.has(o) && (extra.includes(o) || inRoom(o))) batch.add(o);
+  }
+  if (!batch.size) return false;
+  for (const o of batch) done.add(o);
+  const lit = [];
+  room.traverse((o) => {
+    if (o.isLight && !o.visible) {
+      o.visible = true;
+      lit.push(o);
+    }
+  });
+  const shown = room.visible;
+  room.visible = true;
+  try {
+    drawUnits(scene, camera, units, batch, true, false);
+  } finally {
+    room.visible = shown;
+    for (const o of lit) o.visible = false;
+  }
+  return true;
+}
+
+// One warm draw into one pixel: the units in batch are shown (with the group they sit in) with culling off;
+// the other units are hidden for it, or left as they are (alone: false)
+function drawUnits(scene, camera, units, batch, shadows, alone = true) {
   const vis = units.map((o) => o.visible);
   const culled = [];
-  units.forEach((o) => (o.visible = batch.has(o)));
+  units.forEach((o) => (o.visible = batch.has(o) || (!alone && o.visible)));
   // A part of a hidden place still gets drawn: show its group for this one draw
   const shown = [];
   for (const o of batch) {
@@ -159,7 +206,6 @@ export function warmPlace(scene, camera, { shadows = true, max = 24 } = {}) {
       o.parent.visible = true;
       shown.push(o.parent);
     }
-    done.add(o);
     o.traverse((c) => {
       if (c.frustumCulled) {
         c.frustumCulled = false;
@@ -190,5 +236,4 @@ export function warmPlace(scene, camera, { shadows = true, max = 24 } = {}) {
     units.forEach((o, i) => (o.visible = vis[i]));
     for (const g of shown) g.visible = false;
   }
-  return true;
 }

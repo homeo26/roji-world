@@ -94,6 +94,7 @@ const bump = (x, a, b) => (x <= a || x >= b ? 0 : Math.sin((Math.PI * (x - a)) /
 export class Kid {
   constructor(look) {
     this.root = new THREE.Group();
+    this.root.userData.kid = look?.id || true; // a character (for tools and tests that walk the scene)
     this.body = new THREE.Group();
     this.root.add(this.body);
     this.walkPhase = 0;
@@ -275,6 +276,8 @@ export class Kid {
     buildFeatures(this, L, F, HC, R);
     // kid.bow: everything worn on the head (places hide it, bow.visible = false, under a hat)
     buildAccessories(this, L, F, HC);
+    // The eyes and the mouth sit on the face, so their shadow falls inside the head's: they skip the shadow pass
+    for (const o of [...this.eyes, this.mouth]) o?.traverse((m) => m.isMesh && (m.castShadow = false));
     // Knees and elbows: what hangs below a joint moves onto it, and the limbs' own pieces are marked, so a
     // prop a place puts in a hand (a cup, a racket) keeps that arm straight and stays in the hand
     settleLimbs(this);

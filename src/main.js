@@ -7,7 +7,7 @@ import { World, islandSdf, PADS, FUTURE, CAR_SPOT, snowAt } from './world.js';
 import { Station, BUILDERS, makePony } from './stations.js';
 import { makeScooter } from './scooter.js';
 import { BigMap } from './bigmap.js';
-import { installTextureMemory, releaseCanvases, releaseGeometry, warmPlace, warmTotal } from './engine/texmem.js';
+import { installTextureMemory, releaseCanvases, releaseGeometry, warmPlace, warmRoom, warmTotal } from './engine/texmem.js';
 import { buildYumYum, buildPlaza } from './places.js';
 import { Kid } from './kid.js';
 import { Car } from './car.js';
@@ -20,6 +20,7 @@ import { avatar } from './games/avatar.js';
 import { openGame, isGameOpen, closeOpenGame } from './games/shell.js';
 import { GAMES, gamesAt } from './games/registry.js';
 import { damp, dampAngle, clamp, canvasTexture, easeInOut, Tweens, bakeStatic } from './util.js';
+import { colorBake } from './places/driving/kit.js';
 import * as UTIL from './util.js';
 import { ICONS } from './icons.js';
 import { Daylight, TIME_CHOICES } from './engine/daylight.js';
@@ -130,6 +131,27 @@ const precompile = (root, timeout = 6000) => Promise.race([Promise.resolve(compi
 document.getElementById('app').appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
+// The parts of the world that are hidden (the rooms you are not in, places out of view or past the fog) keep
+// their positions while hidden instead of having them worked out again every frame: about half the scene.
+// A part is brought up to date once as it hides and again as it shows.
+const staleTops = new WeakSet();
+scene.updateMatrixWorld = function (force) {
+  if (this.matrixAutoUpdate) this.updateMatrix();
+  if (this.matrixWorldNeedsUpdate || force) {
+    this.matrixWorld.copy(this.matrix);
+    this.matrixWorldNeedsUpdate = false;
+    force = true;
+  }
+  for (const c of this.children) {
+    if (c.visible) {
+      c.updateMatrixWorld(force || staleTops.has(c));
+      staleTops.delete(c);
+    } else if (!staleTops.has(c)) {
+      c.updateMatrixWorld(force);
+      staleTops.add(c);
+    }
+  }
+};
 const SKY = new THREE.Color('#a6dde2');
 const INSIDE_NIGHT = new THREE.Color('#3b3560');
 scene.background = SKY.clone();
@@ -202,7 +224,7 @@ const game = {
   openWardrobe: () => openWardrobe(),
   precompile: (root) => precompile(root, 2500),
   setHolding: (on) => (remoteLive() ? null : !!on !== holding ? toggleHands() : null),
-  phase: () => daylight.label().phase,
+  phase: () => daylight.state.phase,
 };
 game.life = new Life();
 game.partnerBusy = null;
@@ -468,6 +490,10 @@ let scooting = false; // both kids on their kick scooters (not a mount: they sti
 
 // ------------------------------------------------------------------ car
 const car = new Car('#ff8fb1');
+// One merged body (paint, lights and chrome keep their own materials) instead of a draw for every part
+colorBake(car.body, [car.wheelSteer]);
+bakeStatic(car.body, [car.wheelSteer], mergeGeometries);
+for (const w of car.wheels) colorBake(w.spin);
 car.yaw = CAR.yaw;
 car.root.position.set(CAR.x, 0, CAR.z);
 car.root.rotation.y = car.yaw;
@@ -1510,6 +1536,33 @@ function cullPlaces() {
   spaces.cull(viewFrustum, shadow);
 }
 
+let warmedAt = -1; // how many objects the town had when the warm-up in frame() last finished
+// While the start screen shows, the insides of the home and the cinema (Weekend 1), built otherwise the first
+// time someone goes in, are built and warmed with their lights on and the kids in them, so going in the first
+// time does not freeze for a few seconds. One room at a time, a few pieces a frame.
+const PREWARM = ['home', 'cinema'];
+let homeWarm = false;
+const roomCam = new THREE.PerspectiveCamera(40, 1.6, 0.1, 80);
+function warmHome() {
+  const key = PREWARM.find((k) => spaces.interiors[k] && !spaces.interiors[k].warm);
+  if (!key) return void (homeWarm = true);
+  const rec = spaces.interiors[key];
+  if (!rec.space) {
+    try {
+      spaces.buildInterior(rec);
+    } catch {
+      rec.warm = true; // going in builds it (and shows why it could not be built)
+    }
+    return;
+  }
+  const sp = rec.space.spawn;
+  roomCam.position.set(sp.x, 7, sp.z + 9);
+  roomCam.lookAt(sp.x, 0.8, sp.z - 2);
+  roomCam.updateMatrixWorld();
+  const kids = Object.values(actors).map((a) => a.kid.root);
+  if (warmRoom(scene, roomCam, rec.space.inst.group, kids, { max: 40 })) releaseCanvases(rec.space.inst.group);
+  else rec.warm = true;
+}
 const placeView = { pos: camera.position, far: 120 }; // places past the fog from the camera are not drawn
 const carVel = new THREE.Vector3();
 let carWide = 0;
@@ -2202,9 +2255,12 @@ function frame() {
   spaces.update(dt, t, P().pos, placeView);
   // One town object every other frame goes to the GPU from the start screen on, so none of them stalls a frame later
   // when it first comes into view
-  if (!spaces.inside && frameCount > 3 && frameCount % 2 === 0) {
-    if (warmPlace(scene, camera)) releaseCanvases(scene);
-  }
+  // (everything was uploaded before Ready; this pass adds the shadow shaders, in a few big slices, then stops
+  // until something new is added to the town)
+  if (!spaces.inside && frameCount > 3 && frameCount % 2 === 0 && warmedAt !== scene.children.length) {
+    if (warmPlace(scene, camera, { max: 200 })) releaseCanvases(scene);
+    else warmedAt = scene.children.length;
+  } else if (!started && !homeWarm && frameCount % 2 === 0) warmHome();
   if (!arena.active) game.life.emit('tick', dt, t);
   fx.update(dt, t);
   updateCamera(dt, t);

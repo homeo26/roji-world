@@ -28,9 +28,9 @@ export class Physics {
 
   // Optional spatial grid, for a world with thousands of colliders: each query only looks at the colliders
   // near the point, in their usual order, so the results are the same as scanning them all. Call tick(dt)
-  // once a frame: the grid is rebuilt every 0.1 s (and whenever colliders are added or removed), which picks
-  // up colliders that move (a kart, the pony). Anything moving under 15 m/s stays within the 2 m margin
-  // the queries use in between.
+  // once a frame: every 0.1 s the grid is checked and rebuilt if a collider moved (a kart, the pony), and
+  // whenever colliders are added or removed. Anything moving under 15 m/s stays within the 2 m margin the
+  // queries use in between.
   useGrid(cell = 8) {
     this.gridOn = true;
     this.cell = cell;
@@ -81,15 +81,46 @@ export class Physics {
         }
     }
     if (this.seen.length < list.length) this.seen = new Uint32Array(list.length * 2 + 64);
+    // What the grid was built from, so a later check can tell whether anything moved
+    this.snapRefs = list.slice();
+    if (!this.snapNums || this.snapNums.length < list.length * 4) this.snapNums = new Float64Array(list.length * 4 + 256);
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i];
+      this.snapNums.set([c.x, c.z, c.type === 'circle' ? c.r : c.hw, c.type === 'circle' ? c.r : c.hd], i * 4);
+    }
     this.builtLen = list.length;
     this.dirty = false;
     this.age = 0;
   }
 
+  // Whether a collider was replaced, moved or resized since the grid was built (the moving ones are not
+  // in the grid, so they do not count)
+  moved() {
+    const list = this.colliders;
+    const refs = this.snapRefs;
+    const s = this.snapNums;
+    if (!refs || refs.length !== list.length) return true;
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i];
+      if (refs[i] !== c) return true;
+      if (c.dynamic) continue;
+      const j = i * 4;
+      if (s[j] !== c.x || s[j + 1] !== c.z || s[j + 2] !== (c.type === 'circle' ? c.r : c.hw) || s[j + 3] !== (c.type === 'circle' ? c.r : c.hd)) return true;
+    }
+    return false;
+  }
+
   // The colliders that can touch a circle of radius rad around (x, z), in list order
   near(x, z, rad) {
     if (!this.gridOn) return this.colliders;
-    if (this.dirty || this.builtLen !== this.colliders.length) this.buildGrid();
+    if (this.builtLen !== this.colliders.length) this.buildGrid();
+    else if (this.dirty) {
+      if (this.moved()) this.buildGrid();
+      else {
+        this.dirty = false;
+        this.age = 0;
+      }
+    }
     const cell = this.cell;
     const q = ++this.query;
     const seen = this.seen;

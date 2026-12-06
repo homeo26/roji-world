@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { cullable } from '../zoo/rig.js';
 
 // Draw a character built from many meshes as one skinned mesh. Every original mesh becomes a bone,
 // so the normal Kid animation (pivots, squash, poses) keeps moving its vertices. Transparent parts stay.
@@ -61,7 +62,7 @@ export function skinify(holder, rough = 0.6) {
   const sk = new THREE.SkinnedMesh(mergeGeometries(list, false), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: rough }));
   sk.castShadow = true;
   sk.receiveShadow = true;
-  sk.frustumCulled = false;
+  cullable(sk);
   holder.add(sk);
   sk.bind(new THREE.Skeleton(bones));
   return sk;
