@@ -250,7 +250,7 @@ export class Kid {
     // the backpack, so with long or wavy hair the backpack sits over the hair instead
     const bag = !!(F.acc.bunnybag || F.acc.backpack);
     const hoodPush = F.design === 'hoodiedress' || F.design === 'cosy' ? 0.04 : 0;
-    this.bagOverHair = bag && (L.hairstyle === 'long' || L.hairstyle === 'wavy') ? 0.15 + hoodPush : 0;
+    this.bagOverHair = bag && ['long', 'wavy', 'halfup'].includes(L.hairstyle) ? 0.15 + hoodPush : 0;
     this.backPush = (bag && !this.bagOverHair ? 0.06 : 0) + hoodPush;
 
     // Legs, torso, arms and clothes (sets legs, arms, torso, skirts, armRest)

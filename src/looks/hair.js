@@ -147,6 +147,27 @@ export function buildHair(kid, style, hair, accent, HC, look) {
     }
   };
 
+  // Locks wound round a bun (a ball of hair at c of radius rad)
+  const woundBun = (c, rad, n = 3, zone = 'crown') => {
+    for (let k = 0; k < n; k++) {
+      const tilt = k * (3.15 / n) + 0.3;
+      const pts = [];
+      for (let i = 0; i <= 7; i++) {
+        const a = (i / 7) * Math.PI * 1.5 + k;
+        pts.push(new THREE.Vector3(Math.cos(a) * rad, Math.sin(a) * rad * 0.35, Math.sin(a) * rad).applyAxisAngle(new THREE.Vector3(1, 0, 0), tilt).add(c));
+      }
+      put(zone, strand(pts, { center: c, width: rad * 0.45, thick: 0.016, tip: 0.2, root: 0.6 }));
+    }
+  };
+  // A hair tie round the base of a bun or a knot, facing along dir; it hides with that part under a hat
+  const tieRing = (pos, dir, rad, material, zone = 'crown') => {
+    const t = add(mesh(new THREE.TorusGeometry(rad, 0.02, 8, 16), material));
+    t.position.copy(pos);
+    t.quaternion.setFromUnitVectors(Z, dir.clone().normalize());
+    t.userData[zone] = true;
+    return t;
+  };
+
   switch (style) {
     case 'bald': {
       // Grown-ups only: a bald crown with a horseshoe of short hair round the back and sides
@@ -310,6 +331,108 @@ export function buildHair(kid, style, hair, accent, HC, look) {
       }
       break;
     }
+    case 'highbun': {
+      cap();
+      back(0.85, 1.3);
+      bangs({ n: 7, th1: 1.22 });
+      sideLocks({ th1: 1.7, w: 0.042 });
+      // Swept up from the nape and the sides to a bun on top
+      const c = new THREE.Vector3(HC.x, HC.y + 0.37, HC.z - 0.09);
+      for (let i = 0; i < 8; i++) {
+        const a = Math.PI - 1.45 + (2.9 * i) / 7;
+        lock('fringe', [sph(0.336, 1.72, a), sph(0.342, 1.2, a), sph(0.338, 0.62, a + (Math.PI - a) * 0.3), new THREE.Vector3(HC.x, HC.y + 0.31, HC.z - 0.09)], { width: 0.062, thick: 0.016, tip: 0.5, root: 1 });
+      }
+      ball('crown', 0.13, c, [1, 0.82, 1]);
+      woundBun(c, 0.13, 3);
+      tieRing(new THREE.Vector3(HC.x, HC.y + 0.3, HC.z - 0.085), V.set(0, 1, -0.25), 0.075, accent);
+      break;
+    }
+    case 'sidepony': {
+      cap();
+      back(0.85, 1.35);
+      bangs({ n: 6, a0: -0.8, a1: 0.75, sweep: 0.28, th1: 1.24 });
+      lock('low', spherePath(HC, 0.324, 0.8, 1.8, -1.02, -1.1, { lift: 0.008, flick: 0.004 }), { width: 0.05, thick: 0.022, tip: 0.25 });
+      nape({ n: 6, spread: 1.0, th1: 1.9 });
+      // Gathered low behind her left ear, then over the shoulder
+      const pos = new THREE.Vector3(HC.x + 0.25, HC.y - 0.05, HC.z - 0.17);
+      for (let i = 0; i < 7; i++) {
+        const a = 0.95 + (2.6 * i) / 6;
+        lock('low', [sph(0.326, 0.95, a), sph(0.338, 1.45, a + (2.2 - a) * 0.5), pos.clone().add(V.set(-0.01, 0.01, 0.01))], { width: 0.058, thick: 0.016, tip: 0.5, root: 1 });
+      }
+      const tie = scrunchie(new THREE.Vector3(0.004, -0.004, 0.004), new THREE.Vector3(0.45, -0.85, 0.2), 0.042);
+      const sw = swing(pos, [0.12, 0.22], false, 1, [tie]);
+      sw.piece(new THREE.SphereGeometry(0.1, 14, 10), new THREE.Matrix4().compose(V.set(0.04, -0.17, 0.03).clone().add(pos), Q.setFromEuler(new THREE.Euler(0.15, 0, 0.25)).clone(), S.set(0.75, 1.6, 0.75).clone()));
+      tail(sw, [new THREE.Vector3(0.01, -0.02, 0), new THREE.Vector3(0.05, -0.1, 0.02), new THREE.Vector3(0.07, -0.2, 0.045), new THREE.Vector3(0.065, -0.3, 0.065), new THREE.Vector3(0.045, -0.38, 0.075)].map((p) => p.add(pos)), { n: 5, rad: 0.05, w: 0.054, t: 0.032, twist: 1.2 });
+      sw.done();
+      break;
+    }
+    case 'twinbraids': {
+      cap();
+      back(0.85, 1.4);
+      // Parted in the middle
+      bangs({ n: 4, a0: 0.14, a1: 0.85, sweep: 0.22, th1: 1.22 });
+      bangs({ n: 4, a0: -0.85, a1: -0.14, sweep: -0.22, th1: 1.22 });
+      sideLocks({ th1: 1.7, w: 0.04 });
+      nape({ n: 5, spread: 0.7, th1: 1.9 });
+      const seg = new THREE.SphereGeometry(1, 12, 9);
+      for (const s of [1, -1]) {
+        const pos = new THREE.Vector3(HC.x + 0.2 * s, HC.y - 0.12, HC.z - 0.25);
+        // The hair of each side gathered into its braid
+        for (let i = 0; i < 4; i++) {
+          const a = (0.95 + i * 0.55) * s;
+          lock('low', [sph(0.334, 1.15, a), sph(0.342, 1.6, (a + 2.6 * s) / 2), pos.clone().add(V.set(-0.01 * s, 0.015, 0.01))], { width: 0.06, thick: 0.017, tip: 0.5, root: 1 });
+        }
+        const sw = swing(pos, [0.1 * s, 0.18], false, s);
+        for (let k = 0; k < 7; k++) {
+          const size = 0.055 - k * 0.003;
+          const p = new THREE.Vector3(((k % 2 ? 0.012 : -0.012) + 0.006 * k) * s, -0.025 - k * 0.047, -0.008 * k).add(pos);
+          sw.piece(seg, new THREE.Matrix4().compose(p, Q.setFromEuler(new THREE.Euler(0.15, 0, k % 2 ? 0.62 : -0.62)).clone(), S.set(size * 1.05, size * 0.72, size * 0.8).clone()));
+        }
+        const end = new THREE.Vector3(0.045 * s, -0.37, -0.06).add(pos);
+        for (let k = -1; k <= 1; k++) sw.lock([end.clone(), end.clone().add(V.set(k * 0.016, -0.045, -0.004)), end.clone().add(V.set(k * 0.032, -0.085, 0.004))], { width: 0.026, thick: 0.014, tip: 0.05, out: new THREE.Vector3(k * 0.5, 0, -1).normalize() });
+        const tie = scrunchie(new THREE.Vector3(0.045 * s, -0.36, -0.058), new THREE.Vector3(0, 1, 0.1), 0.03);
+        sw.done();
+        sw.pivot.add(tie);
+      }
+      seg.dispose();
+      break;
+    }
+    case 'pixie': {
+      cap(1.2);
+      back(0.8, 1.25, 1.95, 1.03);
+      // A short fringe swept to one side, with soft points
+      for (let i = 0; i < 6; i++) {
+        lock('fringe', spherePath(HC, 0.322, 0.38 + i * 0.06, 1.15 + i * 0.022, 0.55 - i * 0.1, -0.2 - i * 0.16, { lift: 0.024, flick: 0.012 }), { width: 0.066, thick: 0.026, tip: 0.2 });
+      }
+      // A little volume on top, wisps in front of the ears and a short nape
+      for (let i = 0; i < 6; i++) {
+        const a = Math.PI * 0.5 + (Math.PI * i) / 5;
+        lock('fringe', spherePath(HC, 0.322, 0.22, 0.62, a, a + 0.35, { lift: 0.026, flick: 0.016 }), { width: 0.062, thick: 0.024, tip: 0.12 });
+      }
+      sideLocks({ az: 1.25, th0: 1.05, th1: 1.66, w: 0.046, t: 0.018, tip: 0.15 });
+      nape({ n: 9, spread: 1.4, th1: 1.8, flick: 0.012, w: 0.058 });
+      break;
+    }
+    case 'halfup': {
+      cap();
+      back(0.85, 1.55, 1.55, 1.06);
+      bangs({ n: 5, a0: -0.7, a1: 0.7, th1: 1.24, sweep: 0.1 });
+      sideLocks({ th1: 2.0, drop: 0.14, w: 0.05 });
+      // The top half gathered back into a little bun, the rest down her back
+      const c = new THREE.Vector3(HC.x, HC.y + 0.21, HC.z - 0.33);
+      for (let i = 0; i < 6; i++) {
+        const a = Math.PI - 1.0 + (2.0 * i) / 5;
+        lock('fringe', [sph(0.326, 1.0, a), sph(0.336, 0.8, a + (Math.PI - a) * 0.5), new THREE.Vector3(HC.x + (a - Math.PI) * 0.03, HC.y + 0.2, HC.z - 0.3)], { width: 0.058, thick: 0.016, tip: 0.5, root: 1 });
+      }
+      ball('fringe', 0.078, c, [1, 0.9, 0.85]);
+      woundBun(c, 0.078, 2, 'fringe');
+      tieRing(new THREE.Vector3(HC.x, HC.y + 0.205, HC.z - 0.29), V.set(0, 0.25, -1), 0.05, accent, 'fringe');
+      const pos = new THREE.Vector3(HC.x, HC.y - 0.08, HC.z - 0.16);
+      const sw = swing(pos, [0, 0.08], true);
+      longHair(sw, { n: 9, len: 0.44, wave: 0.012, pos });
+      sw.done();
+      break;
+    }
     case 'hijab':
       // A headscarf in the accent colour (src/looks/hijab.js)
       buildHijab(kid, look, HC, add);
@@ -399,6 +522,77 @@ export function buildHair(kid, style, hair, accent, HC, look) {
       bangs({ n: 9, a0: -1.0, a1: 1.0, th0: 0.5, th1: 1.3, tip: 0.6, side: 0.02, w: 0.052 });
       sideLocks({ az: 1.28, th0: 1.0, th1: 1.85, w: 0.05, extra: 1 });
       nape({ n: 9, spread: 1.3, th1: 2.05, w: 0.058 });
+      break;
+    }
+    case 'undercut': {
+      // Close sides, a longer top swept back and to one side
+      cap(1.24, 0.316);
+      back(0.8, 1.2, 1.95, 1.0, 0.318);
+      for (let i = 0; i < 8; i++) {
+        const a = -0.6 + (1.2 * i) / 7;
+        const pts = [sph(0.318, 1.12, a), sph(0.352, 0.9, a + 0.08), sph(0.362, 0.6, a + 0.18), sph(0.35, 0.32, a + 0.28), sph(0.332, 0.12, a + 0.35)];
+        lock('fringe', pts, { width: 0.07, thick: 0.03, tip: 0.35, root: 0.9, belly: 0.35 });
+      }
+      nape({ n: 8, spread: 1.35, th1: 1.72, rad: 0.322, w: 0.05, t: 0.014 });
+      break;
+    }
+    case 'slickback': {
+      // A high hairline, everything combed from the forehead straight back over the top
+      cap(1.02);
+      back(0.8, 1.15, 1.95, 1.03);
+      for (let i = 0; i < 9; i++) {
+        const a = -0.75 + (1.5 * i) / 8;
+        const b = Math.PI - a * 0.8;
+        const pts = [sph(0.316, 1.0, a), sph(0.338, 0.7, a), sph(0.344, 0.34, a * 0.8), sph(0.344, 0.36, b), sph(0.338, 0.85, b), sph(0.332, 1.3, b)];
+        lock('fringe', pts, { width: 0.07, thick: 0.02, tip: 0.4, root: 0.9, belly: 0.3 });
+      }
+      sideLocks({ az: 1.36, th0: 1.12, th1: 1.55, w: 0.038, t: 0.016 });
+      nape({ n: 8, spread: 1.3, th1: 1.8, flick: -0.01 });
+      break;
+    }
+    case 'bowl': {
+      // A round cut with a blunt fringe all the way round
+      cap(1.32);
+      back(0.8, 1.2, 1.8, 1.06);
+      bangs({ n: 11, a0: -1.25, a1: 1.25, th0: 0.45, th1: 1.22, side: 0, tip: 0.75, w: 0.06, jitter: 0.01, alt: 0, inward: 0, lift: 0.02 });
+      sideLocks({ az: 1.4, th0: 0.9, th1: 1.55, w: 0.07, t: 0.024, tip: 0.7 });
+      nape({ n: 12, spread: 1.6, th0: 0.9, th1: 1.72, w: 0.07, t: 0.02, flick: 0 });
+      break;
+    }
+    case 'topknot': {
+      cap(1.22, 0.318);
+      back(0.8, 1.2, 1.95, 1.01, 0.32);
+      // Swept up from all round into a small knot on top
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * Math.PI * 2;
+        lock('fringe', [sph(0.322, 1.15, a), sph(0.336, 0.8, a), sph(0.338, 0.45, a), new THREE.Vector3(HC.x, HC.y + 0.31, HC.z - 0.06)], { width: 0.07, thick: 0.018, tip: 0.6, root: 1 });
+      }
+      const c = new THREE.Vector3(HC.x, HC.y + 0.38, HC.z - 0.07);
+      ball('crown', 0.085, c, [1.05, 0.85, 1]);
+      woundBun(c, 0.085, 2);
+      tieRing(new THREE.Vector3(HC.x, HC.y + 0.315, HC.z - 0.065), V.set(0, 1, -0.2), 0.05, mat(shade(look?.hair || '#2a1a13', 0.55), { rough: 0.6 }));
+      break;
+    }
+    case 'afro': {
+      cap(1.2);
+      back(0.8, 1.15, 1.9, 1.05);
+      // A big round cloud of curls, clear of the face
+      const C0 = new THREE.Vector3(HC.x, HC.y + 0.13, HC.z - 0.12);
+      ball('fringe', 0.29, C0, [1.08, 0.95, 0.95], null, [16, 12]);
+      for (let k = 0; k < 42; k++) {
+        const th = Math.acos(1 - 2 * ((k + 0.5) / 42));
+        const ph = k * 2.39996;
+        const n = new THREE.Vector3(Math.sin(th) * Math.sin(ph), Math.cos(th), Math.sin(th) * Math.cos(ph));
+        if (n.y < -0.35 || (n.z > 0.45 && n.y < 0.5)) continue; // not under the chin or over the face
+        const p = C0.clone().addScaledVector(n, 0.3);
+        const zone = p.y - HC.y > 0.24 ? 'crown' : p.y - HC.y > 0.1 ? 'fringe' : 'low';
+        ball(zone, 0.075 + r() * 0.025, p, [1, 0.92, 1], null, [9, 7]);
+      }
+      // Small curls along the hairline, so it is soft rather than a straight edge
+      for (let i = 0; i < 11; i++) {
+        const a = -1.1 + (2.2 * i) / 10;
+        ball('fringe', 0.05 + r() * 0.014, sph(0.316, 1.1 + Math.abs(a) * 0.14, a), [1, 0.85, 0.75], null, [9, 7]);
+      }
       break;
     }
     default: {
