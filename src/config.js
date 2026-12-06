@@ -14,7 +14,7 @@ export const STOPS = [
     tag: 'Start here',
     icon: 'home',
     color: '#f08a5d',
-    text: 'Hi Roji! Follow the path. Every stop is one weekend, and every weekend is a new adventure.',
+    text: 'Hi {name}! Explore the town, step into any building and play games together. The path leads to the weekend stops.',
   },
   {
     id: 'cinema',

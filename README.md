@@ -118,7 +118,7 @@ The board games and Memory Match can be played against the computer or by two pe
 
 ## Run it
 
-Plain static files with no build step. three.js r186 is vendored in `vendor/`, and the font is in `fonts/`.
+Plain static files with no build step. three.js r186 is vendored in `vendor/`, and the font is in `fonts/`. The game loads the minified copies (`three.module.min.js` and `three.core.min.js`, made with terser 5 from the files next to them), and `dev.html` keeps the readable ones.
 
 ```bash
 cd roji-world

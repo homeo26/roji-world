@@ -234,6 +234,7 @@ export class UI {
   }
 
   setPlayer(me, other) {
+    this.meName = me.name;
     $('btn-swap').innerHTML = avatar(other, 34);
     $('btn-swap').title = `Play as ${other.name}`;
     $('btn-swap').setAttribute('aria-label', `Play as ${other.name}`);
@@ -283,7 +284,7 @@ export class UI {
   showCard(station, o) {
     const stop = station.stop;
     const notes = loadNotes();
-    const key = [stop.id, o.stamped, station.unlocked, !!notes[stop.id]].join(':');
+    const key = [stop.id, o.stamped, station.unlocked, !!notes[stop.id], this.meName].join(':');
     if (this.current === key && !this.card.classList.contains('hidden')) return;
     this.current = key;
     const eyebrow = stop.week ? `Weekend ${stop.week}` : stop.tag;
@@ -313,7 +314,7 @@ export class UI {
       <div class="card-body">
         <div class="eyebrow">${esc(eyebrow)}<span class="tag">${stop.week ? esc(station.label) : ''}</span></div>
         <h2>${esc(stop.title)}</h2>
-        <p>${esc(stop.text)}</p>
+        <p>${esc(stop.text.replace('{name}', this.meName || 'Roji'))}</p>
         ${note ? `<p class="note-preview">${svgIcon('note', 14)} ${esc(note.length > 90 ? note.slice(0, 90) + '...' : note)}</p>` : ''}
         <div class="card-actions">${btns.join('')}</div>
       </div>

@@ -9,7 +9,7 @@ import fs from 'fs';
 import path from 'path';
 
 const ROOT = process.cwd();
-const IMPORT_MAP = { three: 'vendor/three/build/three.module.js', 'three/addons/': 'vendor/three/addons/' };
+const IMPORT_MAP = { three: 'vendor/three/build/three.module.min.js', 'three/addons/': 'vendor/three/addons/' };
 const files = new Map(); // project-relative path -> size in bytes
 
 const rel = (abs) => path.relative(ROOT, abs).split(path.sep).join('/');
