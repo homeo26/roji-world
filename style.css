@@ -687,12 +687,6 @@ body:not(.boot-done) .intro-room {
 .intro-room[hidden] {
   display: none;
 }
-body:not(.boot-done) .pick {
-  opacity: 0;
-}
-.pick {
-  transition: opacity 0.4s;
-}
 .intro-hints {
   margin-top: 20px;
   display: flex;
@@ -1285,7 +1279,7 @@ body.card-open .prompt {
   align-items: center;
   gap: 4px;
   width: 120px;
-  min-height: 133px; /* filled in once the game has loaded; the space is kept so the card does not jump */
+  min-height: 133px;
   padding: 10px 8px 10px;
   border: 3px solid transparent;
   border-radius: 22px;
@@ -1628,15 +1622,21 @@ body.touch #jump-btn {
     bottom: 8px;
     width: min(380px, 60vw);
   }
+  /* The start card fits a phone held sideways down to 360 px tall */
+  #intro {
+    padding: 8px;
+  }
   .intro-card {
-    padding: 16px 22px 14px;
+    padding: 14px 22px 12px;
   }
   .intro-card h1 {
     font-size: 2.2rem;
     margin: 4px 0 6px;
   }
   .intro-card p {
-    font-size: 0.92rem;
+    max-width: 52ch;
+    font-size: 0.9rem;
+    line-height: 1.35;
     margin-bottom: 10px;
   }
   .pick {
@@ -1644,16 +1644,19 @@ body.touch #jump-btn {
   }
   .pick-btn {
     width: 104px;
-    min-height: 109px;
+    min-height: 96px;
     padding: 6px;
   }
   .pick-btn .avatar {
-    width: 48px;
-    height: 48px;
+    width: 44px;
+    height: 44px;
+  }
+  #start.big {
+    padding-block: 0.65em;
   }
   .intro-hints,
   .load-note {
-    margin-top: 10px;
+    margin-top: 8px;
   }
   .load-note {
     height: 17px;

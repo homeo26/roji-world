@@ -119,25 +119,47 @@ export function releaseGeometry(root) {
 // the first time it comes into view, which stalls that frame while you drive or walk into it. warmPlace
 // draws a few town objects at a time (places, stops, trees...) into a single pixel of the screen with the real lights, shadows and shaders, so that
 // work happens one place at a time on the start screen instead (the next frame paints over the pixel).
-// Returns false when nothing was left to warm.
+// Returns false when nothing was left to warm. shadows: false skips the shadow pass and keeps its own list,
+// so a later warm-up with shadows still visits every object (once the meshes are uploaded it costs little).
 const scissor = new THREE.Vector4();
 const viewport = new THREE.Vector4();
 const warmed = new WeakSet();
+const uploaded = new WeakSet();
 const isLight = (o) => o.isLight || o.isCamera || o.type === 'Object3D' && !o.children.length;
-export function warmPlace(scene, camera) {
+// The pieces warmPlace draws at a time: each top-level object, or the parts of a big group (the town's merged
+// buildings and props come as one group of many parts)
+function warmUnits(scene) {
+  const units = [];
+  for (const o of scene.children) {
+    if (isLight(o)) continue;
+    if (!o.isMesh && o.children.length > 8) units.push(...o.children);
+    else units.push(o);
+  }
+  return units;
+}
+// How many pieces a full warm-up draws (for a progress bar)
+export const warmTotal = (scene) => warmUnits(scene).length;
+export function warmPlace(scene, camera, { shadows = true, max = 24 } = {}) {
   if (!renderer) return false;
-  const kids = scene.children;
+  const done = shadows ? warmed : uploaded;
+  const units = warmUnits(scene);
   const batch = new Set();
-  for (const o of kids) {
-    if (batch.size >= 24) break;
-    if (!warmed.has(o) && !isLight(o)) batch.add(o);
+  for (const o of units) {
+    if (batch.size >= max) break;
+    if (!done.has(o)) batch.add(o);
   }
   if (!batch.size) return false;
-  const vis = kids.map((o) => o.visible);
+  const vis = units.map((o) => o.visible);
   const culled = [];
-  kids.forEach((o) => (o.visible = isLight(o) || batch.has(o)));
+  units.forEach((o) => (o.visible = batch.has(o)));
+  // A part of a hidden place still gets drawn: show its group for this one draw
+  const shown = [];
   for (const o of batch) {
-    warmed.add(o);
+    if (o.parent && !o.parent.isScene && !o.parent.visible) {
+      o.parent.visible = true;
+      shown.push(o.parent);
+    }
+    done.add(o);
     o.traverse((c) => {
       if (c.frustumCulled) {
         c.frustumCulled = false;
@@ -146,6 +168,10 @@ export function warmPlace(scene, camera) {
     });
   }
   const clear = renderer.autoClear;
+  const shadowAuto = renderer.shadowMap.autoUpdate;
+  // Skip the shadow pass only once the shadow maps exist: until then the shaders would sample a missing map
+  const noMaps = scene.children.some((o) => o.isLight && o.castShadow && !o.shadow?.map);
+  if (!shadows && !noMaps) renderer.shadowMap.autoUpdate = false;
   const test = renderer.getScissorTest();
   renderer.getScissor(scissor);
   renderer.getViewport(viewport);
@@ -159,8 +185,10 @@ export function warmPlace(scene, camera) {
     renderer.setScissorTest(test);
     renderer.setViewport(viewport);
     renderer.autoClear = clear;
+    renderer.shadowMap.autoUpdate = shadowAuto;
     for (const o of culled) o.frustumCulled = true;
-    kids.forEach((o, i) => (o.visible = vis[i]));
+    units.forEach((o, i) => (o.visible = vis[i]));
+    for (const g of shown) g.visible = false;
   }
   return true;
 }

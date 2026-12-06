@@ -7,7 +7,7 @@ import { World, islandSdf, PADS, FUTURE, CAR_SPOT, snowAt } from './world.js';
 import { Station, BUILDERS, makePony } from './stations.js';
 import { makeScooter } from './scooter.js';
 import { BigMap } from './bigmap.js';
-import { installTextureMemory, releaseCanvases, releaseGeometry, warmPlace } from './engine/texmem.js';
+import { installTextureMemory, releaseCanvases, releaseGeometry, warmPlace, warmTotal } from './engine/texmem.js';
 import { buildYumYum, buildPlaza } from './places.js';
 import { Kid } from './kid.js';
 import { Car } from './car.js';
@@ -43,11 +43,37 @@ const params = new URLSearchParams(location.search);
 const roomLoaded = bootProfile(params.get('room'));
 const go = takeGo();
 
+// Who plays: chosen on the start screen, which shows both kids from the first moment (you can pick while the
+// island loads; onPick tells the top bar once it exists)
+const looks = loadLooks();
+let playerId = params.get('as') || localStorage.getItem(PLAYER_KEY) || 'roji';
+if (!looks[playerId]) playerId = 'roji';
+const pickBtns = [...document.querySelectorAll('.pick-btn')];
+let onPick = null;
+const renderPick = () => {
+  for (const b of pickBtns) {
+    const id = b.dataset.pick;
+    b.innerHTML = `${avatar(looks[id], 64)}<span>${looks[id].name}</span><small>${id === playerId ? 'Playing' : 'Tap to play'}</small>`;
+    b.setAttribute('aria-checked', String(id === playerId));
+  }
+};
+pickBtns.forEach((b) =>
+  b.addEventListener('click', () => {
+    playerId = b.dataset.pick;
+    localStorage.setItem(PLAYER_KEY, playerId);
+    onPick?.();
+    renderPick();
+  }),
+);
+renderPick();
+
 // The loading screen (index.html): each step says how much of the building is done (0..1) and what comes
-// next, then lets the page repaint the bar before the next chunk of work.
+// next, then lets the page repaint the bar before the next chunk of work. Building the town fills the
+// first 85% of it; sending the town to the graphics chip (the warm-up before Ready) fills the rest.
 const boot = window.__boot || { step() {}, done() {} };
-const bootStep = (k, label) => {
-  boot.step(k, label);
+const BUILD_SHARE = 0.85;
+const bootStep = (k, label, warm = false) => {
+  boot.step(warm ? BUILD_SHARE + (1 - BUILD_SHARE) * k : BUILD_SHARE * k, label);
   return new Promise((r) => {
     requestAnimationFrame(() => setTimeout(r, 0));
     setTimeout(r, 60); // hidden tabs do not run animation frames
@@ -142,9 +168,6 @@ const fx = new Effects(scene);
 fx.initExtras();
 const tweens = new Tweens();
 const sound = new Sound();
-const looks = loadLooks();
-let playerId = params.get('as') || localStorage.getItem(PLAYER_KEY) || 'roji';
-if (!looks[playerId]) playerId = 'roji';
 const otherId = (id) => (id === 'roji' ? 'homama' : 'roji');
 let started = false;
 let gameOpen = false;
@@ -1569,22 +1592,9 @@ function updateCamera(dt, t) {
 
 // ------------------------------------------------------------------ start screen
 const introEl = document.getElementById('intro');
-const pickBtns = [...document.querySelectorAll('.pick-btn')];
-const renderPick = () => {
-  for (const b of pickBtns) {
-    const id = b.dataset.pick;
-    b.innerHTML = `${avatar(looks[id], 64)}<span>${looks[id].name}</span><small>${id === playerId ? 'Playing' : 'Tap to play'}</small>`;
-    b.setAttribute('aria-checked', String(id === playerId));
-  }
-};
-pickBtns.forEach((b) =>
-  b.addEventListener('click', () => {
-    playerId = b.dataset.pick;
-    localStorage.setItem(PLAYER_KEY, playerId);
-    ui.setPlayer(looks[playerId], looks[otherId(playerId)]);
-    renderPick();
-  }),
-);
+// A pick made while the island loaded reaches the top bar now; later picks reach it at once
+onPick = () => ui.setPlayer(looks[playerId], looks[otherId(playerId)]);
+onPick();
 renderPick();
 
 async function goFullscreen() {
@@ -1661,7 +1671,7 @@ function start() {
     P().kid.wave();
     setTimeout(() => C().kid.wave(), 300);
     if (goText) toast(goText, 5600);
-    else if (!go) toast(`${greeting()}, ${looks[playerId].name}! Follow the path to <b>Weekend 1</b>. Press H to hold hands.`, 4400);
+    else if (!go) toast(`${greeting()}, ${looks[playerId].name}! Explore the town, or follow the path to <b>Weekend 1</b>. Press H to hold hands.`, 4400);
   }, 2000);
 }
 document.getElementById('start').addEventListener('click', start);
@@ -2222,8 +2232,31 @@ if (TOUCH_DEVICE && !params.has('hd')) {
   for (const s of spaces.places) if (s.id !== 'ski') releaseGeometry(s.inst.group);
   releaseGeometry(world.statics);
 }
-if (!params.has('noprecompile')) await precompile(scene);
+// Where the browser compiles shaders in the background, start them all now. Elsewhere the warm-up below
+// compiles them one at a time: queued all at once, the first one used waits for every one of them.
+if (PARALLEL && !params.has('noprecompile')) await precompile(scene);
 if (DEV) boot.log?.push(['programs after precompile', renderer.info.programs.length]);
+// Then draw the town a few objects at a time (into one pixel), which compiles the shaders still missing and
+// sends the meshes and textures to the graphics chip, in slices of about 100 ms with the bar moving in between.
+// Done in one go by the first frame, this froze the page for seconds after Ready. Shadows are left to the
+// warm-up in frame() on the start screen (only the first draw here makes the shadow map).
+{
+  const total = Math.max(1, warmTotal(scene));
+  let n = 0;
+  let more = true;
+  scene.updateMatrixWorld(true);
+  scene.matrixWorldAutoUpdate = false; // nothing moves until the first frame
+  while (more) {
+    const t0 = performance.now();
+    while (more && performance.now() - t0 < 100) {
+      more = warmPlace(scene, camera, { shadows: false, max: 4 });
+      n += 4;
+    }
+    await bootStep(Math.min(1, n / total), 'Getting everything ready', true);
+  }
+  scene.matrixWorldAutoUpdate = true;
+  releaseCanvases(scene);
+}
 renderer.setAnimationLoop(frame);
 
 window.addEventListener('resize', () => {
