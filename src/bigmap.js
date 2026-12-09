@@ -2,8 +2,10 @@
 // Roji, Homama and the car are, and the golden trail. Tap a place to see its name and walk there.
 const CSS = `
 #bigmap { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; background: rgba(40, 24, 36, 0.45);
-  -webkit-user-select: none; user-select: none; touch-action: none; }
-#bigmap.hidden { display: none; }
+  -webkit-user-select: none; user-select: none; touch-action: none; transition: opacity var(--dur, 200ms) ease-out, visibility 0s; }
+#bigmap.hidden { visibility: hidden; opacity: 0; pointer-events: none; transition: opacity var(--dur-fast, 150ms) ease-in, visibility 0s linear var(--dur-fast, 150ms); }
+#bigmap .bm-card { transition: scale var(--dur-slow, 250ms) var(--ease-pop, ease-out); }
+#bigmap.hidden .bm-card { scale: 0.96; }
 #bigmap .bm-card { position: relative; background: var(--paper, #fffaf4); color: var(--ink, #3b2b3f); border-radius: 22px;
   box-shadow: 0 12px 40px rgba(40, 20, 40, 0.3); padding: 12px; max-width: calc(100vw - 24px); max-height: calc(100vh - 24px); }
 #bigmap .bm-head { display: flex; align-items: center; gap: 10px; margin: 0 4px 8px 6px; font: 700 1.05rem var(--font, sans-serif); }
@@ -14,11 +16,10 @@ const CSS = `
   border-radius: 14px; box-shadow: 0 6px 18px rgba(40, 20, 40, 0.25); padding: 8px 10px; font: 600 0.9rem var(--font, sans-serif); white-space: nowrap;
   display: flex; align-items: center; gap: 8px; }
 #bigmap .bm-pop.hidden { display: none; }
-#bigmap .bm-pop button { min-height: 36px; padding: 0 12px; border: 0; border-radius: 18px; background: var(--rose, #ef5b6f); color: #fff; font: 700 0.85rem var(--font, sans-serif); }
+#bigmap .bm-pop button { min-height: 40px; padding: 0 14px; border: 0; border-radius: 20px; background: var(--rose-strong, #d63c57); color: #fff; font: 700 0.85rem var(--font, sans-serif); }
 @media (max-height: 520px) {
   #bigmap .bm-card { padding: 8px; }
   #bigmap .bm-head { margin-bottom: 4px; font-size: 0.95rem; }
-  #bigmap .bm-close { width: 36px; height: 36px; }
 }
 `;
 
@@ -34,7 +35,7 @@ export class BigMap {
     el.id = 'bigmap';
     el.className = 'hidden';
     el.innerHTML = `<div class="bm-card" role="dialog" aria-label="Map of the island"><div class="bm-head"><span>Map of the island</span>
-      <button class="bm-close" aria-label="Close the map"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+      <button class="bm-close" aria-label="Close the map" title="Close the map"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
       <canvas></canvas><div class="bm-pop hidden"><b></b><button type="button">Take me there</button></div></div>`;
     document.body.appendChild(el);
     this.el = el;
@@ -70,6 +71,7 @@ export class BigMap {
   show() {
     if (this.o.state().inside) return;
     this.el.classList.remove('hidden');
+    if (document.activeElement?.matches?.(':focus-visible')) this.el.querySelector('.bm-close').focus();
     this.picked = null;
     this.pop.classList.add('hidden');
     this.layout();
@@ -77,6 +79,7 @@ export class BigMap {
   }
 
   close() {
+    if (this.el.contains(document.activeElement)) document.getElementById('minimap')?.focus();
     this.el.classList.add('hidden');
     cancelAnimationFrame(this.raf);
   }
@@ -213,7 +216,7 @@ export class BigMap {
     // Labels where they fit without overlapping, the rest show their name when tapped
     const spots = this.spots();
     const taken = [];
-    ctx.font = `600 ${this.s > 3 ? 12 : 10}px Fredoka, sans-serif`;
+    ctx.font = `600 ${this.s > 3 ? 12 : 11}px Fredoka, sans-serif`; // never under 11 px
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
     for (const sp of spots) {

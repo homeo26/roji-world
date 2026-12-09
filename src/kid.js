@@ -14,6 +14,8 @@ import { buildAccessories } from './looks/accessories.js';
 // The pieces come from src/looks/: clothes.js (legs, torso, arms, every outfit), hair.js, face.js and
 // accessories.js. A look without the newer fields (see looks.js) is built as it always was.
 
+// The latest player characters built (a few at most), so each can find the other to look at
+const PLAYERS = [];
 const hairCache = new Map();
 // One white material per shading mode for batched kid parts, shared by every kid: colour and roughness come
 // from each vertex (the pieces' own values), so the shading matches the separate pieces exactly.
@@ -86,9 +88,13 @@ const ROBOT = [
   [-1.57, 0.1, -1.57, -0.1, 0, 0],
 ];
 const ROBOT_REST = [0, 0.18, 0, -0.18, 0, 0];
+// How much each move widens the smile
+const JOY = { wave: 1, cheer: 1, hug: 0.8, heart: 1, highfive: 1, selfie: 1, hop: 1, dance: 0.6, twirl: 0.7, dabke: 0.6, salsa: 0.6 };
 const smooth = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 // How far the knees bend on a seat (radians); on the floor they stay straight
-const SIT_KNEE = 0.5;
+const SIT_KNEE = 0.68;
+// Where the head sits on the body
+const HEAD_Y = 0.82;
 const bump = (x, a, b) => (x <= a || x >= b ? 0 : Math.sin((Math.PI * (x - a)) / (b - a)));
 
 export class Kid {
@@ -112,6 +118,11 @@ export class Kid {
     this.emoteType = null;
     this.emoteTime = 0;
     this.onEmoteFx = null;
+    this.swayPhase = Math.random() * 10; // so two people standing together do not sway as one
+    this.glanceT = 1 + Math.random() * 2;
+    this.glanceYaw = 0;
+    this.glancePitch = 0;
+    this.lookPitch = 0;
     this.blob = new THREE.Mesh(
       new THREE.CircleGeometry(0.42, 24),
       new THREE.MeshBasicMaterial({ color: '#2b3b2a', transparent: true, opacity: 0.22, depthWrite: false }),
@@ -146,7 +157,7 @@ export class Kid {
   // - see-through pieces with the same material settings (the cheeks) into one mesh.
   // Moving pieces (torso, mouth, eyes) stay as they are. Set autoBatch to redo it after setLook.
   batch() {
-    const joints = [...(this.knees || []), ...(this.elbows || [])];
+    const joints = [...(this.knees || []), ...(this.elbows || []), ...(this.ankles || [])];
     const moving = new Set([this.torso, this.mouth, this.carryAnchor, this.head, this.blob, ...this.legs, ...this.arms, ...joints, ...this.eyes, ...this.tails.map((t) => t.pivot), ...this.skirts.map((s) => s.pivot)]);
     const parts = [this.body, this.head, ...this.legs, ...this.arms, ...joints, ...this.eyes, ...this.tails.map((t) => t.pivot), ...this.skirts.map((s) => s.pivot)];
     // Fixed groups (accessories, a bow, glasses) merge inside themselves, also when nested
@@ -164,7 +175,7 @@ export class Kid {
       const buckets = new Map();
       for (const o of part.children) {
         // The hair that sticks up stays its own mesh, so a hat can still hide it
-        if (!o.isMesh || moving.has(o) || o.children.length || !o.visible || !o.geometry.attributes.normal || o.userData.crown) continue;
+        if (!o.isMesh || moving.has(o) || o.children.length || !o.visible || !o.geometry.attributes.normal || o.userData.crown || o.userData.eyeState) continue;
         const m = o.material;
         if (Array.isArray(m) || m.vertexColors) continue;
         const shadow = `${o.castShadow}|${o.receiveShadow}|${o.renderOrder}`;
@@ -172,7 +183,10 @@ export class Kid {
         let kind = null;
         if (m.isMeshStandardMaterial && !m.map && !m.transparent && m.metalness === 0 && !(m.emissiveIntensity > 0 && m.emissive.getHex() !== 0)) {
           kind = 'plain';
-          key = `plain|${m.flatShading}|${m.side}|${shadow}`;
+          // Small details that cast no shadow of their own (buttons, laces, a watch) join the pieces they
+          // sit on: one draw call fewer, and their shadow falls inside the bigger one. Not on the face,
+          // where a brow or a nose would shade the skin under it.
+          key = `plain|${m.flatShading}|${m.side}|${part === this.head ? shadow : `${o.receiveShadow}|${o.renderOrder}`}`;
         } else if (m.map && !m.transparent) {
           kind = 'same';
           // A helmet hides the cap and the pieces on top of the head (see addHelmet in places/karting/kart.js)
@@ -219,7 +233,7 @@ export class Kid {
         if (!merged) continue;
         const m0 = list[0].material;
         const out = new THREE.Mesh(merged, kind === 'plain' ? batchMat(m0) : m0);
-        out.castShadow = list[0].castShadow;
+        out.castShadow = list.some((o) => o.castShadow);
         out.receiveShadow = list[0].receiveShadow;
         out.renderOrder = list[0].renderOrder;
         out.userData.batched = true;
@@ -246,6 +260,13 @@ export class Kid {
     const hair = hairMat(L.hair);
     const accent = mat(L.accent || '#ff7fa3', { rough: 0.5 });
     const B = this.body;
+    // The two player characters are built with the small details (fingers, laces, rounder limbs); everyone
+    // else gets the same shapes with fewer faces, so a crowd costs what it did
+    this.hi = L.id === 'roji' || L.id === 'homama' || L.detail === 'high';
+    if (this.hi && !PLAYERS.includes(this)) {
+      PLAYERS.push(this);
+      if (PLAYERS.length > 8) PLAYERS.shift();
+    }
     // Hair down the back hangs a little further back over a hood or a backpack. Long hair would then hide
     // the backpack, so with long or wavy hair the backpack sits over the hair instead
     const bag = !!(F.acc.bunnybag || F.acc.backpack);
@@ -256,13 +277,13 @@ export class Kid {
     // Legs, torso, arms and clothes (sets legs, arms, torso, skirts, armRest)
     buildBody(this, L, F);
 
-    const neck = mesh(new THREE.CylinderGeometry(0.06, 0.065, 0.08, 12), skin);
-    neck.position.y = 0.79;
+    const neck = mesh(new THREE.CylinderGeometry(0.052, 0.062, 0.1, this.hi ? 14 : 10), skin);
+    neck.position.y = 0.795;
     B.add(neck);
 
-    // Head
+    // Head (a little above the shoulders, so the neck shows)
     this.head = new THREE.Group();
-    this.head.position.y = 0.8;
+    this.head.position.y = HEAD_Y;
     B.add(this.head);
     const HC = new THREE.Vector3(0, 0.29, 0);
     const R = 0.3;
@@ -339,47 +360,87 @@ export class Kid {
     if (this.head.children.length !== this.headCount) this.checkHats();
     const pose = this.pose;
     const standing = pose === 'stand';
+    const grounded = air <= 0.01;
     const moving = clamp(speed / 4.5, 0, 1.4);
-    this.walkAmount = damp(this.walkAmount, !standing ? 0 : air > 0.01 ? 0.2 : moving, 10, dt);
-    this.walkPhase += dt * (4 + speed * 2.4);
+    this.walkAmount = damp(this.walkAmount, !standing ? 0 : grounded ? moving : 0.2, 10, dt);
+    this.walkPhase += dt * (4.4 + speed * 2.6);
     if (this.emoteType && moving > 0.2) this.emoteType = null;
     const s = Math.sin(this.walkPhase);
     const w = this.walkAmount;
     const B = this.body;
     const [legL, legR] = this.legs;
     const [armL, armR] = this.arms;
-    // Knee and elbow bends this frame (+ bends a knee back, - brings a forearm forward), set by the pose below
-    // and applied at the end
-    const J = this.bend || (this.bend = { kL: 0, kR: 0, eL: 0, eR: 0, ezL: 0, ezR: 0 });
+    // Joint bends this frame, set by the pose below and applied at the end: knees (+ bends back), elbows
+    // (- brings the forearm forward, ez sideways, ey turns the forearm so the palm shows) and extra pitch
+    // on the ankles (+ toes down)
+    const J = this.bend || (this.bend = { kL: 0, kR: 0, eL: 0, eR: 0, ezL: 0, ezR: 0, eyL: 0, eyR: 0, aL: 0, aR: 0, flat: 1 });
     const c = Math.cos(this.walkPhase);
     const run = clamp((moving - 0.8) / 0.6, 0, 1);
+    const idle = standing && grounded && !this.emoteType ? 1 - Math.min(1, w * 2) : 0;
 
-    // Base walk pose
-    legL.rotation.set(s * 0.75 * w, 0, 0);
-    legR.rotation.set(-s * 0.75 * w, 0, 0);
-    B.position.set(0, Math.abs(Math.cos(this.walkPhase)) * 0.07 * w, 0);
+    // A jump: a quick crouch as the feet leave the ground, a stretch on the way up, and bent knees and a
+    // squash on landing
+    const airPrev = this.airPrev || 0;
+    const vAir = dt > 0 ? (air - airPrev) / dt : 0;
+    if (standing && airPrev <= 0.01 && !grounded) this.squash = Math.min(this.squash, 0.9);
+    if (standing && airPrev > 0.12 && grounded) {
+      this.land = 1;
+      this.squash = Math.min(this.squash, 0.86);
+    }
+    this.airPrev = air;
+    this.land = Math.max(0, (this.land || 0) - dt * 4);
+    const land = standing ? this.land * this.land : 0;
+    this.rise = damp(this.rise || 0, standing && !grounded ? clamp(vAir / 3, 0, 1) : 0, 12, dt);
+    const rise = this.rise;
+
+    // Base walk pose: the legs swing from the hips, which turn a little with each stride while the
+    // shoulders turn the other way; the body bobs, leans into its speed and into a turn
+    const stride = (0.72 + 0.14 * run) * w;
+    const twist = standing ? -s * (0.09 + 0.05 * run) * w : 0;
+    const hipTurn = standing ? s * 0.13 * w - twist : 0;
+    const sway = idle ? Math.sin(t * 0.55 + this.swayPhase) * idle : 0;
+    legL.rotation.set(s * stride, -twist, -sway * 0.03);
+    legR.rotation.set(-s * stride, -twist, -sway * 0.03);
+    legL.position.z = -0.1 * Math.sin(hipTurn);
+    legR.position.z = 0.1 * Math.sin(hipTurn);
+    B.position.set(sway * 0.012 - s * 0.008 * w, Math.abs(c) * 0.06 * w - land * 0.06, 0);
     // Walk lean is kept apart from the body rotation, so a flip or a bow never carries into the next frame
-    this.lean = damp(this.lean || 0, 0.1 * w, 8, dt);
-    B.rotation.set(this.lean, 0, 0);
+    this.lean = damp(this.lean || 0, (0.1 + 0.1 * run) * w, 8, dt);
+    this.roll = damp(this.roll || 0, standing && grounded ? clamp(-turnRate * 0.045, -0.16, 0.16) * Math.min(1, w * 1.6) : 0, 6, dt);
+    B.rotation.set(this.lean + land * 0.12, twist, this.roll + sway * 0.03);
     const breathe = Math.sin(t * 2.2) * 0.012;
     this.torso.scale.set(1 + breathe * 0.5, 1 + breathe, 1 + breathe * 0.5);
-    const swingA = -s * 0.65 * w;
-    const rest = this.armRest ?? 0.18; // wider for full skirts, so the hands hang outside them
+    // The arms swing against the legs, wider and with the elbows out a little at a run
+    const swingA = -s * (0.6 + 0.3 * run) * w;
+    const rest = (this.armRest ?? 0.18) + 0.08 * run * w + Math.sin(t * 1.1 + this.swayPhase) * 0.012 * idle; // wider for full skirts, so the hands hang outside them
     armL.rotation.set(swingA, 0, damp(armL.rotation.z, rest, 10, dt));
     armR.rotation.set(-swingA, 0, damp(armR.rotation.z, -rest, 10, dt));
-    if (air > 0.01) {
-      armL.rotation.z = damp(armL.rotation.z, 1.2, 12, dt);
-      armR.rotation.z = damp(armR.rotation.z, -1.2, 12, dt);
+    if (!grounded) {
+      // Arms fly up on the way up and float out on the way down
+      armL.rotation.z = damp(armL.rotation.z, 1.2 + 0.9 * rise, 12, dt);
+      armR.rotation.z = damp(armR.rotation.z, -1.2 - 0.9 * rise, 12, dt);
     }
     // Walking and running: the knee folds as the leg swings forward and is nearly straight under the body;
-    // the elbows bend a little, more on the arm swinging forward and much more when running
-    const fold = 0.55 + 0.4 * run;
-    J.kL = w * (0.1 + fold * Math.max(0, -c));
-    J.kR = w * (0.1 + fold * Math.max(0, c));
-    J.eL = -(0.12 + w * (0.2 + 0.55 * run) + 0.3 * w * Math.max(0, s));
-    J.eR = -(0.12 + w * (0.2 + 0.55 * run) + 0.3 * w * Math.max(0, -s));
-    J.ezL = J.ezR = 0;
-    if (air > 0.01) J.eL = J.eR = -0.3;
+    // the elbows bend a little, more on the arm swinging forward and much more when running. The foot
+    // stays flat while it is on the ground, points down as it pushes off and lifts its toes before it lands.
+    const fold = 0.55 + 0.45 * run;
+    J.kL = w * (0.08 + fold * Math.max(0, -c)) + land * 0.9;
+    J.kR = w * (0.08 + fold * Math.max(0, c)) + land * 0.9;
+    J.eL = -(0.12 + w * (0.2 + 0.75 * run) + 0.3 * w * Math.max(0, s));
+    J.eR = -(0.12 + w * (0.2 + 0.75 * run) + 0.3 * w * Math.max(0, -s));
+    J.ezL = J.ezR = J.eyL = J.eyR = 0;
+    J.aL = 0.5 * w * Math.max(0, -c) * s;
+    J.aR = -0.5 * w * Math.max(0, c) * s;
+    J.flat = 1;
+    if (!grounded) {
+      J.eL = J.eR = -0.3;
+      J.aL = J.aR = 0.5;
+      J.flat = 0;
+    }
+    if (land) {
+      legL.rotation.x -= land * 0.45;
+      legR.rotation.x -= land * 0.45;
+    }
 
     // Holding hands: the arm on the partner's side reaches out
     if (this.holdSide && standing) {
@@ -404,7 +465,7 @@ export class Kid {
       // On a seat the lower legs hang down a little (not on the floor); riding they wrap the horse's sides;
       // the hands rest on the lap, the wheel or the reins
       const seat = this.root.matrixWorld.elements[13];
-      J.kL = J.kR = pose === 'ride' ? 0.85 : pose === 'drive' ? 0.55 : SIT_KNEE * smooth((seat - 0.05) / 0.15);
+      J.kL = J.kR = pose === 'ride' ? 0.85 : pose === 'drive' ? 0.6 : SIT_KNEE * smooth((seat - 0.05) / 0.15);
       J.eL = J.eR = pose === 'sit' ? -0.5 : pose === 'ride' ? -0.35 : -0.15;
     } else if (pose === 'sleep') {
       armL.rotation.set(0, 0, 0.12);
@@ -414,6 +475,8 @@ export class Kid {
       J.kR = 0.18;
       J.eL = -0.2;
       J.eR = -0.6;
+      J.aL = J.aR = 0.3;
+      J.flat = 0;
     } else if (pose === 'swim') {
       // speed > 0.4: front crawl; otherwise tread water upright
       this.swimPhase = (this.swimPhase || 0) + dt * (3 + speed * 1.6);
@@ -423,6 +486,9 @@ export class Kid {
       const lean = this.swimLean;
       B.rotation.x = lean * 1.25;
       B.position.set(0, -0.62 + lean * 0.38 + Math.sin(t * 2.4) * 0.03, -lean * 0.2);
+      // Pointed toes
+      J.aL = J.aR = 0.55;
+      J.flat = 0;
       legL.rotation.set(Math.sin(sp * 2.2) * (0.25 + lean * 0.3), 0, 0.08);
       legR.rotation.set(-Math.sin(sp * 2.2) * (0.25 + lean * 0.3), 0, -0.08);
       if (lean > 0.3) {
@@ -501,6 +567,9 @@ export class Kid {
         armL.rotation.set(-1.35 + Math.max(0, Math.sin(t * 17)) * 0.12, 0, -0.18);
         armR.rotation.set(-1.35 + Math.max(0, Math.sin(t * 15 + 1)) * 0.12, 0, 0.18);
         J.eL = J.eR = -0.3;
+        // Palms down on the keys
+        J.eyL = -1.3;
+        J.eyR = 1.3;
       } else if (h === 'stir') {
         armL.rotation.set(-0.9, 0, -0.15);
         armR.rotation.set(-1.05 + Math.sin(t * 6) * 0.18, Math.cos(t * 6) * 0.25, 0.1);
@@ -517,6 +586,8 @@ export class Kid {
         armL.rotation.set(0, 0, 2.3 + Math.sin(t * 12) * 0.3);
         armR.rotation.set(0, 0, -2.3 - Math.sin(t * 12 + 1) * 0.3);
         J.eL = J.eR = -0.3;
+        J.eyL = 1.4;
+        J.eyR = -1.4;
       }
     }
 
@@ -538,6 +609,7 @@ export class Kid {
       armR.rotation.z += (-0.2 - armR.rotation.z) * tuck;
       J.eL -= 1.0 * tuck;
       J.eR -= 1.0 * tuck;
+      J.flat = 0;
     }
 
     // Emotes
@@ -553,6 +625,7 @@ export class Kid {
         // The forearm waves from the elbow
         J.ezR = -k * (0.35 + Math.sin(t * 14) * 0.35);
         J.eR = -0.2 * k;
+        J.eyR = -1.45 * k; // the palm faces whoever is being waved at
       } else if (e === 'dance') {
         const b = T * 8;
         B.position.y += Math.abs(Math.sin(b)) * 0.12 * k;
@@ -578,7 +651,10 @@ export class Kid {
         armL.rotation.z = 0.18 + 2.6 * k;
         armR.rotation.z = -0.18 - 2.6 * k;
         J.eL = J.eR = -0.15 * k;
+        J.eyL = 1.3 * k;
+        J.eyR = -1.3 * k;
         J.kL = J.kR = (1 - up) * 0.5 * k; // a little crouch between the jumps
+        J.aL = J.aR = up * 0.45 * k;
       } else if (e === 'heart') {
         armL.rotation.set(-0.35 * k, 0, 0.18 + 2.2 * k);
         armR.rotation.set(-0.35 * k, 0, -0.18 - 2.2 * k);
@@ -612,7 +688,9 @@ export class Kid {
         J.ezR = 0.75 * k;
         B.rotation.z = Math.sin(T * 2.6) * 0.07 * k;
       } else this.moreMoves(e, T, D, k, t, dt);
-      if (e !== 'kiss') this.mouth.scale.set(1, 1, 1);
+      // A bigger smile in a happy moment
+      const joy = JOY[e] || 0;
+      if (e !== 'kiss') this.mouth.scale.set(1 + 0.2 * joy * k, 1 + 0.4 * joy * k, 1);
       if (e === 'jazz') this.mouth.scale.set(1 + 0.3 * k, 1 + 0.5 * k, 1);
       if (T >= D) this.emoteType = e === 'dance' && this.danceLoop ? (this.emoteTime = 0, 'dance') : null;
     } else if (this.emoteHead || this.blob.position.z) {
@@ -621,10 +699,18 @@ export class Kid {
       this.mouth.scale.set(1, 1, 1);
     }
 
-    // Head: counter-bob, idle look-around, look up at the camera when still
-    const idle = standing && !this.emoteType ? 1 - Math.min(1, w * 2) : 0;
-    this.lookYaw = damp(this.lookYaw, idle * Math.sin(t * 0.6) * 0.35, 3, dt);
-    this.head.rotation.set(-0.06 * w - 0.2 * idle, this.lookYaw, Math.sin(this.walkPhase) * 0.05 * w + Math.sin(t * 0.9) * 0.03 * idle);
+    // Head: it stays level and looks ahead while the shoulders turn under it; standing still it looks up
+    // at the camera, and glances around now and then (at the other one of the two when they are near)
+    if (idle > 0.5) {
+      this.glanceT -= dt;
+      if (this.glanceT <= 0) this.pickGlance();
+    } else {
+      this.glanceYaw = this.glancePitch = 0;
+      this.glanceT = 0.8;
+    }
+    this.lookYaw = damp(this.lookYaw, idle * this.glanceYaw, 4.5, dt);
+    this.lookPitch = damp(this.lookPitch, idle * this.glancePitch, 4.5, dt);
+    this.head.rotation.set(-0.06 * w - 0.2 * idle + this.lookPitch - land * 0.1, this.lookYaw - twist * 0.85, Math.sin(this.walkPhase) * 0.04 * w + Math.sin(t * 0.9) * 0.03 * idle - this.roll * 0.5);
     if (this.emoteType === 'nod') {
       const kn = Math.min(1, this.emoteTime * 4, (EMOTES.nod.duration - this.emoteTime) * 4);
       this.head.rotation.x += Math.max(0, Math.sin(this.emoteTime * 9)) * 0.32 * kn;
@@ -645,8 +731,10 @@ export class Kid {
       this.blinkTimer = 2.2 + Math.random() * 3;
     }
     if (this.blink > 0) this.blink -= dt;
-    const eyeY = pose === 'sleep' || this.blink > 0 ? 0.12 : 1;
-    for (const e of this.eyes) e.scale.y = eyeY;
+    // Eyes: shut for a blink, asleep and in the middle of a kiss; smiling arcs in a happy moment
+    const et = this.emoteType;
+    const mid = et ? Math.min(this.emoteTime, EMOTES[et].duration - this.emoteTime) : 0;
+    this.setEyes(pose === 'sleep' || this.blink > 0 || (et === 'kiss' && mid > 0.3) ? 1 : (et === 'cheer' || et === 'hug' || et === 'heart' || et === 'hop') && mid > 0.2 ? 2 : 0);
 
     // Hair spring
     const kick = Math.cos(this.walkPhase * 2) * 2.2 * w;
@@ -682,23 +770,34 @@ export class Kid {
       }
     }
 
-    // Knees and elbows: what the pose set, kept straight on a limb holding a prop a place gave it
+    // Knees, ankles and elbows: what the pose set, kept straight on a limb holding a prop a place gave it
     if (this.knees) {
+      if (!standing) legL.position.z = legR.position.z = 0;
       for (let i = 0; i < 2; i++) {
         const kn = this.knees[i];
         const el = this.elbows[i];
-        if (kn) kn.rotation.x = this.limbHasProps(this.legs[i], kn) ? 0 : clamp(i ? J.kR : J.kL, 0, 2.1);
+        const an = this.ankles?.[i];
+        const stiff = kn ? this.limbHasProps(this.legs[i], kn) : true;
+        if (kn) kn.rotation.x = stiff ? 0 : clamp(i ? J.kR : J.kL, 0, 2.1);
+        if (an) {
+          // The sole stays level with the ground while the shin is near upright (standing, walking); the
+          // further the leg is lifted (a kick, a seat) the more the foot just hangs from it
+          const shin = this.legs[i].rotation.x + (kn ? kn.rotation.x : 0);
+          const hang = smooth((Math.abs(shin) - 0.55) / 0.7);
+          an.rotation.x = stiff ? 0 : clamp(-shin * (1 - 0.6 * hang) * J.flat + (i ? J.aR : J.aL), -0.75, 0.85);
+        }
         if (el) {
           const held = this.limbHasProps(this.arms[i], el);
           el.rotation.x = held ? 0 : clamp(i ? J.eR : J.eL, -2.1, 0.05);
           el.rotation.z = held ? 0 : i ? J.ezR : J.ezL;
+          el.rotation.y = held ? 0 : i ? J.eyR : J.eyL;
         }
       }
     }
 
-    // Squash and stretch
+    // Squash and stretch (taller on the way up in a jump)
     this.squash = damp(this.squash, 1, 12, dt);
-    const sq = this.squash;
+    const sq = this.squash * (1 + 0.07 * rise);
     B.scale.set(1 / Math.sqrt(sq), sq, 1 / Math.sqrt(sq));
 
     this.blob.visible = standing;
@@ -887,6 +986,8 @@ export class Kid {
       const sh = Math.sin(T * 32) * 0.09 * k;
       armL.rotation.set(-0.35 * k, 0, 0.18 + 1.8 * k + sh);
       armR.rotation.set(-0.35 * k, 0, -0.18 - 1.8 * k - sh);
+      this.bend.eyL = 1.4 * k;
+      this.bend.eyR = -1.4 * k;
       B.position.x += Math.sin((T * Math.PI) / 0.6) * 0.06 * k;
       B.position.y += Math.abs(Math.sin((T * Math.PI) / 0.3)) * 0.04 * k;
       const kick = bump(T, 1.0, 1.5);
@@ -900,6 +1001,7 @@ export class Kid {
       const slap = smooth((T - 0.32) / 0.14);
       const back = smooth((T - 0.85) / 0.4);
       armR.rotation.set((-0.3 * up + 1.2 * slap) * (1 - back), 0, -0.18 - 2.5 * up * (1 - back));
+      this.bend.eyR = -1.45 * up * (1 - back);
       B.rotation.x += 0.08 * slap * (1 - back);
       B.position.y += 0.06 * bump(T, 0.3, 0.6);
       if (T > 0.44) this.beat('slap', 0);
@@ -917,6 +1019,62 @@ export class Kid {
       B.rotation.z = 0.05 * k;
       head[2] = 0.16 * k;
       head[0] = -0.1 * k;
+    }
+  }
+
+  // Standing still: where the head turns next. Mostly a glance to one side or back to the front; one of
+  // the two player characters often looks at the other when they are near and in front.
+  pickGlance() {
+    this.glanceT = 1.5 + Math.random() * 2.8;
+    let yaw = Math.random() < 0.35 ? 0 : (Math.random() - 0.5) * 0.9;
+    let pitch = 0;
+    if (this.hi && Math.random() < 0.6) {
+      const m = this.root.matrixWorld.elements;
+      for (const p of PLAYERS) {
+        if (p === this || p.look.id === this.look.id || !p.root.parent || !this.root.parent) continue;
+        const q = p.root.matrixWorld.elements;
+        const dx = q[12] - m[12];
+        const dz = q[14] - m[14];
+        const d = Math.hypot(dx, dz);
+        if (d < 0.3 || d > 3.2 || Math.abs(q[13] - m[13]) > 0.6) continue;
+        // Their direction in this kid's own frame (x to its left, z ahead)
+        const a = Math.atan2(dx * m[0] + dz * m[2], dx * m[8] + dz * m[10]);
+        if (Math.abs(a) > 1.5) continue;
+        yaw = clamp(a, -1, 1);
+        pitch = 0.16;
+        this.glanceT = 1.3 + Math.random() * 1.6;
+        break;
+      }
+    }
+    this.glanceYaw = yaw;
+    this.glancePitch = pitch;
+  }
+
+  // What the eyes show: 0 open, 1 shut, 2 smiling arcs (each eye has a hidden stroke for both, see
+  // buildFeatures). Code in places used to close an eye by squashing it (eye.scale.y under 0.5): that
+  // still works, it shows the shut eye. The squash is undone here every frame, as it always was.
+  setEyes(state) {
+    for (let i = 0; i < this.eyes.length; i++) {
+      const e = this.eyes[i];
+      const shut = this.eyeShut?.[i];
+      if (!shut) {
+        e.scale.y = 1;
+        continue;
+      }
+      const ext = e.scale.y;
+      const st = ext < 0.5 ? 1 : state;
+      // A squash set after this update is still on the eye when it is drawn: stretch the stroke back
+      shut.scale.y = ext < 0.5 && shut.userData.drawn < 0.5 ? 1 / ext : 1;
+      e.scale.y = 1;
+      if (e.userData.state === st) continue;
+      e.userData.state = st;
+      const joy = this.eyeJoy[i];
+      for (const c of e.children) {
+        if (c === shut) c.visible = st === 1;
+        else if (c === joy) c.visible = st === 2;
+        else if (c.isMesh) c.visible = st === 0;
+        else for (const m of c.children) m.visible = st === 0;
+      }
     }
   }
 

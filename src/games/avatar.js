@@ -83,8 +83,13 @@ function hairBack(style, c, hat = false) {
   }
 }
 
+// Cuts that are close at the sides: the ears show, as on the 3D head
+const CROPPED = new Set(['short', 'buzz', 'undercut', 'topknot']);
+
 // Hair volume behind the face, slightly larger than the head, so the crown is never bare.
-function hairBase(girl, c) {
+function hairBase(girl, c, style) {
+  // A close crop ends above the ears
+  if (CROPPED.has(style)) return `<path d="M18 58 C13 9 87 9 82 58 Z" fill="${c}"/>`;
   return girl ? `<ellipse cx="50" cy="50" rx="34" ry="32" fill="${c}"/>` : `<ellipse cx="50" cy="51" rx="32.5" ry="30.5" fill="${c}"/>`;
 }
 
@@ -96,7 +101,8 @@ function hairFront(style, c) {
   const girlBangs = cap + `<path d="M26 46 C30 52 36 52 40 46 C44 52 52 52 56 46 C60 52 68 52 74 46 L74 40 L26 40 Z" fill="${c}"/>`;
   switch (style) {
     case 'short':
-      return `<path d="M18 56 C13 13 87 13 82 56 C77 46 68 41 60 42 L56 37 L50 43 C40 41 26 45 18 56 Z" fill="${c}"/>` + shine;
+      // A textured crop: lifted off the forehead in pointed locks, swept to one side
+      return `<path d="M19.5 53 C13 12 87 10 80.5 53 C79.5 47 76 42.5 72 41 L69 44.5 L65 38.5 L60.5 43.5 L56 37.5 L51 42.5 L46 37 L41 42 L36 38 L32 43 L28 41 C23.5 43.5 20.5 47.5 19.5 53 Z" fill="${c}"/><path d="M34 34 C40 26.5 57 24 67 29.5" fill="none" stroke="${hi}" stroke-width="2.6" stroke-linecap="round" opacity=".45"/><path d="M40 36 L44 29 M51 36.5 L55 29 M62 37 L65 30.5" stroke="${hi}" stroke-width="1.6" stroke-linecap="round" opacity=".4"/>`;
     case 'curly': {
       let s = `<path d="M19 56 C14 14 86 14 81 56 C72 44 28 44 19 56 Z" fill="${c}"/>`;
       for (const [x, y, r] of [[24, 40, 9], [34, 30, 10], [48, 26, 10], [62, 28, 10], [74, 36, 9], [80, 48, 7], [20, 50, 7]]) s += `<circle cx="${x}" cy="${y}" r="${r}" fill="${c}"/>`;
@@ -223,6 +229,14 @@ function neckline(F, look) {
       return `<path d="M40 81 L50 90 L60 81" fill="none" stroke="#fffaf4" stroke-width="3" stroke-linejoin="round"/><path d="M30 100 C31 90 36 84 42 82 L50 96 L58 82 C64 84 69 90 70 100 Z" fill="${trim}"/><path d="M44 84 L50 87 L56 84 L56 90 L50 87 L44 90 Z" fill="${look.accent || '#ffd166'}"/>`;
     case 'thobe':
       return `<path d="M42 82 C46 85 54 85 58 82" fill="none" stroke="${shade(top, 0.85)}" stroke-width="2.4"/><path d="M50 85 L50 100" stroke="${shade(top, 0.85)}" stroke-width="1.6"/><circle cx="50" cy="89" r="1.3" fill="${trim}"/><circle cx="50" cy="94" r="1.3" fill="${trim}"/>`;
+    case 'doctor':
+      // A white coat open over the dress, lapels, and the stethoscope round the neck
+      return `<path d="M20 100 C22 90 31 84 41 82 L46.5 100 Z M80 100 C78 90 69 84 59 82 L53.5 100 Z" fill="#fbfaf7"/><path d="M41 82 L44 92 L39 90 Z M59 82 L56 92 L61 90 Z" fill="#e6e2d9"/><path d="M39.5 82 C36 90 39 96 38.5 100 M60.5 82 C64 90 61 95 61.5 100" fill="none" stroke="${trim}" stroke-width="2.2" stroke-linecap="round"/><circle cx="38.5" cy="98.5" r="2.6" fill="#d5dae2" stroke="${trim}" stroke-width="1"/>`;
+    case 'engineer':
+      // An open hoodie over a T-shirt, a lanyard with the work badge and headphones round the neck
+      return `<path d="M42 82 C46 85.5 54 85.5 58 82 L55.5 100 L44.5 100 Z" fill="${trim}"/><path d="M42 82 L44.5 100 M58 82 L55.5 100" stroke="#cfd4dc" stroke-width="1.2"/><path d="M44 83.5 L50 94 L56 83.5" fill="none" stroke="#2c3e66" stroke-width="1.3"/><rect x="46.6" y="93" width="6.8" height="7" rx="1.2" fill="#fffaf4"/><rect x="46.6" y="93" width="6.8" height="2" fill="#3fbf7f"/><path d="M33 86 C36 79 64 79 67 86" fill="none" stroke="#2b2530" stroke-width="2.6"/><rect x="28.5" y="82" width="8.5" height="11" rx="4" fill="${look.accent || '#ffd166'}"/><rect x="63" y="82" width="8.5" height="11" rx="4" fill="${look.accent || '#ffd166'}"/>`;
+    case 'jeans':
+      return `<path d="M40 81.5 C45 86 55 86 60 81.5" fill="none" stroke="${dark}" stroke-width="2.2" stroke-linecap="round"/>`;
     case 'tracksuit':
       return `<path d="M44 81 L50 84 L56 81" fill="none" stroke="${trim}" stroke-width="2"/><path d="M50 84 L50 100" stroke="${shade(top, 0.7)}" stroke-width="1.6"/><path d="M26 96 C29 89 34 85 38 84 M74 96 C71 89 66 85 62 84" fill="none" stroke="${trim}" stroke-width="2.2"/>`;
     default:
@@ -232,67 +246,81 @@ function neckline(F, look) {
 
 // A hood lying behind the neck, under the head
 function hood(F, look) {
-  if (F.design !== 'hoodie' && F.design !== 'cosy' && F.design !== 'hoodiedress') return '';
+  if (F.design !== 'hoodie' && F.design !== 'cosy' && F.design !== 'hoodiedress' && F.design !== 'engineer') return '';
   return `<path d="M24 92 C22 76 34 70 50 70 C66 70 78 76 76 92 Z" fill="${shade(look.top || '#3f7bf0', 0.85)}"/>`;
 }
 
 // ---------------------------------------------------------------- face
 const EYE_X = [39, 61];
 
-function eyes(F, girl) {
+// Each eye shape as on the 3D face, in portrait units (about a centimetre): half width, half height
+// above and below the middle, the iris's share of it, a tilt in degrees
+const EYE_SHAPE = { classic: [4.9, 6.2, 6.2, 0.82, 0], sparkle: [5.4, 6.9, 6.9, 0.86, 0], almond: [6, 4.3, 4, 0.92, 11.5], sleepy: [5.2, 2.2, 5.2, 0.86, 0], dot: [2.9, 3.2, 3.2, 0.7, 0] };
+
+// id: unique per portrait (each eye clips its iris to its own outline); wings: lash wings at the outer corners
+function eyes(F, girl, id, wings) {
   const colored = F.eyeColor !== '#1d130f';
-  const iris = colored ? F.eyeColor : '#5b3a2b';
-  const ring = colored ? shade(F.eyeColor, 0.32) : '#1d130f';
+  const iris = colored ? F.eyeColor : '#5a3524';
+  const rim = shade(iris, colored ? 0.42 : 0.5);
+  const dark = '#1d130f';
   let s = '';
   const mood = F.mood || 'smile';
-  const S = ({ small: 0.8, normal: 1, big: 1.25 }[F.eyeSize] || 1) * (mood === 'surprised' ? 1.1 : 1);
+  const S = ({ small: 0.8, normal: 1, big: 1.22 }[F.eyeSize] || 1) * (mood === 'surprised' ? 1.1 : 1);
+  const n = (v) => +v.toFixed(2);
   for (const [i, x] of EYE_X.entries()) {
     const side = i ? 1 : -1; // outer corner direction (the eye on the right is the kid's left)
     const y = 59;
     // Happy closes both eyes into smiling arcs; a wink closes the kid's left eye
     const shape = mood === 'happy' || (mood === 'wink' && side === 1) ? 'happy' : F.eyes;
-    s += `<g transform="translate(${x} ${y}) scale(${S}) translate(${-x} ${-y})">`;
-    switch (shape) {
-      case 'sparkle':
-        s += `<ellipse cx="${x}" cy="${y}" rx="4.5" ry="5.8" fill="${ring}"/><ellipse cx="${x}" cy="${y + 0.8}" rx="3.2" ry="3.9" fill="${iris}"/><ellipse cx="${x}" cy="${y + 0.4}" rx="1.7" ry="2.2" fill="#1d130f"/><circle cx="${x + 1.5 * side}" cy="${y - 2.2}" r="1.5" fill="#fff"/><circle cx="${x - 1.3 * side}" cy="${y + 2.4}" r=".8" fill="#fff"/>`;
-        break;
-      case 'almond':
-        s += `<g transform="rotate(${-10 * side} ${x} ${y})"><ellipse cx="${x}" cy="${y}" rx="4.8" ry="3.4" fill="${ring}"/>${colored ? `<ellipse cx="${x}" cy="${y + 0.3}" rx="2.7" ry="2.4" fill="${iris}"/>` : ''}<path d="M${x - 5} ${y - 1.6} Q${x} ${y - 4.6} ${x + 5} ${y - 1.6}" fill="none" stroke="#1d130f" stroke-width="1.6" stroke-linecap="round"/><circle cx="${x + 1.4 * side}" cy="${y - 1.2}" r="1" fill="#fff"/></g>`;
-        break;
-      case 'sleepy':
-        s += `<path d="M${x - 4.4} ${y} A4.4 3.6 0 0 0 ${x + 4.4} ${y} Z" fill="${ring}"/>${colored ? `<path d="M${x - 2.6} ${y} A2.6 2.4 0 0 0 ${x + 2.6} ${y} Z" fill="${iris}"/>` : ''}<path d="M${x - 4.8} ${y - 0.2} L${x + 4.8} ${y + 0.3 * side}" stroke="#1d130f" stroke-width="1.8" stroke-linecap="round"/>`;
-        break;
-      case 'dot':
-        s += `<ellipse cx="${x}" cy="${y}" rx="2.6" ry="2.9" fill="${ring}"/><circle cx="${x + 0.8 * side}" cy="${y - 1}" r=".8" fill="#fff"/>`;
-        break;
-      case 'happy':
-        s += `<path d="M${x - 4} ${y + 1.5} Q${x} ${y - 4} ${x + 4} ${y + 1.5}" fill="none" stroke="${ring}" stroke-width="2.4" stroke-linecap="round"/>`;
-        break;
-      default:
-        s += `<ellipse cx="${x}" cy="${y}" rx="3.8" ry="4.8" fill="${ring}"/>${colored ? `<ellipse cx="${x}" cy="${y + 0.6}" rx="2.6" ry="3.3" fill="${iris}"/><ellipse cx="${x}" cy="${y + 0.4}" rx="1.4" ry="1.8" fill="#1d130f"/>` : ''}<circle cx="${x + 1.4 * side}" cy="${y - 1.8}" r="1.3" fill="#fff"/>`;
+    const E = EYE_SHAPE[shape] || EYE_SHAPE.classic;
+    const a = E[0] * S;
+    const bt = E[1] * S;
+    const bb = E[2] * S;
+    if (shape === 'happy') {
+      s += `<path d="M${n(x - a)} ${n(y + 1.2)} Q${x} ${n(y - bt * 0.95)} ${n(x + a)} ${n(y + 1.2)}" fill="none" stroke="${dark}" stroke-width="${F.lashes ? 2.2 : 1.9}" stroke-linecap="round"/>`;
+      continue;
     }
-    const lid = LIDS[mood] && RING[shape] ? eyeLid(x, y, side, RING[shape], LIDS[mood], skinOf(F)) : '';
+    const outline = `M${n(x - a)} ${y} A${n(a)} ${n(bt)} 0 0 1 ${n(x + a)} ${y} A${n(a)} ${n(bb)} 0 0 1 ${n(x - a)} ${y} Z`;
+    const low = Math.min(bt, bb);
+    const ib = low * E[3] + (bb - low) * 0.5;
+    const ia = Math.min(a * 0.8, ib * 0.82);
+    const cy = y - ((bt - bb) / 2 - (bt + bb) * 0.035);
+    const hr = (shape === 'dot' ? 0.3 : 0.2) * Math.min(a, ib) * (shape === 'sparkle' ? 1.4 : 1.1);
+    s += `<g${E[4] ? ` transform="rotate(${-E[4] * side} ${x} ${y})"` : ''}>`;
+    if (shape === 'dot') {
+      s += `<path d="${outline}" fill="${rim}"/>${colored ? `<ellipse cx="${x}" cy="${n(y + 0.2)}" rx="${n(a * 0.62)}" ry="${n(bt * 0.62)}" fill="${iris}"/>` : ''}`;
+    } else {
+      const clip = `${id}e${i}`;
+      s += `<clipPath id="${clip}"><path d="${outline}"/></clipPath><path d="${outline}" fill="#fbf7f2"/><g clip-path="url(#${clip})"><ellipse cx="${x}" cy="${n(cy)}" rx="${n(ia)}" ry="${n(ib)}" fill="${rim}"/><ellipse cx="${x}" cy="${n(cy)}" rx="${n(ia * 0.84)}" ry="${n(ib * 0.84)}" fill="${iris}"/><ellipse cx="${x}" cy="${n(cy)}" rx="${n(ia * 0.46)}" ry="${n(ib * 0.48)}" fill="#120b08"/></g>`;
+    }
+    // Highlights on the same side in both eyes (one light)
+    if (cy - ib * 0.36 > y - bt + hr * 0.6) s += `<circle cx="${n(x - ia * 0.38)}" cy="${n(cy - ib * 0.36)}" r="${n(hr)}" fill="#fff"/>`;
+    else s += `<circle cx="${n(x - ia * 0.38)}" cy="${n(y + hr * 0.4)}" r="${n(hr * 0.8)}" fill="#fff"/>`;
+    if (shape !== 'dot') s += `<circle cx="${n(x + ia * 0.36)}" cy="${n(cy + ib * 0.4)}" r="${n(hr * 0.45)}" fill="#fff"/>`;
+    const lid = LIDS[mood] && shape !== 'dot' ? eyeLid(x, y, side, [a, bt], LIDS[mood], skinOf(F), F.lashes) : '';
     s += lid;
-    if (F.lashes && shape !== 'happy' && !lid) {
-      const top = { sparkle: 6.2, almond: 3.6, sleepy: 0.6, dot: 3.2, classic: 5.1 }[shape] ?? 5.1;
-      s += `<path d="M${x - 3.6} ${y - top + 1.4} Q${x} ${y - top - 0.8} ${x + 3.6} ${y - top + 1.4}" fill="none" stroke="#1d130f" stroke-width="1.3" stroke-linecap="round"/><path d="M${x + 3.6 * side} ${y - top + 1.4} L${x + 5.4 * side} ${y - top - 0.4}" stroke="#1d130f" stroke-width="1.2" stroke-linecap="round"/>`;
-    } else if (F.lashes && (girl || lid)) {
-      s += `<path d="M${x + 4 * side} ${y + (lid ? -0.5 : 1.5)} L${x + 5.6 * side} ${y - (lid ? 2.2 : 0.2)}" stroke="#1d130f" stroke-width="1.2" stroke-linecap="round"/>`;
+    // The upper lash line, thicker with lashes, with wings past the outer corner
+    if (!lid && (shape !== 'dot' || F.lashes)) {
+      s += `<path d="M${n(x - a * 1.02)} ${n(y - 0.3)} A${n(a * 1.02)} ${n(bt * 1.03)} 0 0 1 ${n(x + a * 1.02)} ${n(y - 0.3)}" fill="none" stroke="${dark}" stroke-width="${F.lashes ? 1.25 : 0.75}" stroke-linecap="round"/>`;
+      if (F.lashes && wings) {
+        const ex = x + a * 0.93 * side;
+        const ey = y - bt * 0.37;
+        s += `<path d="M${n(ex)} ${n(ey)} L${n(ex + 1.6 * side)} ${n(ey - 1.1)} M${n(ex - a * 0.2 * side)} ${n(ey - bt * 0.22)} L${n(ex + 1.2 * side - a * 0.2 * side)} ${n(ey - bt * 0.22 - 1.7)}" stroke="${dark}" stroke-width=".8" stroke-linecap="round"/>`;
+      }
     }
     s += '</g>';
   }
   return s;
 }
 
-// Each open eye's half width and height in the portrait, and the eyelid each mood draws over it: its
-// edge crosses the eye's middle at c (share of the half height) and slopes by k (+ rising outward)
-const RING = { classic: [3.8, 4.8], sparkle: [4.5, 5.8], dot: [2.6, 2.9] };
+// The eyelid each mood draws over an open eye: its edge crosses the eye's middle at c (share of the half
+// height) and slopes by k (+ rising outward)
 const LIDS = { sad: { c: 0.32, k: -0.5, rim: true }, angry: { c: 0.2, k: 0.62, rim: true }, calm: { c: 0.42, k: 0, rim: true }, shy: { c: 0.55, k: -0.15, rim: false } };
 const skinOf = (F) => F.skin || '#f8dccb';
 
-function eyeLid(cx, cy, side, [rx0, ry0], lid, skin) {
-  const rx = rx0 + 0.5;
-  const ry = ry0 + 0.5;
+function eyeLid(cx, cy, side, [rx0, ry0], lid, skin, lashes) {
+  const rx = rx0 + 0.3;
+  const ry = ry0 + 0.4;
   const top = [];
   const edge = [];
   for (let k = 0; k <= 12; k++) {
@@ -304,33 +332,40 @@ function eyeLid(cx, cy, side, [rx0, ry0], lid, skin) {
   }
   const f = ([x, y]) => `${x.toFixed(2)} ${y.toFixed(2)}`;
   let s = `<path d="M${top.map(f).join(' L')} L${edge.slice().reverse().map(f).join(' L')} Z" fill="${skin}"/>`;
-  if (lid.rim) s += `<path d="M${edge.slice(1, -1).map(f).join(' L')}" fill="none" stroke="#1d130f" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>`;
+  s += `<path d="M${edge.slice(1, -1).map(f).join(' L')}" fill="none" stroke="#1d130f" stroke-width="${lid.rim ? (lashes ? 1.25 : 0.9) : 0.6}" stroke-linecap="round" stroke-linejoin="round"/>`;
   return s;
 }
 
 // Eyebrows per mood: extra tilt (+ lowers the inner end, in radians as on the 3D face) and height
 const BROWS = { happy: [-0.1, -0.8], sad: [-0.45, -0.6], angry: [0.55, 1.2], surprised: [-0.12, -2.4], shy: [-0.25, -0.4], calm: [0, 0.3] };
 
+// Eyebrow styles as on the 3D face: half length, thickness at the inner end and at the tail, arch, tilt, lift
+const BROW_STYLE = { soft: [3, 0.62, 0.3, 0.6, 0.14, 0], arched: [3.5, 0.58, 0.24, 1.5, 0.1, 0.2], straight: [3.4, 0.6, 0.36, 0.15, 0.03, -0.4], thick: [3.4, 0.98, 0.45, 0.6, 0.1, 0.2] };
+
 function brows(F, hair) {
   const mood = F.mood || 'smile';
   const style = F.brows === 'none' && (mood === 'sad' || mood === 'angry' || mood === 'surprised') ? 'soft' : F.brows;
   if (style === 'none') return '';
   const c = shade(hair, 0.85);
-  const w = { thick: 3, straight: 2, soft: 1.6, arched: 1.8 }[style] || 1.8;
+  const [len, t0, t1, arch, tilt, dy] = BROW_STYLE[style] || BROW_STYLE.soft;
   const [mt, my] = BROWS[mood] || [0, 0];
-  const S = { small: 0.8, normal: 1, big: 1.25 }[F.eyeSize] || 1;
+  const S = { small: 0.8, normal: 1, big: 1.22 }[F.eyeSize] || 1;
   let s = '';
   for (const [i, x] of EYE_X.entries()) {
     const side = i ? 1 : -1;
-    const y = (F.eyes === 'sparkle' ? 50.5 : 51.5) - (S - 1) * 6 + my;
-    const d =
-      style === 'arched'
-        ? `M${x - 4.6 * side} ${y + 1} Q${x + 0.6 * side} ${y - 3.2} ${x + 5 * side} ${y + 0.6}`
-        : style === 'straight'
-          ? `M${x - 4.6 * side} ${y} L${x + 4.6 * side} ${y - 0.4}`
-          : `M${x - 4.4 * side} ${y + 0.6} Q${x} ${y - 1.4} ${x + 4.4 * side} ${y + 0.4}`;
-    const deg = (-side * mt * 45).toFixed(1);
-    s += `<path d="${d}" transform="rotate(${deg} ${x} ${y})" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round"/>`;
+    const y = (F.eyes === 'sparkle' ? 49.8 : 50.6) - (S - 1) * 5.6 + my - dy;
+    const slope = tilt + mt;
+    const top = [];
+    const bot = [];
+    for (let k = 0; k <= 8; k++) {
+      const t = -1 + k / 4;
+      const px = x + len * t * side;
+      const py = y - (arch * (1 - t * t) + slope * len * t);
+      const h = (t0 + ((t1 - t0) * (t + 1)) / 2) * (1 - 0.5 * Math.max(0, Math.abs(t) - 0.75) * 4) * 1.25;
+      top.push(`${px.toFixed(2)} ${(py - h).toFixed(2)}`);
+      bot.push(`${px.toFixed(2)} ${(py + h).toFixed(2)}`);
+    }
+    s += `<path d="M${top.join(' L')} L${bot.reverse().join(' L')} Z" fill="${c}" stroke="${c}" stroke-width=".5" stroke-linejoin="round"/>`;
   }
   return s;
 }
@@ -371,7 +406,7 @@ function mouth(F) {
     case 'smirk':
       return `<path d="M44.5 70 Q50 72.5 56 67.5" fill="none" stroke="${c}" stroke-width="2.6" stroke-linecap="round"/>`;
     default:
-      return `<path d="M44 68 Q50 74 56 68" fill="none" stroke="${c}" stroke-width="2.6" stroke-linecap="round"/>`;
+      return `<path d="M45 68.4 Q50 73.4 55 68.4" fill="none" stroke="${c}" stroke-width="2.3" stroke-linecap="round"/>`;
   }
 }
 
@@ -474,12 +509,15 @@ export function avatar(look, size = 64) {
       ? `<ellipse cx="50" cy="56" rx="28" ry="31.5" fill="${skin}"/>`
       : F.face === 'heart'
         ? `<path d="M50 88 C40 87 24 78 21 62 C18 44 30 25 50 25 C70 25 82 44 79 62 C76 78 60 87 50 88 Z" fill="${skin}"/>`
-        : `<circle cx="50" cy="55" r="30" fill="${skin}"/>`;
+        : `<path d="M50 85 C37 85 21 75.5 20.2 56 C19.6 38 32 25 50 25 C68 25 80.4 38 79.8 56 C79 75.5 63 85 50 85 Z" fill="${skin}"/>`;
+  // Ears show beside a close crop (and never under a headscarf)
+  const ears = !scarf && CROPPED.has(style) ? [19.6, 80.4].map((x) => `<ellipse cx="${x}" cy="59.5" rx="3.3" ry="5.2" fill="${skin}"/><ellipse cx="${x + (x < 50 ? 0.5 : -0.5)}" cy="59.8" rx="1.4" ry="2.9" fill="${shade(skin, 0.86)}"/>`).join('') : '';
   const ties = style === 'pigtails' ? `<circle cx="20" cy="58" r="3.5" fill="${accent}"/><circle cx="80" cy="58" r="3.5" fill="${accent}"/>` : '';
   return `<svg class="avatar" width="${size}" height="${size}" viewBox="0 0 100 100" aria-label="${look.name || ''}" role="img">${print}
     ${scarf ? scarfBack(accent) : hairBack(style, hair, hatOn)}
     ${hood(F, look)}
-    ${scarf ? '' : hairBase(girl, hair)}
+    ${scarf ? '' : hairBase(girl, hair, style)}
+    ${ears}
     <path d="${BODY}" fill="${top}"/>${print ? `<path d="${BODY}" fill="url(#${id})" opacity=".9"/>` : ''}
     ${neckline(F, look)}
     ${chest(A)}
@@ -489,7 +527,7 @@ export function avatar(look, size = 64) {
     ${A.bow && !scarf && !hatOn ? bow(A.bow) : ''}
     ${headwear(A, accent)}
     ${brows(F, hair)}
-    ${eyes(F, girl)}
+    ${eyes(F, girl, id, F.eyes !== 'classic' || look.lashes === true)}
     ${cheeks(F)}
     ${nose(F, skin)}
     ${mouth(F)}

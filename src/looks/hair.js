@@ -596,12 +596,42 @@ export function buildHair(kid, style, hair, accent, HC, look) {
       break;
     }
     default: {
-      // short
-      cap(1.2);
-      back(0.8, 1.05, 1.95, 1.03);
-      bangs({ n: 7, a0: -0.92, a1: 0.86, th0: 0.55, th1: 1.24, w: 0.06, t: 0.026, flick: 0.014, tip: 0.28, side: 0.06, sweep: 0.14, alt: 0.035 });
-      sideLocks({ az: 1.34, th0: 1.12, th1: 1.6, w: 0.04, t: 0.016 });
-      nape({ n: 8, spread: 1.35, th1: 1.85 });
+      // short: a textured crop. Close at the sides and the nape with the ears showing, the top combed up
+      // and across in layers of pointed locks, so the hairline is broken, never one straight edge
+      cap(1.06, 0.322);
+      // Close hair round the sides and the back: down to the top of the ears, lower at the nape
+      for (const [th0, len, win, sw, sh] of [[0.8, 0.6, 2.5, 22, 6], [1.25, 0.52, 4.3, 10, 5]]) {
+        const m = add(mesh(new THREE.SphereGeometry(0.323, sw, sh, Math.PI / 2 + win / 2, Math.PI * 2 - win, th0, len), hair));
+        m.position.copy(HC);
+      }
+      // The front, lifted off the forehead and swept toward the kid's left
+      for (let i = 0; i < 8; i++) {
+        const a = -0.78 + (1.56 * i) / 7;
+        const up = 0.03 + 0.016 * Math.sin(i * 1.9) + (i > 3 ? 0.006 : 0);
+        const pts = [sph(0.316, 1.06 - Math.abs(a) * 0.1, a), sph(0.336 + up * 0.6, 0.92, a + 0.05), sph(0.342 + up, 0.7, a + 0.13), sph(0.336 + up * 0.7, 0.46, a + 0.2), sph(0.328, 0.24, a + 0.24)];
+        lock('fringe', pts, { width: 0.062, thick: 0.028, tip: 0.3, root: 0.9, belly: 0.3, segs: 6 });
+      }
+      // Short tips breaking the hairline and the top
+      for (let i = 0; i < 7; i++) {
+        const a = -0.62 + (1.24 * i) / 6 + (r() - 0.5) * 0.1;
+        lock('fringe', spherePath(HC, 0.33, 0.86, 1.1 + (i % 2) * 0.05, a + 0.1, a - 0.04, { lift: 0.022, flick: 0.012 }), { width: 0.04, thick: 0.02, tip: 0.05, root: 0.8, segs: 4, radial: 4 });
+      }
+      // The crown, combed back and round from the parting
+      for (let i = 0; i < 9; i++) {
+        const a = (i / 9) * Math.PI * 2 + 0.3;
+        lock('fringe', spherePath(HC, 0.326, 0.16 + r() * 0.06, 0.98 + r() * 0.12, a, a + 0.34, { lift: 0.014, flick: 0.006 }), { width: 0.07, thick: 0.022, tip: 0.2, root: 0.9, segs: 5, radial: 5 });
+      }
+      // Sideburns to a soft point in front of the ears, short locks over the temples and a tapered nape
+      const few = { segs: 4, radial: 4 };
+      for (const sd of [1, -1]) {
+        lock('low', spherePath(HC, 0.324, 0.95, 1.42, 1.16 * sd, 1.24 * sd, { lift: 0.006, flick: 0.003 }), { width: 0.04, thick: 0.012, tip: 0.1, ...few });
+        for (let k = 0; k < 2; k++) lock('low', spherePath(HC, 0.3245, 0.95, 1.5 - k * 0.06, (1.34 + k * 0.2) * sd, (1.28 + k * 0.2) * sd, { lift: 0.002 }), { width: 0.05, thick: 0.012, tip: 0.15, root: 1, ...few });
+        for (let k = 0; k < 3; k++) lock('low', spherePath(HC, 0.3245, 1.0, 1.52 + k * 0.1 + (r() - 0.5) * 0.05, (1.95 + k * 0.22) * sd, (1.98 + k * 0.24) * sd, { lift: 0.002 }), { width: 0.056, thick: 0.012, tip: 0.2, root: 1, ...few });
+      }
+      for (let i = 0; i < 8; i++) {
+        const a = Math.PI - 0.98 + (1.96 * i) / 7;
+        lock('low', spherePath(HC, 0.3245, 1.0, 1.9 + (r() - 0.5) * 0.12, a, a + (r() - 0.5) * 0.1, { lift: 0.004, flick: -0.006 }), { width: 0.058, thick: 0.012, tip: 0.3, belly: 0.4, ...few });
+      }
     }
   }
 

@@ -2,6 +2,10 @@ import * as THREE from 'three';
 import { mat, umat, mesh, rng, canvasTexture, roundRect, FONT } from './util.js';
 import { decorateGround } from './engine/ground.js';
 import { PLACES, padOf } from './engine/manifest.js';
+import { WIND, windy, windyDepth, updateWind } from './world/wind.js';
+import { buildSea } from './world/sea.js';
+import { paintGround, paintUnderPlants, buildGroundCover } from './world/turf.js';
+import { buildAmbient, AMBIENT_TIME } from './world/ambient.js';
 
 // Flat strips on the ground (path, roads, the golden trail) overlap at crossings. Instead of tiny height
 // differences, which flicker, they skip the depth write and are drawn in a fixed order on top of the grass.
@@ -26,6 +30,7 @@ function layered(m, order) {
 // as the west and east streets. The city sits all round: the first street to the north (the ski hill at
 // the north end), the seaside promenade on the south shore, and streets and lanes in between.
 
+const ORIGIN = new THREE.Vector3();
 export const ISLAND = { cx: 4, cz: -2.7, hx: 104, hz: 74.25, r: 18 };
 
 // Widths in metres: city road asphalt and asphalt plus curbs, the sand path and its darker border.
@@ -265,7 +270,7 @@ export class World {
 
     // Pebble edging
     const r = rng(7);
-    const pebbleGeo = new THREE.SphereGeometry(0.16, 8, 6);
+    const pebbleGeo = new THREE.SphereGeometry(0.16, 7, 4); // a pebble is a few pixels wide: this reads the same with half the triangles
     const pebbles = [];
     for (let i = 4; i < this.samples.length - 2; i += 3) {
       const p = this.samples[i];
@@ -366,6 +371,7 @@ export class World {
     const W = ISLAND.hx * 2 + 8;
     const H = ISLAND.hz * 2 + 8;
     const r = rng(3);
+    let paint = null;
     const tex = canvasTexture(2048, 2048, (ctx, w, h) => {
       ctx.fillStyle = '#9ad06a';
       ctx.fillRect(0, 0, w, h);
@@ -388,7 +394,21 @@ export class World {
         ctx.fillStyle = r() < 0.5 ? 'rgba(90,150,70,0.22)' : 'rgba(230,245,170,0.25)';
         ctx.fillRect(r() * w, r() * h, 2 + r() * 3, 2 + r() * 3);
       }
+      // The rest is drawn in world metres: colour fields, and worn fringes along the paths and roads
+      paint = { ctx, set: () => ctx.setTransform(w / W, 0, 0, h / H, (-X0 * w) / W, (-Z0 * h) / H) };
+      ctx.save();
+      paint.set();
+      paintGround(ctx, { x0: X0, z0: Z0, w: W, h: H }, {
+        paths: [this.samples, this.townSamples],
+        trails: [this.futureSamples],
+        roads: CITY_ROADS.map((l) => l.map(([x, z]) => ({ x, z }))),
+        pathWidth: PATH.border,
+        roadWidth: ROAD.curb,
+      });
+      ctx.restore();
     });
+    // Kept until the plants are placed: their shade is painted on the same picture (scatterNature)
+    this.groundPaint = { ...paint, tex };
     const topGeo = new THREE.ShapeGeometry(shape, 1);
     const uv = topGeo.attributes.uv;
     const tp = topGeo.attributes.position;
@@ -403,9 +423,14 @@ export class World {
     // The grass is pushed back a little in depth: the paths and roads lie only a few centimetres above it,
     // and on some phone GPUs that is too close to tell apart far from the camera (the road breaks up).
     // Place floors laid flat on the ground win over it too.
-    topMat.polygonOffset = true;
-    topMat.polygonOffsetFactor = 2;
-    topMat.polygonOffsetUnits = 4;
+    // The grass lip and the cliff lie just under this surface (3 cm and 10 cm). They are pushed back by the
+    // same amount: pushed back alone, the painted ground fell behind the plain lip from the middle of the
+    // screen outward (the push grows with distance), and the far lawn showed the lip's flat colour.
+    for (const m of [topMat, lipMat, body.material]) {
+      m.polygonOffset = true;
+      m.polygonOffsetFactor = 2;
+      m.polygonOffsetUnits = 4;
+    }
     const topMesh = mesh(topGeo, topMat, { cast: false });
     this.scene.add(topMesh);
     this.ground = topMesh;
@@ -415,41 +440,10 @@ export class World {
   }
 
   buildWater() {
-    const water = new THREE.Mesh(
-      new THREE.PlaneGeometry(600, 600),
-      new THREE.MeshStandardMaterial({ color: '#6fc9d4', roughness: 0.35, metalness: 0 }),
-    );
-    water.rotation.x = -Math.PI / 2;
-    water.position.y = -1.25;
-    water.receiveShadow = true;
-    this.scene.add(water);
-    this.water = water;
-
-    // Foam rings that breathe around the shore
-    const foamMat = new THREE.MeshBasicMaterial({ color: '#f2fbfb', transparent: true, opacity: 0.6, depthWrite: false });
-    const ringShape = (inner, outer) => {
-      const s = shapeFrom(this.outline, outer);
-      const hole = shapeFrom(this.outline, inner);
-      s.holes.push(new THREE.Path(hole.getPoints()));
-      return s;
-    };
-    const foam = new THREE.Mesh(new THREE.ShapeGeometry(ringShape(0.2, 1.3)), foamMat);
-    foam.rotation.x = -Math.PI / 2;
-    foam.position.y = -1.22;
-    this.scene.add(foam);
-    const waveMat = foamMat.clone();
-    const wave = new THREE.Mesh(new THREE.ShapeGeometry(ringShape(2.4, 2.9)), waveMat);
-    wave.rotation.x = -Math.PI / 2;
-    wave.position.y = -1.23;
-    this.scene.add(wave);
-    this.animated.push((dt, t) => {
-      foamMat.opacity = 0.5 + Math.sin(t * 1.3) * 0.15;
-      const k = (t * 0.25) % 1;
-      wave.scale.setScalar(1 + k * 0.06);
-      wave.position.x = -ISLAND.cx * k * 0.06;
-      wave.position.z = -ISLAND.cz * k * 0.06;
-      waveMat.opacity = 0.55 * (1 - k);
-    });
+    // One plane; its shader paints the shallows, the foam at the shore, the swell and the glints (src/world/sea.js)
+    this.sea = buildSea(ISLAND, AMBIENT_TIME);
+    this.water = this.sea.water;
+    this.scene.add(this.water);
   }
 
   // Soft halos around every street lamp, shown from dusk to dawn (one draw call).
@@ -606,10 +600,10 @@ export class World {
     };
     const snowy = (x, z) => snowAt(x, z);
     // Instanced meshes split into 32 m map tiles, so tiles off screen (and out of the shadow box) are skipped.
-    const chunked = (geo, material, list, write, { cast = true, receive = true, cell = 32 } = {}) => {
+    const chunked = (geo, material, list, write, { cast = true, receive = true, cell = 32, depth = null, origin = 0 } = {}) => {
       const cells = new Map();
       for (const it of list) {
-        const key = Math.floor(it.x / cell) + ',' + Math.floor(it.z / cell);
+        const key = Math.floor((it.x + origin) / cell) + ',' + Math.floor((it.z + origin) / cell);
         if (!cells.has(key)) cells.set(key, []);
         cells.get(key).push(it);
       }
@@ -619,6 +613,7 @@ export class World {
         items.forEach((it, i) => write(im, i, it));
         im.castShadow = cast;
         im.receiveShadow = receive;
+        if (depth) im.customDepthMaterial = depth; // the shadow sways with the plant
         im.computeBoundingSphere();
         this.scene.add(im);
         out.push(im);
@@ -632,6 +627,13 @@ export class World {
     const v = new THREE.Vector3();
     const s = new THREE.Vector3();
     const e = new THREE.Euler();
+    // Variety (shapes, extra parts, small plants) rolls its own dice, so the places the main dice give
+    // every tree, bush, flower and rock, and with them the colliders, stay exactly as they were
+    const rv = rng(4711);
+    const col3 = new THREE.Color();
+    // How much each kind of plant leans in the wind (src/world/wind.js); these materials are the plants' own
+    const SWAY = { trunk: { bend: 0.02 }, leaf: { bend: 0.02, flutter: 0.02 }, pine: { bend: 0.017, flutter: 0.008 }, bush: { bend: 0.07, flutter: 0.012 }, small: { bend: 0.9 } };
+    WIND.uStill.value.set(SNOW.x0, SNOW.x1, SNOW.z1, 0.25);
 
     // Trees
     const trees = [];
@@ -647,24 +649,55 @@ export class World {
     const ballGeo = new THREE.IcosahedronGeometry(1, 2);
     const coneGeo = new THREE.ConeGeometry(1, 1.4, 8);
     const balls = [];
+    const moreBalls = []; // parts the variety adds: turned by its own dice
     const cones = [];
-    const greens = ['#6dbb58', '#5aa84f', '#84c95f', '#77c05a'];
-    const pinks = ['#f6a5c0', '#f9bfd2', '#f28db0'];
-    chunked(trunkGeo, mat('#8b5e3c', { rough: 0.9 }), trees, (im, i, t) => {
+    const greens = ['#6dbb58', '#5aa84f', '#84c95f', '#77c05a', '#93c85a', '#62b062', '#a3cf62', '#4f9c56'];
+    const pinks = ['#f6a5c0', '#f9bfd2', '#f28db0', '#fbd3e0', '#f7b3a8', '#e9a6d6'];
+    const pineGreens = [['#3f8a55', '#4d9a5f'], ['#3a8060', '#4a9270'], ['#4a8f52', '#5ba05c']];
+    const cypressGreens = ['#3f7f52', '#47875a', '#3a7450'];
+    const barks = ['#8b5e3c', '#8b5e3c', '#946844', '#7d5538', '#9a7150'];
+    // More silhouettes on the same trunks. Each keeps its kind's low branches (or is slimmer), so the
+    // collider worked out below for the kind still fits.
+    for (const t of trees) {
+      const roll = rv();
+      if (t.kind === 'pine') t.shape = t.snow ? (roll < 0.7 ? 'pine' : 'spire') : roll < 0.5 ? 'pine' : roll < 0.76 ? 'spire' : 'cypress';
+      else if (t.kind === 'round') t.shape = roll < 0.5 ? 'round' : roll < 0.8 ? 'egg' : 'full';
+      else t.shape = roll < 0.72 ? 'blossom' : 'full';
+      t.bark = barks[Math.floor(rv() * barks.length)];
+    }
+    chunked(trunkGeo, windy(umat('#ffffff', { rough: 0.9 }), SWAY.trunk), trees, (im, i, t) => {
       m4.compose(v.set(t.x, 0, t.z), q.setFromEuler(e.set(0, t.rot, 0)), s.set(t.s, t.s * (t.kind === 'pine' ? 0.9 : 1), t.s));
       im.setMatrixAt(i, m4);
-    });
+      im.setColorAt(i, col3.set(t.bark));
+    }, { depth: windyDepth(SWAY.trunk) });
     trees.forEach((t) => {
-      if (t.kind === 'pine') {
-        for (let k = 0; k < 3; k++) {
-          cones.push({ x: t.x, y: (1.3 + k * 0.62) * t.s, z: t.z, sc: (0.95 - k * 0.22) * t.s, col: t.snow ? (k === 2 ? '#f7fbff' : k === 1 ? '#dfeef3' : '#5d9a78') : k === 2 ? '#4d9a5f' : '#3f8a55' });
+      if (t.shape === 'cypress') {
+        // a tall slim column, like the cypresses round Amman
+        const col = cypressGreens[Math.floor(rv() * cypressGreens.length)];
+        moreBalls.push({ x: t.x, y: 1.9 * t.s, z: t.z, sc: [0.5 * t.s, 1.55 * t.s, 0.5 * t.s], col, rot: [0, rv() * 6.28, 0] });
+      } else if (t.kind === 'pine') {
+        const tiers = t.shape === 'spire' ? 4 : 3;
+        const [low, high] = pineGreens[Math.floor(rv() * pineGreens.length)];
+        for (let k = 0; k < tiers; k++) {
+          const top = k === tiers - 1;
+          const col = t.snow ? (top ? '#f7fbff' : k === tiers - 2 ? '#dfeef3' : '#5d9a78') : top ? high : low;
+          if (tiers === 3) cones.push({ x: t.x, y: (1.3 + k * 0.62) * t.s, z: t.z, sc: (0.95 - k * 0.22) * t.s, col });
+          else cones.push({ x: t.x, y: (1.3 + k * 0.6) * t.s, z: t.z, sc: (0.95 - k * 0.19) * t.s, col });
         }
       } else {
         const palette = t.kind === 'blossom' ? pinks : greens;
         const col = palette[Math.floor(r() * palette.length)];
-        balls.push({ x: t.x, y: 1.85 * t.s, z: t.z, sc: 0.92 * t.s, col });
-        balls.push({ x: t.x + 0.5 * t.s, y: 1.55 * t.s, z: t.z + 0.25 * t.s, sc: 0.6 * t.s, col });
-        balls.push({ x: t.x - 0.45 * t.s, y: 1.6 * t.s, z: t.z - 0.2 * t.s, sc: 0.62 * t.s, col });
+        t.col = col;
+        const sm = 0.92 * t.s;
+        if (t.shape === 'egg') balls.push({ x: t.x, y: 2.15 * t.s, z: t.z, sc: [0.74 * t.s, 1.1 * t.s, 0.74 * t.s], col });
+        else balls.push({ x: t.x, y: 1.85 * t.s, z: t.z, sc: [sm, sm * 0.92, sm], col });
+        balls.push({ x: t.x + 0.5 * t.s, y: 1.55 * t.s, z: t.z + 0.25 * t.s, sc: [0.6 * t.s, 0.6 * t.s * 0.92, 0.6 * t.s], col });
+        balls.push({ x: t.x - 0.45 * t.s, y: 1.6 * t.s, z: t.z - 0.2 * t.s, sc: [0.62 * t.s, 0.62 * t.s * 0.92, 0.62 * t.s], col });
+        if (t.shape === 'full') {
+          // a fuller, lumpier crown: one more lobe high up, a shade lighter
+          const hi = '#' + col3.set(col).lerp(col3.clone().set(t.kind === 'blossom' ? '#ffe3ea' : '#c6e86e'), 0.22).getHexString();
+          moreBalls.push({ x: t.x - 0.12 * t.s, y: 2.45 * t.s, z: t.z + 0.3 * t.s, sc: [0.6 * t.s, 0.55 * t.s, 0.6 * t.s], col: hi, rot: [rv(), rv(), rv()] });
+        }
       }
       // The trunk, grown to the low branches a kid's head and shoulders would pass through (one circle)
       let reach = 0;
@@ -685,16 +718,16 @@ export class World {
       this.addCollider({ type: 'circle', x: t.x, z: t.z, r: Math.max(0.35 * t.s, reach - 0.2) });
     });
     for (const b of balls) b.rot = [r(), r(), r()];
-    chunked(ballGeo, mat('#ffffff', { rough: 0.85, flat: true }), balls, (im, i, b) => {
-      m4.compose(v.set(b.x, b.y, b.z), q.setFromEuler(e.set(...b.rot)), s.set(b.sc, b.sc * 0.92, b.sc));
+    chunked(ballGeo, windy(umat('#ffffff', { rough: 0.85, flat: true }), SWAY.leaf), [...balls, ...moreBalls], (im, i, b) => {
+      m4.compose(v.set(b.x, b.y, b.z), q.setFromEuler(e.set(...b.rot)), s.set(...b.sc));
       im.setMatrixAt(i, m4);
-      im.setColorAt(i, new THREE.Color(b.col));
-    });
-    chunked(coneGeo, mat('#ffffff', { rough: 0.85, flat: true }), cones, (im, i, c) => {
+      im.setColorAt(i, col3.set(b.col));
+    }, { depth: windyDepth(SWAY.leaf) });
+    chunked(coneGeo, windy(umat('#ffffff', { rough: 0.85, flat: true }), SWAY.pine), cones, (im, i, c) => {
       m4.compose(v.set(c.x, c.y, c.z), q.identity(), s.set(c.sc, c.sc, c.sc));
       im.setMatrixAt(i, m4);
-      im.setColorAt(i, new THREE.Color(c.col));
-    });
+      im.setColorAt(i, col3.set(c.col));
+    }, { depth: windyDepth(SWAY.pine) });
 
     // Bushes
     const bushes = [];
@@ -704,20 +737,32 @@ export class World {
       bushes.push({ x, z, s: 0.35 + r() * 0.3 });
     }
     const bushParts = [];
+    const blooms = []; // flower heads on the flowering bushes: drawn with the meadow's flower heads
+    const flowerCols = ['#ff8fb1', '#ffffff', '#ffd75e', '#c7a6ff', '#ff6b6b', '#ffb36b'];
     bushes.forEach((b, i) => {
       const col = greens[i % greens.length];
       bushParts.push({ x: b.x, z: b.z, y: b.s * 0.55, sc: [b.s, b.s * 0.8, b.s], col });
       bushParts.push({ x: b.x + b.s * 0.7, z: b.z + b.s * 0.2, y: b.s * 0.4, sc: [b.s * 0.7, b.s * 0.6, b.s * 0.7], col });
       this.addCollider({ type: 'circle', x: b.x + b.s * 0.3, z: b.z, r: b.s * 0.9, h: b.s * 1.1 });
+      // Two more kinds on the same footprint: a taller mound, and a bush in flower
+      const roll = rv();
+      if (roll < 0.22) bushParts.push({ x: b.x + b.s * 0.25, z: b.z - b.s * 0.1, y: b.s * 1.0, sc: [b.s * 0.6, b.s * 0.55, b.s * 0.6], col });
+      else if (roll < 0.52) {
+        const fc = flowerCols[Math.floor(rv() * flowerCols.length)];
+        for (let k = 0; k < 6; k++) {
+          const th = rv() * 6.283;
+          const ph = 0.25 + rv() * 1.05;
+          blooms.push({ x: b.x + Math.sin(ph) * Math.cos(th) * b.s, y: b.s * 0.55 + Math.cos(ph) * b.s * 0.8, z: b.z + Math.sin(ph) * Math.sin(th) * b.s, col: fc });
+        }
+      }
     });
-    chunked(ballGeo, mat('#ffffff', { rough: 0.9, flat: true }), bushParts, (im, i, b) => {
+    chunked(ballGeo, windy(umat('#ffffff', { rough: 0.9, flat: true }), SWAY.bush), bushParts, (im, i, b) => {
       m4.compose(v.set(b.x, b.y, b.z), q.identity(), s.set(...b.sc));
       im.setMatrixAt(i, m4);
-      im.setColorAt(i, new THREE.Color(b.col));
-    });
+      im.setColorAt(i, col3.set(b.col));
+    }, { depth: windyDepth(SWAY.bush) });
 
     // Flowers
-    const flowerCols = ['#ff8fb1', '#ffffff', '#ffd75e', '#c7a6ff', '#ff6b6b', '#ffb36b'];
     const flowers = [];
     for (let tries = 0; tries < 36000 && flowers.length < 2200; tries++) {
       const [x, z] = randPoint();
@@ -730,14 +775,21 @@ export class World {
     const headGeo = new THREE.IcosahedronGeometry(0.085, 0);
     const stemGeo = new THREE.CylinderGeometry(0.012, 0.015, 1, 4);
     stemGeo.translate(0, 0.5, 0);
-    chunked(headGeo, mat('#ffffff', { rough: 0.6, flat: true }), flowers, (im, i, f) => {
+    // Flower heads follow the bend of whatever they stand on: a bush's blooms (y given) lean like the bush
+    chunked(headGeo, windy(umat('#ffffff', { rough: 0.6, flat: true }), SWAY.small), flowers, (im, i, f) => {
       m4.compose(v.set(f.x, f.h, f.z), q.identity(), s.set(1, 0.75, 1));
       im.setMatrixAt(i, m4);
-      im.setColorAt(i, new THREE.Color(f.col));
+      im.setColorAt(i, col3.set(f.col));
     }, { cast: false });
-    chunked(stemGeo, mat('#4f9a45'), flowers, (im, i, f) => {
+    chunked(new THREE.OctahedronGeometry(0.1, 0), windy(umat('#ffffff', { rough: 0.6, flat: true }), SWAY.bush), blooms, (im, i, f) => {
+      m4.compose(v.set(f.x, f.y, f.z), q.identity(), s.set(1, 0.8, 1));
+      im.setMatrixAt(i, m4);
+      im.setColorAt(i, col3.set(f.col));
+    }, { cast: false, cell: 1e6, origin: 5e5 }); // one mesh for the whole island
+    chunked(stemGeo, windy(umat('#ffffff'), SWAY.small), flowers, (im, i, f) => {
       m4.compose(v.set(f.x, 0, f.z), q.identity(), s.set(1, f.h, 1));
       im.setMatrixAt(i, m4);
+      im.setColorAt(i, col3.set('#4f9a45'));
     }, { cast: false });
     this.flowerSpots = flowers;
 
@@ -754,10 +806,10 @@ export class World {
     for (const [x, z] of tufts) {
       for (let k = 0; k < 3; k++) blades.push({ x: x + (r() - 0.5) * 0.18, z: z + (r() - 0.5) * 0.18, rx: (r() - 0.5) * 0.5, rz: (r() - 0.5) * 0.5, sc: 0.7 + r() * 0.6, col: r() < 0.5 ? '#6fb04f' : '#88c560' });
     }
-    chunked(tuftGeo, mat('#ffffff', { rough: 1 }), blades, (im, i, b) => {
+    chunked(tuftGeo, windy(umat('#ffffff', { rough: 1 }), SWAY.small), blades, (im, i, b) => {
       m4.compose(v.set(b.x, 0, b.z), q.setFromEuler(e.set(b.rx, 0, b.rz)), s.setScalar(b.sc));
       im.setMatrixAt(i, m4);
-      im.setColorAt(i, new THREE.Color(b.col));
+      im.setColorAt(i, col3.set(b.col));
     }, { cast: false });
 
     // Rocks
@@ -777,120 +829,125 @@ export class World {
     chunked(rockGeo, mat('#ffffff', { rough: 0.9, flat: true }), rocks, (im, i, k) => {
       m4.compose(v.set(k.x, k.s * 0.22, k.z), q.setFromEuler(e.set(...k.rot)), s.set(k.s, k.s * 0.65, k.s));
       im.setMatrixAt(i, m4);
-      im.setColorAt(i, new THREE.Color(k.col));
+      im.setColorAt(i, col3.set(k.col));
     });
 
     this.trees = trees; // kept for the map and layout checks
     this.rocks = rocks;
     this.bushes = bushes;
-    this.buildClouds(r);
-    this.buildButterflies(r);
-    this.buildSparkles(r);
-  }
 
-  buildClouds(r) {
-    const cloudMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1, emissive: '#ffffff', emissiveIntensity: 0.25, flatShading: true });
-    this.cloudMat = cloudMat;
-    const geo = new THREE.IcosahedronGeometry(1, 1);
-    const spots = [
-      [-112, 2.5, 40], [-110, 4, -10], [122, 3, 50], [122, 4.5, 0], [-18, 3.5, 83], [14, 4, 82], [-40, 5, -90], [20, 5.5, -90], [40, 3.5, 82], [-62, 3.5, 80], [-112, 4, -55], [122, 4, -52],
-    ];
-    for (const [x, y, z] of spots) {
-      const g = new THREE.Group();
-      const n = 4 + Math.floor(r() * 3);
-      for (let i = 0; i < n; i++) {
-        const m = new THREE.Mesh(geo, cloudMat);
-        const sc = 1 + r() * 1.3;
-        m.scale.set(sc * 1.2, sc * 0.8, sc);
-        m.position.set((i - n / 2) * 1.5 + r(), r() * 0.8, (r() - 0.5) * 1.5);
-        g.add(m);
+    // Small plants on the lawn, all in one mesh: grass clumps along the path and road edges (they break the
+    // hard line), round the foot of trees, bushes and rocks and in the meadow patches; leafy plants and
+    // mushrooms under the trees. Never on a path, a road, a pad, a place or the snow, and none has a collider.
+    const clumps = [];
+    const leafy = [];
+    const mushrooms = [];
+    const lawn = (x, z, gap) => free(x, z, gap, 1.0) && !snowAt(x, z, 2);
+    const along = (pts, half, spread, chance, gap) => {
+      for (let i = 1; i < pts.length - 1; i++) {
+        const p = pts[i];
+        const n = pts[i + 1];
+        const tl = Math.hypot(n.x - p.x, n.z - p.z) || 1;
+        for (const side of [1, -1]) {
+          if (rv() > chance) continue;
+          const off = (half + rv() * rv() * spread) * side;
+          const x = p.x + (-(n.z - p.z) / tl) * off + (rv() - 0.5) * 0.3;
+          const z = p.z + ((n.x - p.x) / tl) * off + (rv() - 0.5) * 0.3;
+          if (lawn(x, z, gap)) clumps.push({ x, z, s: 0.75 + rv() * 0.5 });
+        }
       }
-      g.position.set(x, y, z);
-      this.scene.add(g);
-      const speed = 0.3 + r() * 0.3;
-      const phase = r() * 10;
-      this.animated.push((dt, t) => {
-        g.position.x = x + Math.sin(t * 0.05 * speed + phase) * 4;
-        g.position.y = y + Math.sin(t * 0.4 + phase) * 0.3;
-      });
-    }
-  }
-
-  buildButterflies(r) {
-    const cols = ['#ffb4d0', '#ffe37a', '#b9a4ff', '#8fd8ff', '#ffffff'];
-    const wingGeo = new THREE.CircleGeometry(0.16, 10);
-    wingGeo.translate(0.15, 0, 0);
-    for (let i = 0; i < 10; i++) {
-      const g = new THREE.Group();
-      const m = new THREE.MeshStandardMaterial({ color: cols[i % cols.length], side: THREE.DoubleSide, roughness: 0.6 });
-      const left = new THREE.Mesh(wingGeo, m);
-      const right = new THREE.Mesh(wingGeo, m);
-      right.scale.x = -1;
-      left.rotation.x = right.rotation.x = -Math.PI / 2;
-      const wl = new THREE.Group();
-      const wr = new THREE.Group();
-      wl.add(left);
-      wr.add(right);
-      g.add(wl, wr);
-      const spot = this.flowerSpots[Math.floor(r() * this.flowerSpots.length)];
-      const home = new THREE.Vector3(spot.x, 0.8, spot.z);
-      const ph = r() * 10;
-      const rad = 1.2 + r() * 2;
-      this.scene.add(g);
-      this.animated.push((dt, t) => {
-        const a = t * 0.5 + ph;
-        g.position.set(home.x + Math.cos(a) * rad, home.y + Math.sin(t * 2.1 + ph) * 0.35 + 0.3, home.z + Math.sin(a * 1.3) * rad);
-        g.rotation.y = -a + Math.PI;
-        const f = Math.sin(t * 18 + ph) * 0.9;
-        wl.rotation.z = f;
-        wr.rotation.z = -f;
-      });
-    }
-  }
-
-  buildSparkles(r) {
-    const n = 520;
-    const pos = new Float32Array(n * 3);
-    const base = [];
-    for (let i = 0; i < n; i++) {
-      let x;
-      let z;
-      do {
-        x = ISLAND.cx + (r() * 2 - 1) * ISLAND.hx;
-        z = ISLAND.cz + (r() * 2 - 1) * ISLAND.hz;
-      } while (islandSdf(x, z) > -1);
-      base.push([x, r() * 3, z, r() * 10]);
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    const tex = canvasTexture(64, 64, (ctx) => {
-      const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
-      g.addColorStop(0, 'rgba(255,255,240,1)');
-      g.addColorStop(0.3, 'rgba(255,230,160,0.8)');
-      g.addColorStop(1, 'rgba(255,220,140,0)');
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, 64, 64);
-    });
-    const m = new THREE.PointsMaterial({ size: 0.22, map: tex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true });
-    this.sparkleMat = m;
-    this.sparkleTex = tex;
-    const pts = new THREE.Points(geo, m);
-    pts.frustumCulled = false;
-    this.scene.add(pts);
-    this.animated.push((dt, t) => {
-      for (let i = 0; i < n; i++) {
-        const [x, y, z, ph] = base[i];
-        const k = (y + t * 0.18) % 3.2;
-        pos[i * 3] = x + Math.sin(t * 0.7 + ph) * 0.4;
-        pos[i * 3 + 1] = 0.2 + k;
-        pos[i * 3 + 2] = z + Math.cos(t * 0.6 + ph) * 0.4;
+    };
+    for (const pts of [this.samples, this.townSamples]) along(pts, PATH.border / 2 + 0.06, 0.7, 0.5, 0.33);
+    for (const pts of this.cityRoads) along(pts, ROAD.curb / 2 + 0.42, 0.8, 0.22, 0.05);
+    const ring = (list, x, z, rmin, rmax, n, gap, smin = 0.8, smax = 0.5) => {
+      for (let k = 0; k < n; k++) {
+        const a = rv() * 6.283;
+        const d = rmin + rv() * (rmax - rmin);
+        const px = x + Math.cos(a) * d;
+        const pz = z + Math.sin(a) * d;
+        if (lawn(px, pz, gap)) list.push({ x: px, z: pz, s: smin + rv() * smax });
       }
-      geo.attributes.position.needsUpdate = true;
-      // At night the sparkles turn into bigger, warmer fireflies
-      const nk = this.nightGlow || 0;
-      m.opacity = (0.55 + Math.sin(t * 1.7) * 0.2) * (1 + nk * 0.8);
-      m.size = 0.22 + nk * 0.2;
+    };
+    for (const t of trees) {
+      if (t.snow) continue;
+      ring(clumps, t.x, t.z, 0.22, 0.8 * t.s, 5, 0.33);
+      if (rv() < 0.55) ring(leafy, t.x, t.z, 0.5, 1.3 * t.s, 1 + Math.floor(rv() * 2), 0.5, 0.85, 0.5);
+      if (t.kind !== 'blossom' && rv() < 0.3) ring(mushrooms, t.x, t.z, 0.28, 0.6 * t.s, 2 + Math.floor(rv() * 2), 0.5, 0.8, 0.7);
+    }
+    for (const k of rocks) if (!snowy(k.x, k.z)) ring(clumps, k.x, k.z, k.s * 0.45, k.s * 0.45 + 0.3, 3, 0.33);
+    for (const b of bushes) {
+      ring(clumps, b.x + b.s * 0.3, b.z, b.s * 0.95, b.s * 0.95 + 0.3, 2, 0.33);
+      if (rv() < 0.3) ring(leafy, b.x, b.z, b.s * 1.1, b.s * 1.6, 1, 0.5, 0.85, 0.5);
+    }
+    for (let tries = 0; tries < 9000 && clumps.length < 4600; tries++) {
+      const x = B.cx + (rv() * 2 - 1) * B.hx;
+      const z = B.cz + (rv() * 2 - 1) * B.hz;
+      if (Math.sin(x * 0.21 + 1.7) * Math.cos(z * 0.26) + Math.sin(x * 0.07 - z * 0.13) < 0.35) continue;
+      if (!lawn(x, z, 0.4)) continue;
+      clumps.push({ x, z, s: 0.8 + rv() * 0.6 });
+      if (rv() < 0.12) leafy.push({ x: x + 0.3, z: z + 0.2, s: 0.8 + rv() * 0.5 });
+    }
+    this.cover = buildGroundCover({ clumps, leafy, mushrooms });
+    this.scene.add(this.cover);
+
+    // Shade under every plant and petals under the blossom trees, painted on the ground picture
+    const gp = this.groundPaint;
+    gp.ctx.save();
+    gp.set();
+    paintUnderPlants(gp.ctx, { trees, bushes, rocks, snowAt });
+    gp.ctx.restore();
+    gp.tex.needsUpdate = true;
+    // On phones a canvas is let go once its picture is on the GPU (src/engine/texmem.js), and this one may
+    // already be there from the start screen. Hold it until the repainted picture has been sent too, or the
+    // ground could be sent a blank canvas and turn black.
+    this.groundPaint = { canvas: gp.ctx.canvas };
+    gp.tex.onUpdate = () => {
+      this.groundPaint = null;
+      gp.tex.onUpdate = null;
+    };
+
+    // Where a bird may sit: lamp posts, rocks, and the grass beside the paths
+    const perches = [];
+    for (const p of this.lampHeads) perches.push({ x: p.x, y: 2.72, z: p.z, ground: false });
+    for (const k of rocks) if (k.s > 0.55 && !snowy(k.x, k.z)) perches.push({ x: k.x, y: k.s * 0.4 + 0.05, z: k.z, ground: false });
+    for (const pts of [this.samples, this.townSamples]) {
+      for (let i = 3; i < pts.length - 2; i += 7) {
+        const p = pts[i];
+        const n = pts[i + 1];
+        const tl = Math.hypot(n.x - p.x, n.z - p.z) || 1;
+        const off = (PATH.border / 2 + 0.7 + rv() * 2) * (rv() < 0.5 ? 1 : -1);
+        const x = p.x + (-(n.z - p.z) / tl) * off;
+        const z = p.z + ((n.x - p.x) / tl) * off;
+        if (lawn(x, z, 0.6) && !this.colliders.some((c) => c.type === 'circle' && (c.x - x) ** 2 + (c.z - z) ** 2 < (c.r + 0.4) ** 2)) perches.push({ x, y: 0.07, z, ground: true });
+      }
+    }
+    this.ambient = buildAmbient(this.scene, {
+      outline: this.outline,
+      centre: { x: ISLAND.cx, z: ISLAND.cz },
+      inLand: (rr) => {
+        let x;
+        let z;
+        do {
+          x = ISLAND.cx + (rr() * 2 - 1) * ISLAND.hx;
+          z = ISLAND.cz + (rr() * 2 - 1) * ISLAND.hz;
+        } while (islandSdf(x, z) > -1);
+        return [x, z];
+      },
+      flowerSpots: flowers,
+      blossoms: trees.filter((t) => t.kind === 'blossom'),
+      perches,
+      // The point 9 m out to sea from the shore nearest (x, z)
+      shore: (x, z) => {
+        const sd = islandSdf(x, z);
+        const gx = islandSdf(x + 0.5, z) - islandSdf(x - 0.5, z);
+        const gz = islandSdf(x, z + 0.5) - islandSdf(x, z - 0.5);
+        const gl = Math.hypot(gx, gz) || 1;
+        return [x + (gx / gl) * (9 - sd), z + (gz / gl) * (9 - sd)];
+      },
     });
+    this.cloudMat = this.ambient.cloudMat;
+    this.sparkleMat = this.ambient.sparkleMat;
+    this.sparkleTex = this.ambient.sparkleTex;
   }
 
   // A wooden sign board with painted text, facing +Z.
@@ -898,8 +955,20 @@ export class World {
     return makeSign(lines, opts);
   }
 
-  update(dt, t) {
+  // env: { W: the weather now, inside: in a building, a, b: where the two characters are }
+  update(dt, t, env = {}) {
     for (const fn of this.animated) fn(dt, t);
+    // Wind, sea and the small life: nothing of it runs while the player is inside a building
+    if (env.inside) this.ambient?.update(dt, t, env);
+    else {
+      const W = env.W;
+      const strength = updateWind(dt, W);
+      this.sea.uniforms.uCalm.value = W ? 1 - 0.7 * W.rain : 1;
+      const a = env.a || ORIGIN;
+      const sd = islandSdf(a.x, a.z);
+      // nearSea, nearShore: the leaping fish and the gulls are left out when the player is too far inland to see them
+      this.ambient?.update(dt, t, { inside: false, night: this.nightGlow || 0, W, a, b: env.b || a, strength, nearSea: sd > -50, nearShore: sd > -62 });
+    }
     // Ease the golden trail toward its target
     if (this.trailShown !== this.trailTarget) {
       const dir = Math.sign(this.trailTarget - this.trailShown);

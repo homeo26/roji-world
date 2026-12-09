@@ -140,18 +140,29 @@
         <span id="brand-me" class="brand-me" aria-hidden="true"></span>
         <span class="brand-text">
           <span class="brand-name">Roji World</span>
-          <span id="count" class="brand-count">0 of 6 stamps</span>
+          <span id="brand-who" class="brand-count"></span>
         </span>
       </div>
-      <ol id="journey" aria-label="Weekends"></ol>
+      <div id="journey">
+        <button id="progress" class="progress" aria-haspopup="true" aria-expanded="false" aria-controls="weekends">
+          <span id="pips" class="pips" aria-hidden="true"></span>
+          <span id="count" class="pr-count">0 of 6 stamps</span>
+          <span id="next" class="pr-next"></span>
+          <svg class="pr-caret" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+        </button>
+        <div id="weekends" class="pop hidden" role="group" aria-label="Weekends"></div>
+      </div>
       <div class="hud-buttons">
-        <button id="btn-online" class="round" aria-label="Play together" title="Play together on two devices"></button>
-        <button id="btn-swap" class="round face" aria-label="Switch character"></button>
-        <button id="btn-wardrobe" class="round" aria-label="Wardrobe" title="Wardrobe (C)"></button>
-        <button id="btn-journal" class="round" aria-label="Journey book" title="Journey book (J)"></button>
-        <button id="btn-full" class="round" aria-label="Full screen" title="Full screen (F)"></button>
-        <button id="btn-sound" class="round" aria-label="Sound"></button>
-        <button id="btn-help" class="round" aria-label="Help"></button>
+        <button id="btn-online" class="hb" aria-label="Play together"></button>
+        <button id="btn-swap" class="hb face" aria-label="Switch character"></button>
+        <button id="btn-wardrobe" class="hb" aria-label="Wardrobe"></button>
+        <button id="btn-journal" class="hb" aria-label="Journey book"></button>
+        <button id="btn-more" class="hb" aria-label="Menu" aria-haspopup="true" aria-expanded="false" aria-controls="hud-menu"></button>
+        <div id="hud-menu" class="pop hidden" role="group" aria-label="Menu">
+          <button id="btn-full" class="hb" aria-label="Full screen"></button>
+          <button id="btn-sound" class="hb" aria-label="Sound"></button>
+          <button id="btn-help" class="hb" aria-label="How to play"></button>
+        </div>
       </div>
     </header>
 
@@ -159,50 +170,14 @@
       <button id="clock" class="clock" aria-label="Time of day" title="Time of day"></button>
       <button id="weather" class="clock wchip" aria-label="Weather in Amman" title="Weather in Amman"></button>
     </div>
-    <nav id="dock" aria-label="Dances and hand holding"></nav>
-    <canvas id="minimap" aria-label="Map"></canvas>
+    <nav id="dock" aria-label="Dances, hand holding and scooters"></nav>
+    <canvas id="minimap" aria-label="Map of the island"></canvas>
     <button id="prompt" class="prompt hidden"></button>
-    <div id="card" class="card hidden" role="dialog" aria-live="polite"></div>
+    <div id="card" class="card hidden" role="region" aria-label="This place" aria-live="polite"></div>
+    <div id="guide" class="guide hidden" role="region" aria-label="First steps" aria-live="polite"></div>
     <div id="toast" role="status"></div>
 
-    <div id="help" class="panel hidden" role="dialog" aria-label="How to play">
-      <button id="help-close" class="round small" aria-label="Close">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg>
-      </button>
-      <h3>How to play</h3>
-      <ul class="keys">
-        <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrows <span>walk, drive, ride</span></li>
-        <li><kbd>Shift</kbd> <span>run</span></li>
-        <li><kbd>Space</kbd> <span>jump, press again in the air to flip</span></li>
-        <li><kbd>E</kbd> <span>stamp, go inside, get in, ride, sit</span></li>
-        <li><kbd>H</kbd> <span>hold hands</span></li>
-        <li><kbd>K</kbd> <span>hop on the scooters, again to hop off</span></li>
-        <li><kbd>1</kbd> to <kbd>0</kbd> <span>dances (more on the dance button)</span></li>
-        <li><kbd>Tab</kbd> <span>switch Roji and Homama</span></li>
-        <li><b>Two phones</b>, top right <span>play together on two devices</span></li>
-        <li><kbd>C</kbd> <kbd>J</kbd> <span>wardrobe, journey</span></li>
-        <li><kbd>F</kbd> <span>full screen</span></li>
-        <li>Mouse wheel, <kbd>+</kbd> <kbd>-</kbd>, or pinch <span>zoom the map</span></li>
-        <li>Click or tap the ground <span>walk there</span></li>
-      </ul>
-      <ul class="keys touch-keys">
-        <li><b>Thumbstick</b> <span>walk; push to the edge to run</span></li>
-        <li><b>Tap the ground</b> <span>walk there</span></li>
-        <li><b>A button</b> <span>stamp, go inside, get in, ride, sit</span></li>
-        <li><b>Up arrow</b> <span>jump; tap again in the air to flip</span></li>
-        <li><b>Two kids</b> <span>hold hands</span></li>
-        <li><b>Scooter</b> <span>ride around town faster</span></li>
-        <li><b>Music note</b> <span>dances</span></li>
-        <li><b>Face, top right</b> <span>switch Roji and Homama</span></li>
-        <li><b>Two phones</b> <span>play together on two devices</span></li>
-        <li><b>Pinch</b> <span>zoom the map</span></li>
-        <li><b>X, top right</b> <span>leave any game</span></li>
-      </ul>
-      <div class="help-row">
-        <button id="btn-fullscreen" class="btn ghost">Full screen</button>
-        <button id="btn-reset" class="btn ghost">Start the journey over</button>
-      </div>
-    </div>
+    <div id="help" class="modal hidden" role="dialog" aria-label="How to play"></div>
 
     <aside id="wardrobe" class="sheet left hidden" aria-label="Wardrobe"></aside>
     <div id="journal" class="book-wrap hidden" role="dialog" aria-label="Our journey book"></div>
