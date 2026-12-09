@@ -684,6 +684,14 @@ const ui = new UI({
   onFullscreen: () => toggleFullscreen(),
   onOnline: () => openOnline(),
   journalData: () => ({ stations, stamps, gamesAt: gamesFor, looks }),
+  // The journey book's photo: the town drawn once more, because a WebGL canvas can only be copied right after a draw
+  snapshot: () => {
+    if (spaces.inside || arena.active || gameOpen) return null;
+    renderer.render(scene, camera);
+    return renderer.domElement;
+  },
+  // The first-steps guide looks now and then at where the player is
+  probe: () => ({ x: P().pos.x, z: P().pos.z, air: airOf(P()) > 0.2 }),
 });
 ui.setSound(sound.muted);
 ui.setPlayer(looks[playerId], looks[otherId(playerId)]);
@@ -1433,7 +1441,7 @@ const input = new Input(renderer.domElement, {
     if (gameOpen) return;
     if (k === 'escape') {
       if (ui.closeWardrobe()) return;
-      ui.closePanels();
+      ui.closeTop();
       return;
     }
     if (ui.panelOpen) return;
@@ -1444,10 +1452,14 @@ const input = new Input(renderer.domElement, {
     if (k === 'f') toggleFullscreen();
     if (k === 'h') toggleHands();
     if (k === 'k') toggleScooting();
-    if (k === 'tab') {
+    // Tab switches the character while playing, as it always has (Q does too). Once the keyboard focus is on
+    // a button (Shift+Tab steps into the buttons), Tab moves over them as the browser does.
+    const onButton = document.activeElement && document.activeElement !== document.body && document.activeElement !== renderer.domElement;
+    if (k === 'tab' && !e.shiftKey && !onButton) {
       e.preventDefault();
       swapPlayer();
     }
+    if (k === 'q') swapPlayer();
     if (k === 'c') openWardrobe();
     if (k === 'j') ui.toggleJournal();
     if (k === '=' || k === '+') zoom = clamp(zoom - 0.1, 0.55, 1.8);
@@ -1724,7 +1736,7 @@ function start() {
     P().kid.wave();
     setTimeout(() => C().kid.wave(), 300);
     if (goText) toast(goText, 5600);
-    else if (!go) toast(`${greeting()}, ${looks[playerId].name}! Explore the town, or follow the path to <b>Weekend 1</b>. Press H to hold hands.`, 4400);
+    else if (!go && (joinAtStart || !ui.startGuide())) toast(ui.welcome(greeting(), looks[playerId].name), 4400); // first steps for a new player, a greeting otherwise
   }, 2000);
 }
 document.getElementById('start').addEventListener('click', start);
@@ -2250,7 +2262,7 @@ function frame() {
   }
   if (frameCount % 300 === 150) releaseCanvases(scene); // new rooms and redrawn boards let go of their canvases too
 
-  world.update(dt, t);
+  world.update(dt, t, { W, inside: !!spaces.inside, a: P().pos, b: C().pos });
   placeView.far = scene.fog ? scene.fog.far : 120;
   spaces.update(dt, t, P().pos, placeView);
   // One town object every other frame goes to the GPU from the start screen on, so none of them stalls a frame later

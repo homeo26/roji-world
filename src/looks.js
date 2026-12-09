@@ -84,6 +84,10 @@ export const DESIGNS = {
   thobe: { name: 'Thobe', gender: 'boy', bases: ['thobe'], parts: { top: 'Thobe', trim: 'Buttons' }, print: null, trim: '#e7b54a' },
   jeans: { name: 'Jeans and belt', gender: 'boy', bases: ['tee-pants'], parts: { top: 'T-shirt', bottom: 'Jeans', trim: 'Belt' }, print: 'top', trim: '#7a4a26' },
   tracksuit: { name: 'Tracksuit', gender: 'boy', bases: ['tee-pants'], parts: { top: 'Jacket', bottom: 'Track trousers', trim: 'Stripes' }, print: null, trim: '#fffaf4' },
+  // Who they are: Roji is a doctor, Homama is a software engineer. (New outfits go at the end: a look
+  // sent to another device names its outfit by its place in this list.)
+  doctor: { name: "Doctor's coat", gender: 'girl', bases: ['dress'], parts: { top: 'Dress', trim: 'Stethoscope' }, print: 'top', trim: '#2f6f73' },
+  engineer: { name: 'Engineer hoodie', gender: 'boy', bases: ['hoodie'], parts: { top: 'Hoodie', trim: 'T-shirt', bottom: 'Jeans', accent: 'Headphones' }, print: null, trim: '#fffaf4' },
 };
 export const DESIGN_IDS = Object.keys(DESIGNS);
 export const DESIGNS_BY = {
@@ -149,6 +153,8 @@ export const PALETTE = {
   hat: ['#f3d9a0', '#ffffff', '#ff9eb5', '#c7a6ff', '#7fd3a7', '#ffd166'],
 };
 
+// What a new player sees first: two grown-ups with their own style. (Their work looks, the doctor's coat
+// and the engineer hoodie, are in their wardrobes.) A saved look keeps what it saved: see fit().
 export const DEFAULT_LOOKS = {
   roji: {
     id: 'roji',
@@ -156,12 +162,19 @@ export const DEFAULT_LOOKS = {
     gender: 'girl',
     skin: '#f8dccb',
     hair: '#2a1a13',
-    hairstyle: 'pigtails',
-    outfit: 'dress',
+    hairstyle: 'halfup',
+    outfit: 'skirt',
+    style: 'cardigan',
     top: '#ef5b6f',
-    bottom: '#ef5b6f',
+    bottom: '#2c3e66',
+    trim: '#fffaf4',
     shoes: '#7a2e3a',
     accent: '#ff7fa3',
+    eyes: 'sparkle',
+    eyeColor: '#7a5230',
+    brows: 'soft',
+    blush: 'soft',
+    acc: { necklace: '#e7b54a', watch: '#ff9eb5' },
   },
   homama: {
     id: 'homama',
@@ -170,11 +183,15 @@ export const DEFAULT_LOOKS = {
     skin: '#f6d8c6',
     hair: '#141010',
     hairstyle: 'short',
-    outfit: 'tee-shorts',
+    outfit: 'tee-pants',
+    style: 'jeans',
     top: '#3f7bf0',
     bottom: '#2c3e66',
+    trim: '#7a4a26',
     shoes: '#ffffff',
     accent: '#ffd166',
+    brows: 'straight',
+    acc: { watch: '#3b2b3f' },
   },
 };
 
@@ -239,9 +256,17 @@ export function resolveLook(look) {
   };
 }
 
+// The fields every look has had since the first wardrobe
+const CORE = ['id', 'name', 'gender', 'skin', 'hair', 'hairstyle', 'outfit', 'top', 'bottom', 'shoes', 'accent'];
+
 // Keep a saved look within its own girl or boy wardrobe, and drop anything it cannot use.
+// A look that says anything at all (a saved one, one from another device) takes only the first
+// wardrobe's fields from the base: the newer ones it leaves out stay off, as when it was saved. So a
+// look from before the default looks got a style, a face and accessories still looks as it did.
 export function fit(look, base) {
-  const L = { ...base, ...look, gender: base.gender, id: base.id, name: base.name };
+  const own = look && Object.keys(look).length > 0;
+  const from = own ? Object.fromEntries(CORE.filter((k) => base[k] !== undefined).map((k) => [k, base[k]])) : base;
+  const L = { ...from, ...look, gender: base.gender, id: base.id, name: base.name };
   if (!OUTFITS_BY[L.gender].includes(L.outfit)) L.outfit = base.outfit;
   if (!HAIRSTYLES[L.gender].includes(L.hairstyle)) L.hairstyle = base.hairstyle;
   for (const k of COLOR_FIELDS) {

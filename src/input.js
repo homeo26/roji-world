@@ -10,8 +10,17 @@ export class Input {
 
     window.addEventListener('keydown', (e) => {
       if (!this.enabled) return;
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      // Typing in a box keeps its keys, except Escape: it closes the panel the box is in
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
+        if (e.key !== 'Escape') return;
+        e.target.blur();
+        onKey?.('escape', e);
+        return;
+      }
       const k = e.key.toLowerCase();
+      // A button the keyboard focus is on takes Space and Enter itself. (A button that was only clicked
+      // does not: after a click on the dock, Space still jumps.)
+      if ((k === ' ' || k === 'enter') && e.target instanceof Element && e.target.matches(':focus-visible') && e.target.closest('button, a[href], [role="button"]')) return;
       if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) e.preventDefault();
       if (e.repeat) {
         this.keys.add(k);

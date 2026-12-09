@@ -77,9 +77,11 @@ The town follows the live weather in Amman from [Open-Meteo](https://open-meteo.
 
 ## Two characters
 
-- **Roji** and **Homama**. Pick one on the start screen, or switch at any time with Tab or the avatar button.
+- **Roji** and **Homama**. Pick one on the start screen, or switch at any time with Tab, Q or the avatar button.
 - The other one follows you. Press H to hold hands and walk together.
-- **Wardrobe** (C, or the shirt button): haircuts, outfits and colours. Roji has girls' clothes and Homama has boys' clothes.
+- **Wardrobe** (C, or the shirt button): haircuts, outfits and colours. Roji has girls' clothes and Homama has boys' clothes. Roji has a doctor's coat with a stethoscope, and Homama has an engineer's hoodie with a badge and headphones.
+- **First steps:** a new player gets a short guide to walking, the action button, jumping and the path. It can be skipped, and it does not show once you have progress.
+- **Journey book** (J, or the book button): every weekend has a page with a picture of the place, its stamp and date, your note and your best game result. Collecting a stamp puts a photo of the moment on the page (it stays on this device).
 - **Jumping:** jump onto benches, beds and other things, and press jump again in the air for a double jump with a flip.
 - **Moves:** 1 wave, 2 dance, 3 spin, 4 cheer, 5 heart, 6 bow. The partner joins in when close.
 
@@ -158,12 +160,12 @@ Each browser keeps its own stamps, looks and notes, so two phones don't share pr
 | Act (stamp, go inside, drive, ride, sit, sleep) | E or Enter | Big A button |
 | Hold hands | H | Two-kids button |
 | Moves and dances | 1 to 6 | Music-note button |
-| Switch character | Tab | Avatar button |
+| Switch character | Tab or Q | Avatar button |
 | Wardrobe | C | Shirt button |
 | Journey list | J | Book button |
 | Zoom | Mouse wheel, or + and - | Pinch with two fingers |
-| Full screen | F | Full-screen button, top right |
-| Sound on or off | M | Speaker button |
+| Full screen | F | Menu button, top right |
+| Sound on or off | M | Menu button, top right |
 | Close a panel or game | Esc | Close button |
 
 Phones held upright see a "turn your phone sideways" screen.
@@ -195,11 +197,13 @@ Everything about the stops is in `src/config.js`: titles, tags, texts and colour
 | `src/arena/<id>.js` | One file per 3D minigame |
 | `src/kid.js` | Roji and Homama, built from shapes: walk, jump, moves, sit, sleep, swim, ride, drive, hand-holding |
 | `src/looks.js` | Haircuts, outfits, colours and the saved looks |
-| `src/world.js` | Island, water, path, town road, trees, flowers, lamps, butterflies |
+| `src/world.js` | Island, path, town road, trees, flowers, lamps |
+| `src/world/` | Wind in the plants, the sea and its foam, grass and ground plants, birds, petals, fireflies and fish |
 | `src/stations.js` | The stop pads, one 3D scene per weekend, and the pony |
 | `src/places.js` | The Play Park and the YumYum building |
 | `src/car.js` | The car |
-| `src/ui.js` | Top bar, cards, journey list, notes, games menu, wardrobe, clock, minimap |
+| `src/ui.js` | Top bar, cards, journey book, notes, games menu, wardrobe, clock, minimap |
+| `src/ui/` | First-steps guide, help, the journey book's pictures and best results |
 | `src/audio.js` | Music box loop, party music and sound effects, made with Web Audio |
 | `src/fx.js` | Confetti, hearts, dust puffs, tap marker |
 | `src/input.js` | Keyboard, mouse, thumbstick, pinch zoom and touch buttons |

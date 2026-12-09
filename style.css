@@ -15,6 +15,37 @@
   --gold: #ffd166;
   --shadow: 0 10px 30px rgba(52, 40, 70, 0.18), 0 2px 6px rgba(52, 40, 70, 0.08);
   --font: 'Fredoka', ui-rounded, 'Nunito', system-ui, sans-serif;
+
+  /* Design tokens for the HUD, the cards and the panels (v5). New rules use these, not raw numbers. */
+  --rose-strong: #d63c57; /* behind white text: 4.5 to 1 */
+  --rose-ink: #c22f4c; /* rose text and icons on paper */
+  --rose-soft: #ffe1e6;
+  --paper-3: #f3e8d8;
+  --ink-faint: #7d6a75; /* the quietest text that still reads on paper */
+  --focus: #3b2b3f;
+  --r-sm: 10px;
+  --r-md: 16px;
+  --r-lg: 22px;
+  --r-pill: 999px;
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 24px;
+  --fs-xs: 0.6875rem; /* 11 px: nothing is smaller */
+  --fs-sm: 0.8125rem;
+  --fs-md: 0.9375rem;
+  --fs-lg: 1.125rem;
+  --fs-xl: 1.5rem;
+  --shadow-1: 0 2px 8px rgba(52, 40, 70, 0.12);
+  --shadow-2: var(--shadow);
+  --shadow-3: 0 20px 60px rgba(52, 40, 70, 0.3);
+  --dur-fast: 150ms;
+  --dur: 200ms;
+  --dur-slow: 250ms;
+  --ease-out: cubic-bezier(0.2, 0.9, 0.3, 1);
+  --ease-pop: cubic-bezier(0.2, 1.3, 0.4, 1);
+  --hit: 44px; /* the size of a round button; 40 px on phones */
 }
 
 * {
@@ -148,13 +179,6 @@ kbd {
   box-shadow: none;
   color: var(--ink-soft);
 }
-.btn:focus-visible,
-.round:focus-visible,
-.chip:focus-visible {
-  outline: 3px solid #fff;
-  outline-offset: 2px;
-}
-
 .round {
   width: 44px;
   height: 44px;
@@ -237,80 +261,6 @@ body.playing #hud {
   letter-spacing: 0.12em;
 }
 
-#journey {
-  list-style: none;
-  margin: 0;
-  padding: 7px 10px;
-  display: flex;
-  align-items: center;
-  background: var(--paper);
-  border-radius: 999px;
-  box-shadow: var(--shadow);
-}
-#journey .dash {
-  width: 14px;
-  height: 3px;
-  border-radius: 3px;
-  background: repeating-linear-gradient(90deg, #d9cbb8 0 4px, transparent 4px 7px);
-}
-.chip {
-  position: relative;
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  border: 0;
-  display: grid;
-  place-items: center;
-  background: color-mix(in srgb, var(--c) 16%, #fff);
-  color: var(--c);
-  transition: transform 0.2s, background 0.3s;
-}
-.chip:hover {
-  transform: translateY(-2px);
-}
-.chip .chip-n {
-  position: absolute;
-  bottom: -3px;
-  right: -3px;
-  width: 17px;
-  height: 17px;
-  border-radius: 50%;
-  background: #fff;
-  color: var(--ink-soft);
-  font-size: 0.66rem;
-  font-weight: 700;
-  display: grid;
-  place-items: center;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
-}
-.chip .chip-check {
-  position: absolute;
-  top: -4px;
-  right: -4px;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: var(--gold);
-  color: #6b4a00;
-  display: none;
-  place-items: center;
-  box-shadow: 0 0 0 2px #fff;
-}
-.chip.stamped {
-  background: var(--c);
-  color: #fff;
-}
-.chip.stamped .chip-check {
-  display: grid;
-}
-.chip.locked {
-  background: #eceaf3;
-  color: #9e9ab8;
-}
-.chip.here {
-  box-shadow: 0 0 0 3px #fff, 0 0 0 6px var(--c);
-}
-
 #minimap {
   position: fixed;
   right: 14px;
@@ -349,9 +299,6 @@ body.night-time #minimap {
   border-radius: 24px;
   box-shadow: var(--shadow);
   overflow: hidden;
-}
-.card.hidden {
-  display: none;
 }
 .card-band {
   background: var(--c);
@@ -485,37 +432,10 @@ body.night-time #minimap {
   max-height: calc(100dvh - 90px);
   overflow: auto;
 }
-.panel.hidden {
-  display: none;
-}
 .panel h3 {
   margin: 0 0 10px;
   font-size: 1.15rem;
 }
-#help-close {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-}
-.keys {
-  list-style: none;
-  padding: 0;
-  margin: 0 0 14px;
-  display: grid;
-  gap: 8px;
-  font-size: 0.92rem;
-}
-.keys li {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex-wrap: wrap;
-}
-.keys li span {
-  margin-left: auto;
-  color: var(--ink-soft);
-}
-
 /* ---------------------------------------------------------------- touch controls */
 #joy {
   position: fixed;
@@ -723,14 +643,6 @@ body:not(.boot-done) .intro-room {
   #journey {
     grid-area: journey;
     justify-self: center;
-    padding: 5px 8px;
-  }
-  .chip {
-    width: 34px;
-    height: 34px;
-  }
-  #journey .dash {
-    width: 7px;
   }
   #minimap {
     transform: scale(0.72);
@@ -843,16 +755,6 @@ body.playing #dock {
 .dock-btn:hover {
   background: var(--paper-2);
 }
-.dock-btn kbd {
-  position: absolute;
-  right: -2px;
-  bottom: -2px;
-  min-width: 15px;
-  height: 15px;
-  font-size: 0.6rem;
-  padding: 0 3px;
-  border-radius: 5px;
-}
 .dock-btn.on {
   background: var(--rose);
   color: #fff;
@@ -862,23 +764,6 @@ body.playing #dock {
   height: 24px;
   background: var(--line);
   margin: 0 3px;
-}
-.dock-btn em {
-  position: absolute;
-  right: -3px;
-  top: -3px;
-  min-width: 18px;
-  height: 16px;
-  padding: 0 4px;
-  border-radius: 8px;
-  background: var(--rose);
-  color: #fff;
-  font: 600 0.6rem/16px var(--font);
-  font-style: normal;
-}
-.dock-btn.on em {
-  background: var(--gold);
-  color: var(--ink);
 }
 /* Every dance, opened from the More button */
 #dock .dock-more {
@@ -892,9 +777,6 @@ body.playing #dock {
   box-shadow: var(--shadow);
   animation: dock-more-in 0.22s cubic-bezier(0.2, 1.3, 0.4, 1);
   transform-origin: 30% 100%;
-}
-#dock .dock-more.hidden {
-  display: none;
 }
 #dock .dock-more-head {
   display: flex;
@@ -1027,9 +909,6 @@ body.card-open .prompt {
   right: auto;
   left: 12px;
 }
-.sheet.hidden {
-  display: none;
-}
 @keyframes sheet-in {
   from {
     opacity: 0;
@@ -1125,9 +1004,6 @@ body.card-open .prompt {
   background: rgba(59, 43, 63, 0.3);
   z-index: 35;
   padding: 14px;
-}
-.modal.hidden {
-  display: none;
 }
 .modal-card {
   width: min(520px, 100%);
@@ -1420,9 +1296,6 @@ body.touch #jump-btn {
   border-radius: 20px;
   box-shadow: var(--shadow);
 }
-#emote-wheel.hidden {
-  display: none;
-}
 @media (max-width: 600px) {
   #emote-wheel {
     grid-template-columns: repeat(4, 60px);
@@ -1523,7 +1396,7 @@ body.touch #jump-btn {
     top: max(8px, env(safe-area-inset-top));
     left: max(10px, env(safe-area-inset-left));
     right: max(10px, env(safe-area-inset-right));
-    grid-template-columns: auto 1fr auto;
+    grid-template-columns: auto auto 1fr;
     grid-template-areas: none;
   }
   .brand,
@@ -1537,24 +1410,9 @@ body.touch #jump-btn {
   .brand-text {
     display: none;
   }
-  #journey {
-    justify-self: center;
-    padding: 4px 6px;
-  }
-  .chip {
-    width: 32px;
-    height: 32px;
-  }
-  .chip svg {
-    width: 15px;
-    height: 15px;
-  }
-  #journey .dash {
-    width: 6px;
-  }
   .round {
-    width: 38px;
-    height: 38px;
+    width: 40px;
+    height: 40px;
   }
   .hud-buttons {
     gap: 5px;
@@ -1779,15 +1637,6 @@ body.wardrobe-open .clock {
 body:has(.choose) #toast { opacity: 0; }
 
 /* ---------------------------------------------------------------- touch: everything easy to hit with a thumb */
-.touch-keys {
-  display: none;
-}
-body.touch .touch-keys {
-  display: grid;
-}
-body.touch .keys:not(.touch-keys) {
-  display: none;
-}
 body.touch .card .btn {
   min-height: 40px;
 }
@@ -1809,12 +1658,6 @@ body.touch .sw {
 body.touch .chips,
 body.touch .swatches {
   gap: 8px;
-}
-/* The stamps in the top bar stay small to fit, but take a tap a little around them */
-body.touch #journey .chip::after {
-  content: '';
-  position: absolute;
-  inset: -5px;
 }
 
 /* ---------------------------------------------------------------- journey book */
@@ -2534,21 +2377,7 @@ body.touch #journey .chip::after {
   }
 }
 
-/* Play together on small screens: the pink icon only */
-@media (max-width: 760px), (max-height: 520px) {
-  #btn-online {
-    width: 44px;
-    padding: 0;
-    justify-content: center;
-  }
-  #btn-online .ol-btn-t {
-    display: none;
-  }
-}
 @media (max-height: 520px) {
-  #btn-online {
-    width: 38px;
-  }
   .intro-room {
     margin-top: 8px;
     font-size: 0.9rem;
@@ -2590,4 +2419,1523 @@ body.touch #journey .chip::after {
   color: #fff;
   font: inherit;
   font-weight: 600;
+}
+
+/* ================================================================ v5: a clearer, calmer HUD
+   One progress pill and four buttons in the top bar, labelled dock buttons, a compact place card on
+   phones, a first-steps guide, a grouped help panel, the journey book as a scrapbook. Everything here is
+   built from the tokens in :root. */
+
+/* ---------------------------------------------------------------- focus, pressed, show and hide */
+/* One focus ring for keyboard players, dark enough to read on paper and on the town */
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+#app canvas:focus-visible,
+#note-text:focus-visible {
+  outline: none;
+}
+/* Pressed: every button gives a little under the finger (scale, so it never fights a transform) */
+.btn,
+.round,
+.hb,
+.progress,
+.dock-btn,
+.tbtn,
+.wk,
+.clock,
+.bk-btn,
+.pg-turn,
+.pg-note,
+.g-tile,
+.wheel-btn,
+.pick-btn,
+.card-more,
+.toc button {
+  transition: scale var(--dur-fast) var(--ease-out), background-color var(--dur-fast), filter var(--dur-fast), transform var(--dur-fast);
+}
+.btn:active,
+.round:active,
+.hb:active,
+.progress:active,
+.dock-btn:active,
+.tbtn:active,
+.wk:active,
+.clock:active,
+.bk-btn:active,
+.pg-turn:active,
+.pg-note:active,
+.g-tile:active,
+.wheel-btn:active,
+.pick-btn:active,
+.card-more:active {
+  scale: 0.95;
+}
+/* Cards, panels and menus fade and slide in and out instead of popping. They keep the `hidden` class the
+   code looks for; hidden means not seen, not pressed and not reached by Tab. */
+.card,
+.panel,
+.sheet,
+.modal,
+.pop,
+.guide,
+#emote-wheel {
+  transition: opacity var(--dur) var(--ease-out), translate var(--dur) var(--ease-out), visibility 0s;
+}
+.card.hidden,
+.panel.hidden,
+.sheet.hidden,
+.modal.hidden,
+.pop.hidden,
+.guide.hidden,
+#emote-wheel.hidden {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-fast) ease-in, translate var(--dur-fast) ease-in, visibility 0s linear var(--dur-fast);
+}
+.card.hidden,
+#emote-wheel.hidden,
+#dock .pop.hidden {
+  translate: 0 14px;
+}
+.panel.hidden,
+.pop.hidden,
+.guide.hidden {
+  translate: 0 -10px;
+}
+.sheet.left.hidden {
+  translate: -18px 0;
+}
+.sheet,
+.modal-card {
+  animation: none;
+}
+.modal-card {
+  transition: translate var(--dur-slow) var(--ease-pop), scale var(--dur-slow) var(--ease-pop);
+}
+.modal.hidden .modal-card {
+  translate: 0 12px;
+  scale: 0.97;
+}
+
+/* ---------------------------------------------------------------- top bar */
+.brand-name {
+  color: var(--rose-ink); /* the title on paper, at 5.3 to 1 */
+}
+/* Left: who you are and how far the journey is. Right: what you can open. */
+#hud {
+  z-index: 20; /* its menus open over the clock, the map and the card; panels and the book still cover it */
+  grid-template-columns: auto auto 1fr;
+  align-items: start;
+}
+.brand {
+  min-height: 48px;
+}
+.brand-count {
+  font-size: var(--fs-sm);
+}
+/* Narrow, tall windows keep two rows: the brand and the buttons, then the pill under them */
+@media (max-width: 760px) and (min-height: 521px) {
+  #hud {
+    grid-template-columns: 1fr auto;
+  }
+  #hud #journey {
+    justify-self: center;
+  }
+  #weekends {
+    left: calc(50% - 165px);
+  }
+}
+/* How far the journey is, and what is next */
+#journey {
+  position: relative;
+  justify-self: start;
+}
+.progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 48px;
+  padding: 0 14px 0 16px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--paper);
+  box-shadow: var(--shadow-2);
+  color: var(--ink-soft);
+  font: 500 var(--fs-md) var(--font);
+  white-space: nowrap;
+}
+.progress b {
+  color: var(--ink);
+  font-weight: 600;
+}
+.pips {
+  display: inline-flex;
+  gap: 4px;
+}
+.pips i {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--c) 55%, #fff);
+}
+.pips i.stamped {
+  border-color: var(--c);
+  background: var(--c);
+}
+.pips i.next {
+  border-color: var(--c);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 28%, transparent);
+}
+.pips i.locked {
+  border: 2px dashed #bdb8d0;
+}
+.pr-next {
+  padding-left: 10px;
+  border-left: 1px solid var(--line);
+}
+.pr-caret {
+  flex: none;
+  transition: rotate var(--dur) var(--ease-out);
+}
+.progress.on .pr-caret,
+#btn-dances.on > svg:last-of-type,
+.card.open .card-more svg {
+  rotate: 180deg;
+}
+
+/* Menus that drop from a button */
+.pop {
+  position: absolute;
+  top: calc(100% + 8px);
+  z-index: 5;
+  padding: var(--sp-2);
+  border-radius: var(--r-lg);
+  background: var(--paper);
+  box-shadow: var(--shadow-3);
+}
+.pop-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: 4px 8px 8px;
+  font-size: var(--fs-md);
+}
+.pop-head span {
+  color: var(--ink-soft);
+  font-size: var(--fs-sm);
+}
+#weekends {
+  left: 0;
+  width: 330px;
+}
+.wk-list {
+  display: grid;
+  gap: 2px;
+}
+.wk {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 46px;
+  padding: 4px 10px 4px 6px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+}
+.wk:hover,
+.wk.here {
+  background: color-mix(in srgb, var(--c) 10%, transparent);
+}
+.wk-ic {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--c) 16%, #fff);
+  color: color-mix(in srgb, var(--c) 72%, #24101c);
+}
+.wk.stamped .wk-ic {
+  background: color-mix(in srgb, var(--c) 70%, #24101c);
+  color: #fff;
+}
+.wk-t {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.15;
+}
+.wk-t small {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--c) 68%, #24101c);
+}
+.wk-t b {
+  font-weight: 600;
+  font-size: var(--fs-md);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wk-s {
+  margin-left: auto;
+  flex: none;
+  font-size: var(--fs-sm);
+  color: var(--ink-soft);
+}
+.wk.next .wk-s,
+.wk.here .wk-s {
+  padding: 2px 9px;
+  border-radius: var(--r-pill);
+  background: var(--rose-soft);
+  color: var(--rose-ink);
+  font-weight: 600;
+}
+.wk.locked {
+  color: var(--ink-faint);
+}
+.wk.locked .wk-ic {
+  background: #eceaf3;
+  color: #7a74a0;
+}
+.wk.locked .wk-t small {
+  color: #7a74a0;
+}
+/* The wardrobe opens over the left of the bar: the brand and the pill step aside for it */
+.brand,
+#journey {
+  transition: opacity var(--dur) var(--ease-out), transform 0.3s, visibility 0s;
+}
+body.wardrobe-open .brand,
+body.wardrobe-open #journey {
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity var(--dur-fast) ease-in, visibility 0s linear var(--dur-fast);
+}
+/* Inside a building the pill stays small and pale so the back wall shows, until it is used */
+body.inside #journey:has(.progress.on) {
+  opacity: 1;
+  transform: none;
+}
+/* On a touch screen it only fades: shrunk, it would be too small to press */
+body.touch.inside #journey {
+  transform: none;
+}
+
+/* The right: Play together, the other character, the wardrobe, the journey book, the menu */
+.hud-buttons {
+  position: relative;
+  align-items: center;
+}
+.hb {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--paper);
+  box-shadow: var(--shadow-2);
+  color: var(--ink);
+  font: 600 var(--fs-md) var(--font);
+  white-space: nowrap;
+}
+.hb .hb-t,
+.hb kbd {
+  display: none;
+}
+.hb[hidden] {
+  display: none;
+}
+#btn-online {
+  width: auto;
+  padding: 0 18px 0 14px;
+  background: var(--rose-strong);
+  color: #fff;
+}
+#btn-journal {
+  color: var(--rose-ink);
+}
+.hb.face {
+  background: #ffeef2;
+}
+.hb.face .avatar {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+}
+/* The two little arrows on the face say what the button does: switch to them */
+.hb-swap {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--paper);
+  box-shadow: var(--shadow-1);
+  color: var(--ink);
+}
+#btn-more.on {
+  background: var(--ink);
+  color: #fff;
+}
+/* Wide windows have room for words on the two buttons that open something of your own */
+@media (min-width: 1180px) and (min-height: 521px) {
+  .hud-buttons > #btn-wardrobe,
+  .hud-buttons > #btn-journal {
+    width: auto;
+    padding: 0 16px 0 13px;
+  }
+  .hud-buttons > #btn-wardrobe .hb-t,
+  .hud-buttons > #btn-journal .hb-t {
+    display: inline;
+  }
+}
+#hud-menu {
+  right: 0;
+  width: 232px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+#hud-menu > .hb {
+  justify-content: flex-start;
+  width: 100%;
+  height: 46px;
+  padding: 0 12px;
+  border-radius: var(--r-md);
+  background: none;
+  box-shadow: none;
+  color: var(--ink);
+  font-weight: 500;
+}
+#hud-menu > .hb:hover {
+  background: var(--paper-2);
+}
+#hud-menu > .hb .hb-t {
+  display: inline;
+  flex: 1;
+  text-align: left;
+}
+#hud-menu > .hb kbd {
+  display: inline-grid;
+  font-size: var(--fs-xs);
+}
+/* A name under an icon button when the mouse rests on it or the keyboard reaches it */
+@media (hover: hover) {
+  .hud-buttons > [data-tip]:hover::after,
+  .hud-buttons > [data-tip]:focus-visible::after {
+    content: attr(data-tip);
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    z-index: 6;
+    padding: 5px 10px;
+    border-radius: var(--r-sm);
+    background: rgba(59, 43, 63, 0.92);
+    color: #fff;
+    font: 500 var(--fs-sm) var(--font);
+    letter-spacing: 0;
+    white-space: nowrap;
+    pointer-events: none;
+    animation: tip-in var(--dur-fast) 0.3s both;
+  }
+  .hud-buttons > .on[data-tip]::after {
+    display: none;
+  }
+}
+@keyframes tip-in {
+  from {
+    opacity: 0;
+    translate: 0 -4px;
+  }
+}
+
+/* The clock and the weather */
+.clock {
+  position: relative;
+  min-height: 32px;
+  font-size: var(--fs-sm);
+}
+.clock .c-phase {
+  font-size: var(--fs-sm);
+}
+#weather.wchip {
+  min-height: 32px;
+  padding: 5px 12px 5px 9px;
+}
+/* Small to look at, a full finger to press */
+body.touch .clock::before {
+  content: '';
+  position: absolute;
+  inset: -6px -2px;
+}
+
+/* ---------------------------------------------------------------- dock (desktop): three buttons that say what they are */
+#dock {
+  gap: 4px;
+  padding: 5px;
+}
+.dock-btn {
+  width: auto;
+  height: 44px;
+  padding: 0 14px 0 12px;
+  border-radius: var(--r-pill);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font: 600 var(--fs-md) var(--font);
+  white-space: nowrap;
+}
+.dock-btn kbd {
+  font-size: var(--fs-xs);
+  margin: 0;
+}
+.dock-btn.on {
+  background: var(--rose-strong);
+}
+.dock-btn.on kbd {
+  background: rgba(255, 255, 255, 0.25);
+  border-color: rgba(255, 255, 255, 0.4);
+  color: #fff;
+  box-shadow: none;
+}
+#btn-dances.on {
+  background: var(--rose-soft);
+  color: var(--ink);
+}
+#dock .dock-more {
+  top: auto;
+  animation: none;
+}
+#dock .dock-more-head span {
+  font-size: var(--fs-xs);
+}
+#dock .dock-more-head svg {
+  color: var(--rose-ink);
+}
+.wheel-btn {
+  font-size: var(--fs-xs);
+}
+.wheel-btn kbd {
+  font-size: var(--fs-xs);
+  min-width: 16px;
+  height: 16px;
+}
+.wheel-btn i {
+  color: var(--rose-ink);
+}
+
+/* ---------------------------------------------------------------- place card */
+.card {
+  z-index: 2;
+}
+/* With a mouse the card sits in the middle, between the dock and the small map, so the three never touch.
+   --side clears the wider of the two at this window width: the dock ends at 197, 411 or 465 px (its labels
+   and key badges drop out as the window narrows) and the map starts 234 px from the right. */
+@media (min-width: 761px) and (min-height: 521px) {
+  body:not(.touch) .card {
+    --side: 480px;
+    left: var(--side);
+    right: var(--side);
+    width: auto;
+    max-width: 520px;
+    margin-inline: auto;
+    transform: none;
+  }
+}
+@media (min-width: 761px) and (max-width: 1399px) and (min-height: 521px) {
+  body:not(.touch) .card {
+    --side: 425px;
+  }
+  .dock-btn kbd {
+    display: none;
+  }
+}
+@media (min-width: 761px) and (max-width: 1179px) and (min-height: 521px) {
+  body:not(.touch) .card {
+    --side: 256px;
+  }
+  .dock-btn > span {
+    display: none;
+  }
+  .dock-btn {
+    padding: 0 12px;
+  }
+}
+.card .eyebrow {
+  color: color-mix(in srgb, var(--c) 66%, #24101c);
+}
+.card-main,
+.card-more {
+  display: none;
+}
+.card-actions .main {
+  display: contents;
+}
+.btn.primary {
+  background: color-mix(in srgb, var(--c, var(--rose)) 70%, #24101c); /* white words on it read at 4.5 to 1 */
+}
+.btn.icon .btn-t {
+  display: none;
+}
+.btn.icon {
+  min-width: 2.6em;
+  width: auto;
+}
+.btn.icon.has {
+  color: color-mix(in srgb, var(--c, var(--rose)) 70%, #24101c);
+}
+.pill {
+  background: color-mix(in srgb, var(--c, var(--rose)) 70%, #24101c);
+  font-size: var(--fs-xs);
+}
+.btn.ghost {
+  color: var(--ink-soft);
+  border-color: rgba(59, 43, 63, 0.22);
+}
+.btn.ghost.sure {
+  border-color: var(--rose-strong);
+  color: var(--rose-ink);
+}
+.stamp-mark {
+  color: color-mix(in srgb, var(--c) 70%, #24101c);
+}
+.stamp-mark b {
+  font-size: var(--fs-xs);
+}
+.soon {
+  color: #645e8c;
+}
+#toast {
+  z-index: 3;
+}
+
+/* ---------------------------------------------------------------- first steps */
+.guide {
+  --w: min(520px, calc(100vw - 28px));
+  position: fixed;
+  top: 78px;
+  left: calc(50% - var(--w) / 2);
+  width: var(--w);
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+  border-radius: var(--r-lg);
+  background: var(--paper);
+  box-shadow: var(--shadow-3);
+}
+.gd-ic {
+  flex: none;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--rose-soft);
+  color: var(--rose-ink);
+}
+.gd-body {
+  flex: 1;
+  min-width: 0;
+}
+.gd-step {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  font-weight: 700;
+  font-size: var(--fs-lg);
+}
+.gd-step span {
+  font-weight: 500;
+  font-size: var(--fs-sm);
+  color: var(--ink-soft);
+}
+.guide p {
+  margin: 2px 0 0;
+  font-size: var(--fs-md);
+  line-height: 1.35;
+  color: var(--ink-soft);
+}
+.guide p b {
+  color: var(--ink);
+}
+.gd-btns {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.gd-btns .btn {
+  justify-content: center;
+}
+/* Messages wait under the guide while it is up */
+body.guiding #toast {
+  top: 196px;
+}
+body.arena-on .guide,
+body.wardrobe-open .guide,
+body.journal-open .guide,
+body.inside .guide,
+body.choosing .guide,
+body:not(.playing) .guide {
+  display: none;
+}
+
+/* ---------------------------------------------------------------- how to play */
+.help-card {
+  width: min(680px, 100%);
+  padding: var(--sp-4) 18px 18px;
+}
+.hp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--sp-3);
+}
+.hp-head h3 {
+  margin: 0;
+  font-size: var(--fs-lg);
+}
+.hp-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.hp-block {
+  padding: 10px var(--sp-3) var(--sp-3);
+  border-radius: var(--r-md);
+  background: #fff;
+  box-shadow: var(--shadow-1);
+}
+.hp-block h4 {
+  margin: 0 0 var(--sp-2);
+  font-size: var(--fs-xs);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--rose-ink);
+}
+.hp-block dl {
+  margin: 0;
+  display: grid;
+  gap: 7px;
+}
+.hp-block dl > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  font-size: var(--fs-sm);
+}
+.hp-block dt {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.hp-block dd {
+  margin: 0;
+  color: var(--ink-soft);
+  text-align: right;
+}
+.hp-block kbd {
+  font-size: var(--fs-xs);
+}
+.hp-ic {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin-right: 3px;
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+  background: var(--paper-2);
+  color: var(--ink);
+  font-style: normal;
+}
+.hp-a {
+  background: var(--rose-strong);
+  color: #fff;
+  font: 700 var(--fs-sm) var(--font);
+}
+#help .help-row {
+  margin-top: var(--sp-3);
+}
+#help .help-row .btn {
+  font-size: var(--fs-sm);
+  padding: 0.6em 1.1em;
+}
+
+/* ---------------------------------------------------------------- journey book: a scrapbook */
+/* A finger drag over the book turns its pages, so the browser must not read it as panning the page */
+.book-wrap {
+  touch-action: none;
+}
+.book {
+  --faint: #7d6a55; /* page numbers, kickers and other quiet words on the page */
+}
+.pg-num,
+.tt-kicker,
+.tt-count,
+.toc-n,
+.toc-t small {
+  color: var(--faint);
+}
+.pg-num {
+  font-size: var(--fs-xs);
+}
+.toc-t small {
+  font-size: var(--fs-xs);
+  color: color-mix(in srgb, var(--c, #7d6a55) 68%, #24101c);
+}
+.pg-h {
+  color: var(--rose-ink);
+}
+.pg-turn {
+  color: var(--rose-ink);
+}
+.bk-btn.go {
+  background: color-mix(in srgb, var(--c, var(--rose)) 70%, #24101c);
+}
+/* The contents fill the page: the rows share its height */
+.pg-contents .toc {
+  flex: 1;
+  min-height: 0;
+  grid-auto-rows: minmax(32px, 52px);
+  align-content: start;
+}
+.toc button {
+  height: 100%;
+  align-items: center;
+}
+.toc-dots {
+  align-self: flex-end;
+  margin-bottom: 30%;
+}
+/* The title page: who the book belongs to, and the stamp card */
+.pg-in.pg-titlepage {
+  gap: 10px;
+}
+.tt-names {
+  font-size: clamp(1.3rem, 4.4vh, 2.1rem);
+  color: var(--rose-ink);
+}
+.tt-line {
+  font-size: clamp(0.8rem, 2.1vh, 1rem);
+  max-width: 36ch;
+}
+.tt-card {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 12px 14px 10px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px 8px;
+  border: 2px dashed #dccbb2;
+  border-radius: var(--r-md);
+  background: rgba(255, 255, 255, 0.45);
+}
+.tt-card li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 52px;
+}
+.tt-card .tt-dot {
+  width: 40px;
+  height: 40px;
+  color: color-mix(in srgb, var(--c) 72%, #24101c);
+}
+.tt-card li.on .tt-dot {
+  background: color-mix(in srgb, var(--c) 70%, #24101c);
+  color: #fff;
+  rotate: -8deg;
+}
+.tt-card small {
+  font-size: var(--fs-xs);
+  color: var(--faint);
+}
+.tt-card li.on small {
+  color: var(--ink);
+  font-weight: 600;
+}
+.tt-count {
+  font-size: var(--fs-sm);
+}
+/* A weekend's page: the photo with the stamp pressed on its corner, the story, the note, the records */
+.pg-in.pg-week {
+  gap: clamp(8px, 1.8vh, 16px);
+}
+.pg-kicker {
+  color: color-mix(in srgb, var(--c, var(--rose)) 68%, #24101c);
+  font-size: var(--fs-xs);
+}
+.pg-kicker span {
+  margin-left: 8px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--faint);
+}
+.pg-kicker span:not(:empty)::before {
+  content: '\2022';
+  margin-right: 8px;
+}
+.pg-title {
+  margin: 2px 0 0;
+}
+.pg-art {
+  align-items: flex-end;
+  justify-content: center;
+  gap: 0;
+  margin: 6px 0 2px;
+}
+.polaroid {
+  width: clamp(110px, 36vh, 278px);
+  padding: 8px 8px 14px;
+  transform: rotate(-3deg);
+}
+.polaroid .ph {
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--c) 22%, #fff);
+}
+.polaroid .ph img,
+.polaroid .ph .scene {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.pg-seal {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: 0 0 -4px -40px;
+}
+.pg-seal .seal {
+  width: clamp(74px, 18vh, 140px);
+  height: clamp(74px, 18vh, 140px);
+}
+.seal.stamped {
+  color: color-mix(in srgb, var(--c) 74%, #24101c);
+  opacity: 0.92;
+}
+.seal.empty,
+.seal.locked {
+  background: rgba(253, 247, 234, 0.82);
+  color: var(--faint);
+  font-size: var(--fs-xs);
+}
+.seal small {
+  font-size: var(--fs-xs);
+}
+.pg-seal time {
+  margin-top: 2px;
+  padding: 1px 8px;
+  border-radius: var(--r-pill);
+  background: rgba(253, 247, 234, 0.9);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--faint);
+  rotate: -6deg;
+}
+.pg-story {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: clamp(8px, 1.6vh, 14px);
+  min-height: 0;
+}
+/* The note, on a yellow slip; an empty slip invites one */
+.pg-note {
+  display: block;
+  max-width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  background: #fff1a8;
+  color: var(--ink);
+  font: italic 500 var(--fs-md) / 1.4 var(--font);
+  text-align: left;
+  cursor: pointer;
+}
+.pg-note span {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.pg-note.empty {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  transform: none;
+  border: 2px dashed #d6c6b0;
+  border-radius: var(--r-sm);
+  background: none;
+  box-shadow: none;
+  color: var(--faint);
+  font-style: normal;
+  font-size: var(--fs-sm);
+}
+.pg-bests {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  align-self: stretch;
+  display: grid;
+  gap: 4px;
+}
+.pg-bests li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: var(--r-sm);
+  background: rgba(255, 255, 255, 0.7);
+  box-shadow: inset 0 0 0 1px rgba(160, 130, 100, 0.25);
+  font-size: var(--fs-sm);
+}
+.pg-bests svg {
+  flex: none;
+  color: #a8710a;
+}
+.pg-bests b {
+  font-weight: 600;
+}
+.pg-bests span {
+  margin-left: auto;
+  color: var(--ink-soft);
+  text-align: right;
+}
+.pg-games {
+  font-size: var(--fs-sm);
+}
+.pl-t small,
+.pl-note {
+  font-size: var(--fs-xs);
+}
+/* Tall pages: the rows of places take the room they have */
+@media (min-height: 621px) {
+  .pl-list {
+    gap: 10px;
+  }
+  .pl-list li {
+    padding: 10px;
+  }
+  .pl-t {
+    font-size: var(--fs-md);
+  }
+  .pl-t small,
+  .pl-note {
+    font-size: var(--fs-sm);
+  }
+}
+.pl-t small svg {
+  vertical-align: -1px;
+  color: #a8710a;
+}
+.pl-note {
+  color: #7a5c14;
+}
+.end-sign {
+  color: var(--rose-ink);
+}
+.g-tile small {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: #7a5c14;
+}
+
+/* ---------------------------------------------------------------- touch */
+#t-action {
+  background: var(--rose-strong);
+}
+#t-action.idle {
+  background: color-mix(in srgb, var(--rose-strong) 62%, #fff);
+}
+#t-action span {
+  font-size: var(--fs-xs);
+}
+.tbtn.on {
+  background: var(--rose-strong);
+}
+/* Every dance on the wheel, wide enough for its name */
+#emote-wheel {
+  grid-template-columns: repeat(8, 66px);
+}
+/* The wheel opens over the place card's corner, so the card steps back while it is up */
+body.wheel-open .card {
+  visibility: hidden;
+  opacity: 0;
+}
+body.touch .btn.small,
+body.touch .bk-btn,
+body.touch .pg-turn,
+body.touch .toc button,
+body.touch .bm-close {
+  min-height: 40px;
+  min-width: 40px;
+}
+body.touch .pg-turn {
+  width: 40px;
+  height: 40px;
+  margin-top: -20px;
+}
+body.touch .pg-turn.next {
+  right: 2px;
+}
+body.touch .pg-turn.prev {
+  left: 2px;
+}
+body.touch .pl-list .bk-btn.mini {
+  padding: 0 0.7em;
+  justify-content: center;
+}
+
+/* ---------------------------------------------------------------- phones in landscape */
+@media (max-height: 520px) {
+  :root {
+    --hit: 40px;
+  }
+  .brand {
+    min-height: 40px;
+  }
+  .progress,
+  .hb {
+    height: 40px;
+  }
+  .hb {
+    width: 40px;
+  }
+  .progress {
+    gap: 8px;
+    padding: 0 10px 0 12px;
+    font-size: var(--fs-sm);
+  }
+  .pr-w,
+  .pr-w2 {
+    display: none;
+  }
+  .pr-next {
+    padding-left: 8px;
+  }
+  .pips i {
+    width: 11px;
+    height: 11px;
+  }
+  #btn-online {
+    width: 40px;
+    padding: 0;
+  }
+  #btn-online .ol-btn-t {
+    display: none;
+  }
+  .hb.face .avatar {
+    width: 36px;
+    height: 36px;
+  }
+  #hud-menu > .hb {
+    height: 44px;
+  }
+  /* The weekends in two columns in the middle of the screen, clear of the small map */
+  #weekends {
+    --w: min(440px, calc(100vw - 330px));
+    position: fixed;
+    top: calc(max(8px, env(safe-area-inset-top)) + 48px);
+    left: calc(50% - var(--w) / 2);
+    width: var(--w);
+    margin-left: 0;
+  }
+  .wk {
+    padding-right: 6px;
+    gap: 8px;
+  }
+  .wk-t b {
+    font-size: var(--fs-sm);
+  }
+  .wk-s {
+    font-size: var(--fs-xs);
+  }
+  .wk-list {
+    grid-template-columns: 1fr 1fr;
+    gap: 2px 8px;
+  }
+  .wk {
+    min-height: 42px;
+  }
+  .clock {
+    min-height: 28px;
+  }
+  #weather.wchip {
+    min-height: 28px;
+    padding: 4px 10px 4px 8px;
+  }
+
+  /* The place card, compact: the title, the main action and a More button. The rest opens on a tap.
+     Opened, it never grows into the clock and the map: what does not fit scrolls. */
+  .card {
+    grid-template-columns: 44px 1fr;
+    grid-template-rows: minmax(0, 1fr);
+    max-height: calc(100vh - 108px);
+    max-height: calc(100dvh - 108px);
+  }
+  .card-body {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    padding: 8px 8px 8px 12px;
+  }
+  .card-head {
+    flex: none;
+  }
+  .card.open .card-extra {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  /* The wardrobe fills most of a phone: the buttons it would cover step aside until it closes */
+  body.wardrobe-open .hud-buttons,
+  body.wardrobe-open #touch {
+    visibility: hidden;
+  }
+  .card-head {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-2);
+  }
+  .card-titles {
+    flex: 1;
+    min-width: 0;
+  }
+  .card .eyebrow,
+  .card h2 {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .card .eyebrow {
+    display: block;
+    font-size: var(--fs-xs);
+  }
+  .card .eyebrow .tag {
+    display: none; /* no room beside the title; the whole story is one tap away */
+  }
+  .card h2 {
+    margin: 0;
+    font-size: 1.05rem;
+  }
+  .card-main {
+    display: block;
+    flex: none;
+  }
+  .card-main .btn,
+  .card-main .soon {
+    min-height: 40px;
+    font-size: var(--fs-sm);
+  }
+  .card-more {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: var(--paper-2);
+    color: var(--ink);
+  }
+  .card-extra {
+    display: none;
+    padding: var(--sp-2) 4px 2px 0;
+  }
+  .card.open .card-extra {
+    display: block;
+  }
+  .card-actions .main {
+    display: none;
+  }
+  .card-actions {
+    gap: var(--sp-2);
+  }
+  .card .btn.icon .btn-t {
+    display: inline;
+  }
+  .card .note-preview {
+    display: flex !important;
+    font-size: var(--fs-sm) !important;
+    margin: 0 0 8px !important;
+  }
+  /* The stamp lands on the coloured band */
+  .stamp-mark {
+    top: 50%;
+    right: auto;
+    left: 3px;
+    width: 38px;
+    height: 38px;
+    margin-top: -19px;
+    border-width: 3px;
+    background: var(--paper);
+  }
+  .stamp-mark b {
+    display: none;
+  }
+  .stamp-mark svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  /* First steps: beside the clock and the map, under the bar */
+  .guide {
+    --w: min(450px, calc(100vw - 226px));
+    top: 54px;
+    left: max(212px, 50% - var(--w) / 2);
+    padding: var(--sp-2) var(--sp-3);
+    gap: 10px;
+  }
+  .gd-ic {
+    width: 40px;
+    height: 40px;
+  }
+  .gd-step {
+    font-size: var(--fs-md);
+  }
+  .guide p {
+    font-size: var(--fs-sm);
+  }
+  body.guiding #toast {
+    top: 166px;
+  }
+  /* Messages stay clear of the clock and the map: they wrap in the middle of the screen */
+  #toast {
+    max-width: calc(100vw - 424px);
+    white-space: normal;
+    text-align: center;
+    border-radius: var(--r-lg);
+    line-height: 1.3;
+  }
+
+  /* How to play: across the screen, four short columns */
+  #help {
+    padding: 8px;
+  }
+  .help-card {
+    width: min(800px, 100%);
+    padding: 10px 14px 12px;
+  }
+  .hp-head {
+    margin-bottom: var(--sp-2);
+  }
+  .hp-grid {
+    grid-template-columns: repeat(4, 1fr);
+    gap: var(--sp-2);
+  }
+  .hp-block {
+    padding: 8px 10px 10px;
+  }
+  .hp-block dl > div {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+    font-size: var(--fs-xs);
+  }
+  .hp-block dt {
+    font-size: var(--fs-sm);
+  }
+  .hp-block dd {
+    text-align: left;
+  }
+  .hp-ic {
+    width: 22px;
+    height: 22px;
+  }
+  #help .help-row {
+    margin-top: var(--sp-2);
+  }
+  #help .help-row .btn {
+    min-height: 40px;
+    padding: 0 1em;
+  }
+
+  /* The book */
+  .pg-in.pg-week {
+    display: grid;
+    grid-template-columns: 44% 1fr;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas: 'head head' 'art story' 'art act';
+    gap: 4px 12px;
+  }
+  .pg-head {
+    grid-area: head;
+  }
+  .pg-art {
+    grid-area: art;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    margin: 4px 0 0;
+  }
+  .pg-story {
+    grid-area: story;
+    gap: 6px;
+    overflow: hidden;
+  }
+  .pg-actions {
+    grid-area: act;
+  }
+  .polaroid {
+    width: 100%;
+    max-width: 150px;
+    padding: 5px 5px 10px;
+  }
+  .pg-seal {
+    align-self: flex-end;
+    margin: -22px -4px 0 0;
+  }
+  .pg-seal .seal {
+    width: 70px;
+    height: 70px;
+  }
+  .pg-text {
+    font-size: var(--fs-sm);
+    -webkit-line-clamp: 3;
+  }
+  .pg-note {
+    padding: 5px 9px;
+    font-size: var(--fs-sm);
+  }
+  .pg-note span {
+    -webkit-line-clamp: 3;
+  }
+  .pg-bests li {
+    flex-wrap: wrap;
+    padding: 3px 8px;
+    font-size: var(--fs-xs);
+  }
+  .pg-games {
+    font-size: var(--fs-xs);
+  }
+  .pg-in.pg-titlepage {
+    gap: 4px;
+  }
+  .tt-pair svg {
+    width: 44px;
+    height: 44px;
+  }
+  .tt-names {
+    font-size: 1.15rem;
+  }
+  .tt-line {
+    font-size: var(--fs-xs);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .tt-card {
+    margin: 2px 0 0;
+    padding: 6px 8px 5px;
+    gap: 4px 6px;
+  }
+  .tt-card li {
+    min-width: 44px;
+    gap: 2px;
+  }
+  .tt-card .tt-dot {
+    width: 30px;
+    height: 30px;
+  }
+  .tt-kicker,
+  .tt-count {
+    font-size: var(--fs-xs);
+  }
+  /* Contents in two columns, so every row is a full finger tall */
+  .pg-contents .toc {
+    grid-template-columns: 1fr 1fr;
+    grid-auto-rows: minmax(40px, 1fr);
+    gap: 2px 8px;
+  }
+  .toc button {
+    min-height: 40px;
+    font-size: var(--fs-sm);
+    line-height: 1.15;
+  }
+  .toc-t small {
+    font-size: var(--fs-xs);
+  }
+  .toc-dots,
+  .toc-n {
+    display: none;
+  }
+  .pl-t {
+    font-size: var(--fs-sm);
+  }
+  .pl-list li {
+    gap: 6px;
+  }
+  .bk-page.right .pg-in {
+    right: 44px;
+  }
+  .bk-page.left .pg-in {
+    left: 44px;
+  }
+}
+/* Small phones: the compact card puts its main action on a second line */
+@media (max-height: 520px) and (max-width: 760px) {
+  .card-head {
+    flex-wrap: wrap;
+  }
+  .card-titles {
+    flex-basis: calc(100% - 48px);
+  }
+  .card-main {
+    order: 3;
+    flex-basis: 100%;
+  }
+  .card-main .btn,
+  .card-main .soon {
+    width: 100%;
+    justify-content: center;
+  }
+  .hp-block dt {
+    white-space: normal;
+  }
+  .tt-line {
+    display: none;
+  }
 }

@@ -13,20 +13,12 @@ const Z = new THREE.Vector3(0, 0, 1);
 const Y = new THREE.Vector3(0, 1, 0);
 const DS = THREE.DoubleSide;
 const LIFT = 0.2; // the head group sits this far above the head centre (code hiding hats looks for that)
-const TEE = [[0.19, 0.3], [0.205, 0.42], [0.195, 0.6], [0.17, 0.72], [0.12, 0.77], [0.06, 0.785]];
-const rTee = (y) => {
-  for (let i = 0; i < TEE.length - 1; i++) {
-    const [r0, y0] = TEE[i];
-    const [r1, y1] = TEE[i + 1];
-    if (y >= y0 && y <= y1) return r0 + ((r1 - r0) * (y - y0)) / (y1 - y0);
-  }
-  return 0.19;
-};
-
 export function buildAccessories(kid, L, F, HC) {
   const A = F.acc;
   const H = kid.head;
   const B = kid.body;
+  // How far out the clothes are at height y (clothes.js works it out for what the kid wears)
+  const rTee = (y) => kid.chestR(y);
   const group = new THREE.Group();
   group.position.set(HC.x, HC.y + LIFT, HC.z);
   // Place a head piece by its position relative to the head centre
@@ -176,14 +168,14 @@ export function buildAccessories(kid, L, F, HC) {
     const pts = [];
     for (let i = 0; i < 16; i++) {
       const a = (i / 16) * Math.PI * 2;
-      const y = 0.788 - 0.05 * Math.pow((Math.cos(a) + 1) / 2, 1.5);
-      const r = rTee(y) + 0.012;
+      const y = 0.79 - 0.058 * Math.pow((Math.cos(a) + 1) / 2, 1.5);
+      const r = rTee(y) + 0.009;
       pts.push(new THREE.Vector3(Math.sin(a) * r, y, Math.cos(a) * r));
     }
     B.add(mesh(tube(pts, 0.0055, { segs: 48, radial: 4, closed: true }), nm, { cast: false }));
     const h = mesh(slab(heart(0.045), 0.01, 0.003, 8), nm, { cast: false });
-    h.position.set(0, 0.712, rTee(0.712) + 0.02);
-    h.rotation.x = -0.75;
+    h.position.set(0, 0.714, rTee(0.714) + 0.014);
+    h.rotation.x = -0.5;
     B.add(h);
   }
   if (A.scarf) {
@@ -191,7 +183,7 @@ export function buildAccessories(kid, L, F, HC) {
     const sm = new THREE.MeshStandardMaterial({ color: '#ffffff', map: tex, roughness: 0.9 });
     const ring = mesh(tileUV(new THREE.TorusGeometry(0.128, 0.042, 8, 28), 8, 1), sm);
     ring.rotation.x = Math.PI / 2;
-    ring.position.y = 0.778;
+    ring.position.y = 0.79;
     ring.scale.z = 0.8;
     B.add(ring);
     for (const [x, len, tilt] of [[0.07, 0.2, -0.32], [0.015, 0.14, -0.38]]) {
@@ -204,7 +196,9 @@ export function buildAccessories(kid, L, F, HC) {
   if (A.bunnybag || A.backpack) bag(kid, L, A);
   if (A.badge) {
     const lm = mat(A.badge, { rough: 0.6 });
-    const pts = [[0.1, 0.792, -0.04], [0.118, 0.756, 0.09], [0.054, 0.662, 0.186], [0, 0.605, 0.205], [-0.054, 0.662, 0.186], [-0.118, 0.756, 0.09], [-0.1, 0.792, -0.04], [-0.05, 0.8, -0.09], [0.05, 0.8, -0.09]].map(([x, y, z]) => new THREE.Vector3(x, y, z));
+    // Round the back of the neck, over the shoulders and down the chest to the card
+    const onChest = (x, y) => new THREE.Vector3(x, y, Math.sqrt(Math.max(0.0004, (rTee(y) + 0.009) ** 2 - x * x)));
+    const pts = [new THREE.Vector3(0.09, 0.798, -0.03), onChest(0.1, 0.762), onChest(0.054, 0.662), onChest(0, 0.605), onChest(-0.054, 0.662), onChest(-0.1, 0.762), new THREE.Vector3(-0.09, 0.798, -0.03), new THREE.Vector3(-0.045, 0.802, -0.08), new THREE.Vector3(0.045, 0.802, -0.08)];
     B.add(mesh(tube(pts, 0.0075, { segs: 40, radial: 4, closed: true }), lm, { cast: false }));
     const card = mesh(slab(roundRectShape(0.072, 0.096, 0.012), 0.008, 0.002, 4), mat('#ffffff', { rough: 0.5 }), { cast: false });
     card.position.set(0, 0.548, rTee(0.548) + 0.012);
@@ -225,8 +219,8 @@ export function buildAccessories(kid, L, F, HC) {
   if (A.watch) {
     const arm = kid.arms[0];
     const long = kid.sleeve === 'long' || kid.sleeve === 'bell' || kid.sleeve === 'hoodiePlain';
-    const r = long ? 0.066 : 0.051;
-    const y = long ? -0.19 : -0.2;
+    const r = long ? 0.056 : 0.043;
+    const y = long ? -0.196 : -0.21;
     const wm = mat(A.watch, { rough: 0.5 });
     const band = mesh(new THREE.TorusGeometry(r, 0.011, 6, 18), wm, { cast: false });
     band.rotation.x = Math.PI / 2;

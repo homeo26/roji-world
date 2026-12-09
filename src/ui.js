@@ -2,6 +2,10 @@ import { svgIcon, ICONS } from './icons.js';
 import { STOPS } from './config.js';
 import { avatar } from './games/avatar.js';
 import { EMOTES } from './kid.js';
+import { helpHtml } from './ui/help.js';
+import { Guide, guideNeeded } from './ui/guide.js';
+import { sceneSvg } from './ui/scenes.js';
+import { bestOf, loadMemories, photoOf, rememberStamp, rememberPhoto, forgetExcept, stampDate } from './ui/records.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -46,7 +50,11 @@ Object.assign(ICONS, {
 });
 const EMOTE_ICONS = { wave: 'hand', dance: 'music', spin: 'spin', cheer: 'star', heart: 'heart', bow: 'smile', ...Object.fromEntries(Object.keys(DANCE_ICONS).map((k) => [k, k])) };
 const EMOTE_KEY = (i) => (i < 9 ? String(i + 1) : i === 9 ? '0' : '');
-const DOCK_MOVES = 6; // the first moves sit on the dock; the More button opens every move
+const reduceMotion = () => !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+// Is the focus where a keyboard player put it (not where a click or a tap left it)?
+const keyboardFocus = () => !!document.activeElement?.matches?.(':focus-visible');
+const clip = (s, n) => (s.length > n ? s.slice(0, n).trimEnd() + '...' : s);
+const shortDate = (at) => new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 
 export class UI {
   constructor(h) {
@@ -58,106 +66,137 @@ export class UI {
     this.help = $('help');
     this.prompt = $('prompt');
     this.current = null;
+    this.skychips = document.querySelector('.skychips');
     this.touch = matchMedia('(pointer: coarse)').matches;
     document.body.classList.toggle('touch', this.touch);
+    this.pops = [];
 
-    // Journey strip
-    this.chips = {};
-    STOPS.filter((s) => s.week).forEach((stop, i, all) => {
-      const li = document.createElement('li');
-      li.innerHTML = `<button class="chip" style="--c:${stop.color}" title="Weekend ${stop.week}: ${esc(stop.title)}" aria-label="Weekend ${stop.week}: ${esc(stop.title)}">
-        <span class="chip-icon">${svgIcon(stop.icon, 18)}</span><span class="chip-check">${svgIcon('check', 14, 3)}</span><span class="chip-n">${stop.week}</span></button>`;
-      li.querySelector('button').addEventListener('click', () => h.onTravel(stop.id));
-      this.journey.appendChild(li);
-      if (i < all.length - 1) {
-        const dash = document.createElement('li');
-        dash.className = 'dash';
-        dash.setAttribute('aria-hidden', 'true');
-        this.journey.appendChild(dash);
-      }
-      this.chips[stop.id] = li.querySelector('button');
+    // Top bar, middle: one pill that says how far the journey is (a pip per weekend, the count, what is
+    // next) and opens the list of weekends; a row in the list walks to that stop
+    this.weeks = STOPS.filter((s) => s.week);
+    $('pips').innerHTML = this.weeks.map((s) => `<i style="--c:${s.color}"></i>`).join('');
+    this.pips = Object.fromEntries(this.weeks.map((s, i) => [s.id, $('pips').children[i]]));
+    $('weekends').innerHTML = `<div class="pop-head"><b>Weekends</b><span>${this.touch ? 'Tap' : 'Pick'} one to walk there</span></div><div class="wk-list">${this.weeks
+      .map((s) => `<button class="wk" data-stop="${s.id}" style="--c:${s.color}"><span class="wk-ic">${svgIcon(s.icon, 18)}</span><span class="wk-t"><small>Weekend ${s.week}</small><b>${esc(s.title)}</b></span><span class="wk-s"></span></button>`)
+      .join('')}</div>`;
+    this.rows = Object.fromEntries(this.weeks.map((s) => [s.id, $('weekends').querySelector(`[data-stop="${s.id}"]`)]));
+    this.popover($('progress'), $('weekends'));
+    $('weekends').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-stop]');
+      if (!b) return;
+      this.closeMenus();
+      h.onTravel(b.dataset.stop);
     });
 
-    // HUD buttons
+    // Top bar, right: Play together, the other character's face, the journey book, and a menu for what
+    // is used less (full screen, sound, help; the wardrobe too where the bar is short)
+    const label = (id, icon, text, key) => {
+      const b = $(id);
+      b.innerHTML = `${svgIcon(icon, 20)}<span class="hb-t">${text}</span>${key ? `<kbd>${key}</kbd>` : ''}`;
+      b.dataset.tip = key && !this.touch ? `${text} (${key})` : text;
+      return b;
+    };
     this.soundBtn = $('btn-sound');
     this.soundBtn.addEventListener('click', () => h.onToggleSound());
-    $('btn-help').innerHTML = svgIcon('help', 20);
-    $('btn-help').addEventListener('click', () => this.toggleHelp());
-    $('btn-wardrobe').innerHTML = svgIcon('shirt', 20);
-    $('btn-wardrobe').addEventListener('click', () => h.onWardrobe());
-    $('btn-full').innerHTML = svgIcon('expand', 20);
-    $('btn-full').addEventListener('click', () => h.onFullscreen());
-    if (!(document.fullscreenEnabled || document.webkitFullscreenEnabled)) $('btn-full').hidden = true;
-    $('btn-journal').innerHTML = svgIcon('book', 20);
-    $('btn-journal').addEventListener('click', () => this.toggleJournal());
+    label('btn-help', 'help', 'How to play').addEventListener('click', () => this.toggleHelp());
+    label('btn-wardrobe', 'shirt', 'Wardrobe', 'C').addEventListener('click', () => h.onWardrobe());
+    label('btn-full', 'expand', 'Full screen', 'F').addEventListener('click', () => h.onFullscreen());
+    this.canFullscreen = !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
+    if (!this.canFullscreen) $('btn-full').hidden = true;
+    label('btn-journal', 'book', 'Journal', 'J').addEventListener('click', () => this.toggleJournal());
+    label('btn-more', 'menu', 'Menu');
     $('btn-swap').addEventListener('click', () => h.onSwap());
     this.setOnlineRoom(null);
     $('btn-online').addEventListener('click', () => h.onOnline());
+    this.popover($('btn-more'), $('hud-menu'));
+    $('hud-menu').addEventListener('click', (e) => e.target.closest('button') && this.closeMenus());
+    // The wardrobe button sits in the bar where there is room, and in the menu on phones and narrow windows
+    const narrow = matchMedia('(max-width: 900px), (max-height: 520px)');
+    const placeWardrobe = () => (narrow.matches ? $('hud-menu').prepend($('btn-wardrobe')) : $('btn-journal').before($('btn-wardrobe')));
+    placeWardrobe();
+    narrow.addEventListener('change', placeWardrobe);
+
+    // How to play, in this device's words
+    this.help.innerHTML = helpHtml(this.touch, this.canFullscreen);
     $('help-close').addEventListener('click', () => this.toggleHelp(false));
-    $('btn-reset').addEventListener('click', () => {
+    this.help.addEventListener('click', (e) => e.target === this.help && this.toggleHelp(false)); // a tap beside it closes it
+    // Starting over clears every stamp, so it asks once more before it does
+    const reset = $('btn-reset');
+    const resetWords = reset.textContent;
+    reset.addEventListener('click', () => {
+      if (!reset.classList.contains('sure')) {
+        reset.classList.add('sure');
+        reset.textContent = 'Clear every stamp? Press again';
+        clearTimeout(this.resetTimer);
+        this.resetTimer = setTimeout(() => this.disarmReset?.(), 4000);
+        return;
+      }
+      this.disarmReset();
       h.onReset();
+      forgetExcept(new Set(), STOPS.map((s) => s.id));
+      this.journeyKey = null;
       this.toggleHelp(false);
     });
+    this.disarmReset = () => {
+      clearTimeout(this.resetTimer);
+      reset.classList.remove('sure');
+      reset.textContent = resetWords;
+    };
     $('btn-fullscreen')?.addEventListener('click', () => h.onFullscreen());
+    $('btn-tips').addEventListener('click', () => {
+      this.toggleHelp(false);
+      this.startGuide({ force: true });
+    });
+    this.guide = new Guide($('guide'), this.touch, {
+      probe: () => h.probe?.() || { x: 0, z: 0, air: false },
+      onGo: () => this.nextStop && h.onTravel(this.nextStop.id),
+    });
+
+    for (const el of [$('hud'), $('dock'), this.card, $('guide'), $('touch'), this.skychips]) if (el) this.dropFocusOnPress(el);
+    const toggleMore = this.press(() => this.expandCard(!this.card.classList.contains('open')));
+    this.card.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'mouse' && e.target.closest('[data-card="more"]')) toggleMore(e);
+    });
     this.card.addEventListener('click', (e) => {
+      if (e.target.closest('[data-card="more"]')) return this.expandCard(!this.card.classList.contains('open'));
       const b = e.target.closest('[data-act]');
       if (b) h.onAction(b.dataset.act);
     });
     this.prompt.addEventListener('click', () => h.onAction('auto'));
 
-    // Dance and hand-holding dock (desktop) and the touch buttons.
-    // Desktop: the first moves on the dock and a More button that opens every move in a grid.
+    // Dances, hand holding and scooters: the dock (desktop) and the touch buttons.
+    // Desktop: three buttons that say what they are; Dances opens every move in a grid.
     // Phones: the dance button opens the wheel, a two-row grid of every move.
     const dock = $('dock');
     const wheel = Object.entries(EMOTES).filter(([, v]) => v.wheel !== false);
     const tile = ([k, v], i, size) =>
       `<button class="wheel-btn${v.duo ? ' duo' : ''}" data-emote="${k}" title="${esc(v.name)}${v.duo ? ' (for two)' : ''}${EMOTE_KEY(i) ? ` (${EMOTE_KEY(i)})` : ''}">${svgIcon(EMOTE_ICONS[k] || 'music', size)}<span>${esc(v.name)}</span>${v.duo ? `<i>${svgIcon('heart', 10, 3)}</i>` : ''}${EMOTE_KEY(i) ? `<kbd>${EMOTE_KEY(i)}</kbd>` : ''}</button>`;
-    const emoteHtml = wheel
-      .slice(0, DOCK_MOVES)
-      .map(([k, v], i) => `<button class="dock-btn" data-emote="${k}" title="${v.name} (${i + 1})" aria-label="${v.name}">${svgIcon(EMOTE_ICONS[k], 20)}<kbd>${i + 1}</kbd></button>`)
-      .join('');
-    dock.innerHTML = `${emoteHtml}<button class="dock-btn" id="btn-dances" title="More dances" aria-label="More dances" aria-expanded="false">${svgIcon('dance-more', 20)}<em>+${wheel.length - DOCK_MOVES}</em></button><span class="dock-sep"></span><button class="dock-btn" id="btn-hands" title="Hold hands (H)" aria-label="Hold hands">${svgIcon('hands', 20)}<kbd>H</kbd></button><button class="dock-btn" id="btn-scooter" title="Scooters (K)" aria-label="Scooters">${svgIcon('scooter', 20)}<kbd>K</kbd></button>
-      <div class="dock-more hidden" role="menu" aria-label="Dances"><div class="dock-more-head"><b>Dances</b><span>${svgIcon('heart', 12, 3)} for two</span></div><div class="dock-grid">${wheel.map((e, i) => tile(e, i, 20)).join('')}</div></div>`;
+    dock.innerHTML = `<button class="dock-btn" id="btn-dances" title="Dances (1 to 0)" aria-label="Dances" aria-haspopup="true" aria-expanded="false">${svgIcon('music', 20)}<span>Dances</span>${svgIcon('chevron', 14, 2.8)}</button><span class="dock-sep"></span><button class="dock-btn" id="btn-hands" title="Hold hands (H)" aria-label="Hold hands" aria-pressed="false">${svgIcon('hands', 20)}<span>Hold hands</span><kbd>H</kbd></button><button class="dock-btn" id="btn-scooter" title="Scooters (K)" aria-label="Scooters" aria-pressed="false">${svgIcon('scooter', 20)}<span>Scooters</span><kbd>K</kbd></button>
+      <div class="dock-more pop hidden" role="group" aria-label="Dances"><div class="dock-more-head"><b>Dances</b><span>${svgIcon('heart', 12, 3)} for two</span></div><div class="dock-grid">${wheel.map((e, i) => tile(e, i, 20)).join('')}</div></div>`;
     $('emote-wheel').innerHTML = wheel.map((e, i) => tile(e, i, 20)).join('');
-    const more = dock.querySelector('.dock-more');
-    const showMore = (on) => {
-      more.classList.toggle('hidden', !on);
-      $('btn-dances').classList.toggle('on', on);
-      $('btn-dances').setAttribute('aria-expanded', String(on));
-    };
-    $('btn-dances').addEventListener('click', () => showMore(more.classList.contains('hidden')));
-    window.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') showMore(false);
-    });
-    window.addEventListener('pointerdown', (e) => {
-      if (!more.classList.contains('hidden') && !e.target.closest?.('#dock')) showMore(false);
-    });
+    this.popover($('btn-dances'), dock.querySelector('.dock-more'));
     for (const el of [dock, $('emote-wheel')]) {
       el.addEventListener('click', (e) => {
         const b = e.target.closest('[data-emote]');
         if (b) {
           h.onEmote(b.dataset.emote);
-          $('emote-wheel').classList.add('hidden');
-          showMore(false);
+          this.closeMenus();
         }
       });
     }
-    // Touch buttons act on touch-down. The click the browser sends when the finger lifts would land on
-    // whatever that press just opened (a choice card, a panel), so it is swallowed.
-    const press = (fn) => (e) => {
-      e.preventDefault();
-      const t = performance.now();
-      const eat = (ev) => {
-        window.removeEventListener('click', eat, true);
-        if (performance.now() - t < 800) {
-          ev.stopPropagation();
-          ev.preventDefault();
-        }
-      };
-      window.addEventListener('click', eat, true);
-      setTimeout(() => window.removeEventListener('click', eat, true), 900);
-      fn();
-    };
+    // One menu at a time: a press anywhere else closes the open one, and so does Escape (which then goes
+    // no further, so the panel under the menu stays)
+    window.addEventListener('pointerdown', (e) => {
+      if (!e.target.closest?.('.pop, [aria-haspopup], #emote-wheel, #t-emote')) this.closeMenus();
+    });
+    window.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      const open = this.pops.find((p) => !p.panel.classList.contains('hidden'));
+      if (!this.closeMenus()) return;
+      e.stopImmediatePropagation();
+      if (open?.panel.contains(document.activeElement)) open.btn.focus();
+    });
+    const press = (fn) => this.press(fn);
     $('btn-hands').addEventListener('click', () => h.onHands());
     $('btn-scooter').addEventListener('click', () => h.onScooter?.());
     $('t-scooter').innerHTML = svgIcon('scooter', 26);
@@ -165,7 +204,8 @@ export class UI {
     $('t-hands').innerHTML = svgIcon('hands', 26);
     $('t-hands').addEventListener('pointerdown', press(() => h.onHands()));
     $('t-emote').innerHTML = svgIcon('music', 26);
-    $('t-emote').addEventListener('pointerdown', press(() => $('emote-wheel').classList.toggle('hidden')));
+    $('t-emote').setAttribute('aria-haspopup', 'true');
+    $('t-emote').addEventListener('pointerdown', press(() => this.toggleWheel()));
     $('t-jump').addEventListener('pointerdown', press(() => h.onJump()));
     $('t-action').addEventListener('pointerdown', press(() => h.onAction('auto')));
 
@@ -193,15 +233,24 @@ export class UI {
       else return;
       e.preventDefault();
     });
+    // A swipe may start anywhere on the pages, buttons included: most of a page is a button (the contents
+    // rows, the note, Go there), and a drag of 50 px off a button never counts as a press of it anyway.
     let swipe = null;
-    $('journal').addEventListener('pointerdown', (e) => (swipe = e.target.closest('button') ? null : { x: e.clientX, y: e.clientY }));
-    $('journal').addEventListener('pointerup', (e) => {
+    $('journal').addEventListener('pointerdown', (e) => (swipe = { x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY }));
+    $('journal').addEventListener('pointermove', (e) => {
       if (!swipe) return;
-      const dx = e.clientX - swipe.x;
-      const dy = e.clientY - swipe.y;
+      swipe.lx = e.clientX;
+      swipe.ly = e.clientY;
+    });
+    const endSwipe = () => {
+      if (!swipe) return;
+      const dx = swipe.lx - swipe.x;
+      const dy = swipe.ly - swipe.y;
       swipe = null;
       if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.4) this.turnTo(this.spread + (dx < 0 ? 1 : -1));
-    });
+    };
+    $('journal').addEventListener('pointerup', endSwipe);
+    $('journal').addEventListener('pointercancel', endSwipe);
     $('notes').addEventListener('click', (e) => {
       if (e.target.id === 'notes' || e.target.closest('[data-n="close"]')) this.closeNotes();
     });
@@ -213,6 +262,87 @@ export class UI {
         h.onPlay(b.dataset.g);
       }
     });
+    // Tab stays inside an open window (the book, notes, games, play together), so a keyboard player does
+    // not wander off under it
+    window.addEventListener('keydown', (e) => {
+      if (e.key !== 'Tab') return;
+      const top = ['notes', 'games-menu', 'online', 'journal'].map($).find((el) => !el.classList.contains('hidden'));
+      if (!top) return;
+      const stops = [...top.querySelectorAll('button, textarea, input, select, a[href]')].filter((el) => !el.disabled && el.getClientRects().length);
+      if (!stops.length) return;
+      const at = stops.indexOf(document.activeElement);
+      if (at >= 0 && !(e.shiftKey ? at === 0 : at === stops.length - 1)) return;
+      e.preventDefault();
+      stops[e.shiftKey ? stops.length - 1 : 0].focus();
+    });
+  }
+
+  // Touch buttons act on touch-down. The click the browser sends when the finger lifts would land on
+  // whatever that press just opened (a choice card, a panel), so it is swallowed.
+  press(fn) {
+    return (e) => {
+      e.preventDefault();
+      const t = performance.now();
+      const eat = (ev) => {
+        window.removeEventListener('click', eat, true);
+        if (performance.now() - t < 800) {
+          ev.stopPropagation();
+          ev.preventDefault();
+        }
+      };
+      window.addEventListener('click', eat, true);
+      setTimeout(() => window.removeEventListener('click', eat, true), 900);
+      fn();
+    };
+  }
+
+  // A press of the mouse or a finger leaves no keyboard focus behind on a HUD button: otherwise the
+  // next Space or Enter would press that button again instead of jumping or doing what is in front.
+  dropFocusOnPress(root) {
+    root.addEventListener('click', (e) => {
+      if (e.detail === 0) return; // the keyboard's own click: the focus belongs where it is
+      const b = e.target.closest('button');
+      if (b && b === document.activeElement && !b.closest('.pop, #journal, #notes, #games-menu, #online, #help, #wardrobe')) b.blur();
+    });
+  }
+
+  // A small menu that drops from a button (the weekends, the menu, the dances). Opened with the keyboard,
+  // the focus goes to its first item.
+  popover(btn, panel) {
+    const set = (on, focus) => {
+      if (on) this.closeMenus();
+      panel.classList.toggle('hidden', !on);
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-expanded', String(on));
+      if (on && focus) panel.querySelector('button')?.focus();
+    };
+    btn.addEventListener('click', (e) => set(panel.classList.contains('hidden'), e.detail === 0));
+    this.pops.push({ btn, panel, set });
+  }
+
+  // Close whatever menu is open; true when one was
+  closeMenus() {
+    let any = false;
+    for (const p of this.pops) {
+      if (p.panel.classList.contains('hidden')) continue;
+      p.set(false);
+      any = true;
+    }
+    if (!$('emote-wheel').classList.contains('hidden')) {
+      this.toggleWheel(false);
+      any = true;
+    }
+    return any;
+  }
+
+  toggleWheel(force) {
+    const el = $('emote-wheel');
+    const show = force ?? el.classList.contains('hidden');
+    if (show) this.closeMenus();
+    el.classList.toggle('hidden', !show);
+    document.body.classList.toggle('wheel-open', show);
+    $('t-emote').classList.toggle('on', show);
+    $('t-emote').setAttribute('aria-expanded', String(show));
   }
 
   get panelOpen() {
@@ -225,68 +355,134 @@ export class UI {
     this.closeGames();
     this.toggleHelp(false);
     $('online').classList.add('hidden');
-    $('emote-wheel').classList.add('hidden');
+    this.closeMenus();
+  }
+
+  // Escape: close only what is on top (a menu, then notes, games, play together, help, the book)
+  closeTop() {
+    if (this.closeMenus()) return true;
+    if (!$('notes').classList.contains('hidden')) this.closeNotes();
+    else if (!$('games-menu').classList.contains('hidden')) this.closeGames();
+    else if (!$('online').classList.contains('hidden')) $('online').classList.add('hidden');
+    else if (!this.help.classList.contains('hidden')) this.toggleHelp(false);
+    else if (!$('journal').classList.contains('hidden')) this.toggleJournal(false);
+    else {
+      // Nothing open: let go of a focused button, so the keys go back to the game
+      if (document.activeElement instanceof HTMLButtonElement) document.activeElement.blur();
+      return false;
+    }
+    return true;
   }
 
   setSound(muted) {
-    this.soundBtn.innerHTML = svgIcon(muted ? 'mute' : 'sound', 20);
+    this.soundBtn.innerHTML = `${svgIcon(muted ? 'mute' : 'sound', 20)}<span class="hb-t">${muted ? 'Sound is off' : 'Sound is on'}</span>${this.touch ? '' : '<kbd>M</kbd>'}`;
     this.soundBtn.setAttribute('aria-label', muted ? 'Turn sound on' : 'Turn sound off');
+    this.soundBtn.setAttribute('aria-pressed', String(!muted));
   }
 
   setPlayer(me, other) {
     this.meName = me.name;
-    $('btn-swap').innerHTML = avatar(other, 34);
-    $('btn-swap').title = `Play as ${other.name}`;
+    $('btn-swap').innerHTML = `${avatar(other, 34)}<i class="hb-swap">${svgIcon('swap', 11, 3)}</i>`;
+    $('btn-swap').dataset.tip = this.touch ? `Play as ${other.name}` : `Play as ${other.name} (Tab)`;
     $('btn-swap').setAttribute('aria-label', `Play as ${other.name}`);
     $('brand-me').innerHTML = avatar(me, 34);
+    $('brand-who').textContent = `Playing as ${me.name}`;
   }
 
   setHands(on) {
     $('btn-hands').classList.toggle('on', on);
+    $('btn-hands').setAttribute('aria-pressed', String(on));
     $('t-hands').classList.toggle('on', on);
   }
 
   setScooter(on) {
     $('btn-scooter').classList.toggle('on', on);
+    $('btn-scooter').setAttribute('aria-pressed', String(on));
     $('t-scooter').classList.toggle('on', on);
     document.body.classList.toggle('scooting', on);
   }
 
   toggleHelp(force) {
     const show = force ?? this.help.classList.contains('hidden');
+    if (!show) this.disarmReset?.();
+    else if (this.help.classList.contains('hidden')) this.closePanels();
+    const byKeys = keyboardFocus();
+    if (!show && this.help.contains(document.activeElement)) document.activeElement.blur();
     this.help.classList.toggle('hidden', !show);
+    $('btn-help').setAttribute('aria-expanded', String(show));
+    if (show && byKeys) $('help-close').focus();
+  }
+
+  // ---------------------------------------------------------------- first steps
+  // The guide for a new player (src/ui/guide.js). Returns false when it is not needed, so the caller can
+  // greet a returning player instead.
+  startGuide({ force = false } = {}) {
+    if (!force && !guideNeeded()) return false;
+    this.guide.start();
+    return true;
+  }
+
+  // The words that greet a returning player
+  welcome(greeting, name) {
+    const n = this.nextStop;
+    return `${esc(greeting)}, ${esc(name)}! ${n ? `Explore the town, or follow the path to <b>Weekend ${n.week}</b>.` : 'Every weekend is stamped. The town is yours to explore.'}`;
   }
 
   // ---------------------------------------------------------------- journey
+  // Called often by the game loop: the bar is only touched when something changed
   updateJourney(stations, stamps, nearId) {
+    let key = nearId || '';
+    for (const st of stations) if (st.stop.week) key += `|${st.unlocked ? 1 : 0}${stamps.has(st.stop.id) ? 1 : 0}`;
+    if (key === this.journeyKey) return;
+    this.journeyKey = key;
     let n = 0;
     let total = 0;
+    let next = null;
     for (const st of stations) {
-      const chip = this.chips[st.stop.id];
-      if (!chip) continue;
+      const s = st.stop;
+      const pip = this.pips[s.id];
+      if (!pip) continue;
       if (st.unlocked) total++;
-      const stamped = stamps.has(st.stop.id);
+      const stamped = stamps.has(s.id);
       if (stamped) n++;
-      chip.classList.toggle('stamped', stamped);
-      chip.classList.toggle('locked', !st.unlocked);
-      chip.classList.toggle('here', nearId === st.stop.id);
-      if (!st.unlocked) chip.querySelector('.chip-icon').innerHTML = svgIcon('lock', 18);
+      const isNext = !next && st.unlocked && !stamped;
+      if (isNext) next = s;
+      const row = this.rows[s.id];
+      for (const el of [pip, row]) {
+        el.classList.toggle('stamped', stamped);
+        el.classList.toggle('locked', !st.unlocked);
+        el.classList.toggle('next', isNext);
+        el.classList.toggle('here', nearId === s.id);
+      }
+      row.querySelector('.wk-ic').innerHTML = svgIcon(!st.unlocked ? 'lock' : stamped ? 'check' : s.icon, 18, stamped ? 3 : 2.2);
+      row.querySelector('.wk-t b').textContent = st.unlocked ? s.title : st.label || 'Coming soon'; // a locked weekend says when it opens
+      row.querySelector('.wk-s').textContent = nearId === s.id ? 'You are here' : !st.unlocked ? '' : stamped ? 'Stamped' : isNext ? 'Next' : '';
     }
-    this.count.textContent = `${n} of ${total} stamps`;
+    this.nextStop = next;
+    this.count.innerHTML = `<b>${n}</b> of ${total}<span class="pr-w"> stamps</span>`;
+    $('next').innerHTML = next ? `Next<span class="pr-w">:</span> <b>Weekend ${next.week}</b><span class="pr-w2"> ${esc(next.title)}</span>` : total ? '<b>All stamped</b>' : '';
+    $('progress').setAttribute('aria-label', `${n} of ${total} stamps. ${next ? `Next: Weekend ${next.week}, ${next.title}. ` : ''}Show all weekends`);
+    forgetExcept(stamps, STOPS.map((s) => s.id)); // a stamp taken off takes its date and photo with it
   }
 
   popChip(id) {
-    this.chips[id]?.animate([{ transform: 'scale(1.5)' }, { transform: 'scale(0.9)' }, { transform: 'scale(1)' }], { duration: 520, easing: 'cubic-bezier(.2,1.6,.4,1)' });
+    if (reduceMotion()) return;
+    this.pips[id]?.animate([{ transform: 'scale(2.4)' }, { transform: 'scale(0.8)' }, { transform: 'scale(1)' }], { duration: 520, easing: 'cubic-bezier(.2,1.6,.4,1)' });
+    $('progress').animate([{ transform: 'scale(1.06)' }, { transform: 'scale(1)' }], { duration: 360, easing: 'ease-out' });
   }
 
   // ---------------------------------------------------------------- station card
   // o: { stamped, nextStop, games: [{id,title}], ride, inside }
+  // Phones in landscape show it compact: the title, the main action and a More button that opens the rest
+  // (the story, the note, the other actions). Wide screens show it whole.
   showCard(station, o) {
     const stop = station.stop;
     const notes = loadNotes();
-    const key = [stop.id, o.stamped, station.unlocked, !!notes[stop.id], this.meName].join(':');
+    const key = [stop.id, o.stamped, station.unlocked, !!notes[stop.id], this.meName, o.games.length, o.insideLocked].join(':');
     if (this.current === key && !this.card.classList.contains('hidden')) return;
+    const sameStop = this.cardStop === stop.id && !this.card.classList.contains('hidden');
     this.current = key;
+    this.cardStop = stop.id;
     const eyebrow = stop.week ? `Weekend ${stop.week}` : stop.tag;
     const btns = [];
     if (stop.kind === 'start') {
@@ -295,47 +491,82 @@ export class UI {
     } else if (stop.week && !station.unlocked) {
       btns.push(`<div class="soon">${svgIcon('lock', 18)} ${esc(station.label)}</div>`);
     } else if (stop.week && !o.stamped) {
-      btns.push(`<button class="btn primary" data-act="stamp">Collect the stamp <kbd>E</kbd></button>`);
+      btns.push(`<button class="btn primary" data-act="stamp">${svgIcon('stamp', 18)} Collect the stamp <kbd>E</kbd></button>`);
     } else if (stop.week && o.nextStop) {
       btns.push(`<button class="btn" data-act="travel-next">Walk to ${o.nextStop.week ? 'Weekend ' + o.nextStop.week : esc(o.nextStop.title)} ${svgIcon('arrow', 18)}</button>`);
     }
-    if (stop.week && o.stamped) btns.push(`<button class="btn ghost" data-act="unstamp" title="Take the stamp off">Unstamp</button>`);
     if (o.inside && stop.kind !== 'start') btns.push(`<button class="btn ${o.insideLocked ? '' : 'primary'}" data-act="enter">${svgIcon(o.insideLocked ? 'lock' : 'door', 18)} ${esc(o.insideLocked || 'Go inside')}</button>`);
     if (o.ride) btns.push(`<button class="btn primary" data-act="ride">${svgIcon('horse', 18)} Ride the pony</button>`);
     if (station.unlocked || stop.kind) {
       if (o.games.length === 1) btns.push(`<button class="btn game" data-act="game:${o.games[0].id}">${svgIcon('game', 18)} ${esc(o.games[0].title)}</button>`);
       else if (o.games.length > 1) btns.push(`<button class="btn game" data-act="games">${svgIcon('game', 18)} Play games <span class="pill">${o.games.length}</span></button>`);
     }
-    btns.push(`<button class="btn icon ${notes[stop.id] ? 'has' : ''}" data-act="notes" title="Notes" aria-label="Notes">${svgIcon('note', 18)}</button>`);
+    btns.push(`<button class="btn icon ${notes[stop.id] ? 'has' : ''}" data-act="notes" title="Notes" aria-label="Notes">${svgIcon('note', 18)}<span class="btn-t">${notes[stop.id] ? 'Read the note' : 'Write a note'}</span></button>`);
+    if (stop.week && o.stamped) btns.push(`<button class="btn ghost" data-act="unstamp" title="Take the stamp off">Unstamp</button>`);
     this.card.style.setProperty('--c', station.unlocked ? stop.color : '#8f8ab0');
     const note = notes[stop.id]?.text;
+    // The first button is the main action. The compact card shows it beside the title; the full card
+    // shows it first in the row of actions (`main` marks the copy that the compact card leaves out).
+    const main = btns[0];
+    const rest = btns.slice(1);
     this.card.innerHTML = `
       <div class="card-band">${svgIcon(stop.icon, 26)}</div>
       <div class="card-body">
-        <div class="eyebrow">${esc(eyebrow)}<span class="tag">${stop.week ? esc(station.label) : ''}</span></div>
-        <h2>${esc(stop.title)}</h2>
-        <p>${esc(stop.text.replace('{name}', this.meName || 'Roji'))}</p>
-        ${note ? `<p class="note-preview">${svgIcon('note', 14)} ${esc(note.length > 90 ? note.slice(0, 90) + '...' : note)}</p>` : ''}
-        <div class="card-actions">${btns.join('')}</div>
+        <div class="card-head">
+          <div class="card-titles"><div class="eyebrow">${esc(eyebrow)}<span class="tag">${stop.week ? esc(station.label) : ''}</span></div>
+          <h2>${esc(stop.title)}</h2></div>
+          <div class="card-main">${main}</div>
+          <button class="card-more" data-card="more" aria-expanded="false" aria-label="More about ${esc(stop.title)}" title="More">${svgIcon('chevron', 20, 2.8)}</button>
+        </div>
+        <div class="card-extra">
+          <p>${esc(stop.text.replace('{name}', this.meName || 'Roji'))}</p>
+          ${note ? `<p class="note-preview">${svgIcon('note', 14)} ${esc(note.length > 90 ? note.slice(0, 90) + '...' : note)}</p>` : ''}
+          <div class="card-actions"><span class="main">${main}</span>${rest.join('')}</div>
+        </div>
       </div>
       <div class="stamp-mark ${o.stamped ? 'on' : ''}"><span>${svgIcon('heart', 22)}</span><b>Stamped</b></div>`;
+    this.expandCard(sameStop && this.card.classList.contains('open'));
     this.card.classList.remove('hidden');
     document.body.classList.add('card-open');
-    this.card.animate([{ translate: '0 24px', opacity: 0 }, { translate: '0 0', opacity: 1 }], { duration: 320, easing: 'cubic-bezier(.2,1.3,.4,1)' });
+    // A stop stamped before the book kept photos: take its picture on this visit
+    if (o.stamped && stop.week && !photoOf(stop.id)) this.takePhoto(stop.id, 1500);
+  }
+
+  // The compact card opened up (phones): the story, the note and the other actions
+  expandCard(on) {
+    this.card.classList.toggle('open', on);
+    this.card.querySelector('.card-more')?.setAttribute('aria-expanded', String(on));
   }
 
   refreshCard() {
     this.current = null;
   }
 
+  // The stamp lands on the card: the book remembers the day, and keeps a photo of the cheer that follows
   stampCard() {
+    if (this.cardStop) {
+      rememberStamp(this.cardStop);
+      this.takePhoto(this.cardStop, 550);
+    }
     const mark = this.card.querySelector('.stamp-mark');
     if (!mark) return;
     mark.classList.add('on');
+    if (reduceMotion()) return;
     mark.animate([{ transform: 'rotate(-14deg) scale(2.4)', opacity: 0 }, { transform: 'rotate(-14deg) scale(0.92)', opacity: 1, offset: 0.7 }, { transform: 'rotate(-14deg) scale(1)', opacity: 1 }], { duration: 480, easing: 'cubic-bezier(.3,1.4,.5,1)' });
   }
 
+  // A small photo of the 3D view for the journey book, a moment from now, if the player is still there
+  takePhoto(id, delay) {
+    clearTimeout(this.photoTimer);
+    this.photoTimer = setTimeout(() => {
+      if (this.cardStop !== id || this.card.classList.contains('hidden') || this.panelOpen) return;
+      const canvas = this.h.snapshot?.();
+      if (canvas && rememberPhoto(id, canvas)) this.renderJournal();
+    }, delay);
+  }
+
   shakeCard() {
+    if (reduceMotion()) return;
     this.card.animate([{ marginLeft: '0' }, { marginLeft: '-8px' }, { marginLeft: '8px' }, { marginLeft: '-5px' }, { marginLeft: '0' }], { duration: 320 });
   }
 
@@ -345,12 +576,13 @@ export class UI {
     b.innerHTML = `${svgIcon('together', 22)}<span class="ol-btn-t">${code ? esc(code) : 'Play together'}</span>`;
     b.classList.toggle('in-room', !!code);
     b.setAttribute('aria-label', code ? `Room ${code}` : 'Play together');
-    b.title = code ? `Room ${code}: who is here, the code and the link` : 'Play together on two devices';
+    b.dataset.tip = code ? `Room ${code}: who is here, the code and the link` : 'Play together on two devices';
   }
 
   hideCard() {
     if (this.card.classList.contains('hidden')) return;
     this.current = null;
+    this.cardStop = null;
     this.card.classList.add('hidden');
     document.body.classList.remove('card-open');
   }
@@ -374,6 +606,7 @@ export class UI {
     b.dataset.label = label || '';
     b.innerHTML = `<b>A</b><span>${esc(label || '')}</span>`;
     b.classList.toggle('idle', !label);
+    b.setAttribute('aria-label', label ? `Action: ${label}` : 'Action');
   }
 
   toast(html, ms = 3600) {
@@ -384,24 +617,31 @@ export class UI {
   }
 
   // ---------------------------------------------------------------- journey book
-  // A book that opens from its cover and turns its pages: the title page and contents, one page per weekend
-  // (its photo, its stamp, its story, its games and your note), the places you visit, and an ending.
+  // A scrapbook that opens from its cover and turns its pages: the title page with the stamp card and the
+  // contents, one page per weekend (a photo of the place, the stamp and its date, the story, your note and
+  // the best results of its games), the places you visit, and an ending.
   // Pages come in spreads: spread n shows pages 2n (left) and 2n + 1 (right); spread 0 is the closed cover.
   toggleJournal(force) {
     const el = $('journal');
     const show = force ?? el.classList.contains('hidden');
     if (show === !el.classList.contains('hidden')) return;
     document.body.classList.toggle('journal-open', show);
+    $('btn-journal').setAttribute('aria-expanded', String(show));
     if (show) {
+      this.closeMenus();
+      this.toggleHelp(false);
+      const byKeys = keyboardFocus();
       el.classList.remove('hidden', 'closing');
       this.pages = this.bookPages();
       this.spread = 0;
       this.showSpread();
       requestAnimationFrame(() => this.turnTo(this.lastSpread || 1));
+      if (byKeys) el.querySelector('.bk-close').focus();
     } else {
       this.lastSpread = Math.max(1, this.spread || 1);
       clearTimeout(this.flipTimer);
       this.flipping = false;
+      if (el.contains(document.activeElement)) $('btn-journal').focus();
       el.classList.add('closing');
       setTimeout(() => el.classList.contains('closing') && el.classList.add('hidden'), 220);
     }
@@ -421,16 +661,25 @@ export class UI {
   bookPages() {
     const { stations, stamps, gamesAt, looks } = this.h.journalData();
     const notes = loadNotes();
+    const mem = loadMemories();
+    const bests = (games) => games.map((g) => ({ title: g.title, best: bestOf(g.id) })).filter((b) => b.best);
     const weeks = stations.filter((st) => st.stop.week).sort((a, b) => a.stop.week - b.stop.week);
     const places = stations.filter((st) => !st.stop.week);
     const got = weeks.filter((st) => stamps.has(st.stop.id)).length;
     const total = weeks.filter((st) => !st.stop.locked).length;
     const pages = [{ kind: 'empty' }, { kind: 'cover', got, total }];
-    pages.push({ kind: 'titlepage', got, total, looks, weeks, stamps });
+    const weekPages = weeks.map((st) => {
+      const id = st.stop.id;
+      const games = gamesAt(id);
+      const stamped = stamps.has(id);
+      return { kind: 'week', st, stamped, games, bests: bests(games), note: notes[id]?.text, at: stamped ? mem[id]?.at : null, photo: stamped ? photoOf(id) : null };
+    });
+    pages.push({ kind: 'titlepage', got, total, looks, weeks: weekPages, notes: Object.keys(notes).length, bests: weekPages.reduce((n, p) => n + p.bests.length, 0) });
     const contentsAt = pages.push({ kind: 'contents' }) - 1;
-    for (const st of weeks) pages.push({ kind: 'week', st, stamped: stamps.has(st.stop.id), games: gamesAt(st.stop.id), note: notes[st.stop.id]?.text });
+    pages.push(...weekPages);
     const firstPlace = pages.length;
-    for (let i = 0; i < places.length; i += 4) pages.push({ kind: 'places', list: places.slice(i, i + 4).map((st) => ({ st, games: gamesAt(st.stop.id), note: notes[st.stop.id]?.text })), first: i === 0 });
+    const per = window.innerHeight > 620 ? 6 : 4; // tall pages hold more places
+    for (let i = 0; i < places.length; i += per) pages.push({ kind: 'places', list: places.slice(i, i + per).map((st) => ({ st, games: gamesAt(st.stop.id), best: bests(gamesAt(st.stop.id))[0], note: notes[st.stop.id]?.text })), first: i === 0 });
     const endAt = pages.push({ kind: 'end', looks }) - 1;
     if (pages.length % 2) pages.push({ kind: 'blank' });
     const contents = pages[contentsAt];
@@ -450,9 +699,9 @@ export class UI {
       pg.kind === 'cover'
         ? ''
         : side === 'right' && !last
-          ? `<button class="pg-turn next" data-j="next:" aria-label="Next page">${svgIcon('arrow', 18)}</button>`
+          ? `<button class="pg-turn next" data-j="next:" aria-label="Next page" title="Next page">${svgIcon('arrow', 18)}</button>`
           : side === 'left' && i > 2
-            ? `<button class="pg-turn prev" data-j="prev:" aria-label="Previous page">${svgIcon('arrow', 18)}</button>`
+            ? `<button class="pg-turn prev" data-j="prev:" aria-label="Previous page" title="Previous page">${svgIcon('arrow', 18)}</button>`
             : '';
     return `<div class="pg-in pg-${pg.kind}">${this.pageBody(pg)}</div>${num}${turn}`;
   }
@@ -464,7 +713,7 @@ export class UI {
       if (s.locked) return `<div class="seal locked">${svgIcon('lock', 30)}<small>Coming soon</small></div>`;
       if (!stamped) return `<div class="seal empty"><small>Stamp<br />here</small></div>`;
       const ring = `WEEKEND ${s.week} \u2022 ${s.title.toUpperCase()} \u2022 `;
-      return `<svg class="seal stamped" viewBox="0 0 120 120" style="--c:${s.color}" aria-label="Stamp collected">
+      return `<svg class="seal stamped" viewBox="0 0 120 120" style="--c:${s.color}" role="img" aria-label="Stamp collected">
         <defs><path id="${id}" d="M60 60 m-41 0 a41 41 0 1 1 82 0 a41 41 0 1 1 -82 0" /></defs>
         <circle cx="60" cy="60" r="55" fill="none" stroke="currentColor" stroke-width="4" />
         <circle cx="60" cy="60" r="31" fill="none" stroke="currentColor" stroke-width="2.5" />
@@ -477,13 +726,21 @@ export class UI {
         return `<div class="cv-frame"><div class="cv-corner a"></div><div class="cv-corner b"></div><div class="cv-corner c"></div><div class="cv-corner d"></div>
           <div class="cv-heart">${svgIcon('heart', 34)}</div><div class="cv-title">Our Journey</div><div class="cv-sub">Roji &amp; Homama</div>
           <div class="cv-stamps">${pg.got} of ${pg.total} stamps</div></div>`;
-      case 'titlepage':
+      case 'titlepage': {
+        const open = pg.weeks.filter((w) => !w.st.stop.locked);
+        const more = [pg.notes ? `${pg.notes} ${pg.notes === 1 ? 'note' : 'notes'}` : '', pg.bests ? `${pg.bests} game ${pg.bests === 1 ? 'record' : 'records'}` : ''].filter(Boolean);
         return `<div class="tt-kicker">This book belongs to</div>
-          <div class="tt-pair">${avatar(pg.looks.roji, 64)}<span class="tt-amp">${svgIcon('heart', 22)}</span>${avatar(pg.looks.homama, 64)}</div>
+          <div class="tt-pair">${avatar(pg.looks.roji, 72)}<span class="tt-amp">${svgIcon('heart', 22)}</span>${avatar(pg.looks.homama, 72)}</div>
           <div class="tt-names">Roji &amp; Homama</div>
           <p class="tt-line">One weekend at a time. Every stop on the island path is a little adventure, and every adventure gets a stamp in this book.</p>
-          <div class="tt-row">${pg.weeks.filter((st) => !st.stop.locked).map((st) => `<span class="tt-dot ${pg.stamps.has(st.stop.id) ? 'on' : ''}" style="--c:${st.stop.color}">${svgIcon(pg.stamps.has(st.stop.id) ? 'check' : st.stop.icon, 14)}</span>`).join('')}</div>
-          <div class="tt-count">${pg.got} of ${pg.total} weekends stamped</div>`;
+          <ol class="tt-card" aria-label="Stamp card">${open
+            .map((w) => {
+              const s = w.st.stop;
+              return `<li class="${w.stamped ? 'on' : ''}" style="--c:${s.color}"><span class="tt-dot">${svgIcon(w.stamped ? 'check' : s.icon, 16, w.stamped ? 3 : 2.2)}</span><small>${w.stamped ? (w.at ? shortDate(w.at) : 'Stamped') : `Week ${s.week}`}</small></li>`;
+            })
+            .join('')}</ol>
+          <div class="tt-count">${pg.got} of ${pg.total} weekends stamped${more.length ? ` \u2022 ${more.join(' \u2022 ')}` : ''}</div>`;
+      }
       case 'contents':
         return `<h4 class="pg-h">Contents</h4><ol class="toc">${pg.weeks
           .map(({ st, page, stamped }) => `<li><button data-j="page:${page}" style="--c:${st.stop.color}"><span class="toc-ic ${stamped ? 'on' : st.stop.locked ? 'lock' : ''}">${svgIcon(stamped ? 'check' : st.stop.locked ? 'lock' : st.stop.icon, 13)}</span><span class="toc-t"><small>Weekend ${st.stop.week}</small>${esc(st.stop.locked ? 'Coming soon' : st.stop.title)}</span><span class="toc-dots"></span><span class="toc-n">${page - 2}</span></button></li>`)
@@ -493,22 +750,32 @@ export class UI {
       case 'week': {
         const s = pg.st.stop;
         const locked = s.locked;
-        return `<div class="pg-kicker" style="--c:${s.color}">Weekend ${s.week}${pg.stamped ? ' \u2022 stamped' : ''}</div>
-          <h4 class="pg-title">${esc(locked ? 'Coming soon' : s.title)}</h4>
+        const picture = locked ? sceneSvg('locked') : pg.photo ? `<img src="${pg.photo}" alt="Roji and Homama at ${esc(s.title)}" draggable="false" />` : sceneSvg(s.id) || svgIcon(s.icon, 54);
+        const note = locked
+          ? ''
+          : pg.note
+            ? `<button class="pg-note" data-j="notes:${s.id}" aria-label="Edit the note" title="Edit the note"><span>${esc(clip(pg.note, 170))}</span></button>`
+            : `<button class="pg-note empty" data-j="notes:${s.id}">${svgIcon('note', 14)}<span>Write a memory of this day</span></button>`;
+        const games = pg.bests.length
+          ? `<ul class="pg-bests">${pg.bests.map((b) => `<li>${svgIcon('trophy', 14)}<b>${esc(b.title)}</b><span>${esc(b.best)}</span></li>`).join('')}</ul>`
+          : pg.games.length
+            ? `<p class="pg-games">${svgIcon('game', 14)}<span>${pg.games.map((g) => esc(g.title)).join(', ')}</span></p>`
+            : '';
+        return `<div class="pg-head"><div class="pg-kicker" style="--c:${s.color}">Weekend ${s.week}<span>${esc(locked ? 'A secret for now' : s.tag || '')}</span></div>
+          <h4 class="pg-title">${esc(locked ? 'Coming soon' : s.title)}</h4></div>
           <div class="pg-art">
-            <figure class="polaroid ${locked ? 'locked' : ''}" style="--c:${locked ? '#a9a6bf' : s.color}"><span class="tape"></span><div class="ph">${svgIcon(locked ? 'lock' : s.icon, 54)}</div><figcaption>${esc(locked ? 'A secret for now' : s.tag || s.title)}</figcaption></figure>
-            ${stampSvg(pg.st, pg.stamped)}
+            <figure class="polaroid ${locked ? 'locked' : ''}" style="--c:${locked ? '#a9a6bf' : s.color}"><span class="tape"></span><div class="ph">${picture}</div></figure>
+            <div class="pg-seal">${stampSvg(pg.st, pg.stamped)}${pg.at ? `<time>${stampDate(pg.at)}</time>` : ''}</div>
           </div>
-          <p class="pg-text">${esc(s.text || '')}</p>
-          ${pg.games.length ? `<p class="pg-games">${svgIcon('game', 14)} ${pg.games.map((g) => esc(g.title)).join(', ')}</p>` : ''}
-          ${pg.note ? `<div class="pg-note">${esc(pg.note.length > 110 ? pg.note.slice(0, 110) + '...' : pg.note)}</div>` : ''}
-          <div class="pg-actions"><button class="bk-btn go" data-j="go:${s.id}" style="--c:${locked ? '#a9a6bf' : s.color}">Go there</button><button class="bk-btn" data-j="notes:${s.id}">${svgIcon('note', 15)} ${pg.note ? 'Edit note' : 'Write a note'}</button></div>`;
+          <div class="pg-story"><p class="pg-text">${esc(locked ? 'This page fills in when the weekend arrives.' : s.text || '')}</p>${note}${games}</div>
+          <div class="pg-actions"><button class="bk-btn go" data-j="go:${s.id}" style="--c:${locked ? '#8f8ab0' : s.color}">${svgIcon('arrow', 15)} Go there</button></div>`;
       }
       case 'places':
         return `${pg.first ? '<h4 class="pg-h">Places we love</h4>' : '<h4 class="pg-h small">More places</h4>'}<ul class="pl-list">${pg.list
-          .map(({ st, games, note }) => {
+          .map(({ st, games, best, note }) => {
             const s = st.stop;
-            return `<li style="--c:${s.color}"><span class="pl-ic">${svgIcon(s.icon, 18)}</span><div class="pl-t"><b>${esc(s.title)}</b><small>${esc(games.length ? games.map((g) => g.title).join(', ') : s.tag || '')}</small>${note ? `<span class="pl-note">${esc(note.length > 50 ? note.slice(0, 50) + '...' : note)}</span>` : ''}</div><button class="bk-btn mini go" data-j="go:${s.id}" aria-label="Go to ${esc(s.title)}">Go</button><button class="bk-btn mini" data-j="notes:${s.id}" aria-label="Notes">${svgIcon('note', 15)}</button></li>`;
+            const sub = best ? `${svgIcon('trophy', 12)} ${esc(best.title)}: ${esc(best.best)}` : esc(games.length ? games.map((g) => g.title).join(', ') : s.tag || '');
+            return `<li style="--c:${s.color}"><span class="pl-ic">${svgIcon(s.icon, 18)}</span><div class="pl-t"><b>${esc(s.title)}</b><small>${sub}</small>${note ? `<span class="pl-note">${esc(clip(note, 60))}</span>` : ''}</div><button class="bk-btn mini go" data-j="go:${s.id}" aria-label="Go to ${esc(s.title)}">Go</button><button class="bk-btn mini" data-j="notes:${s.id}" aria-label="Note about ${esc(s.title)}" title="Note">${svgIcon('note', 15)}</button></li>`;
           })
           .join('')}</ul>`;
       case 'end':
@@ -520,17 +787,21 @@ export class UI {
     }
   }
 
-  // Draw the spread as it rests (no page turning)
+  // Draw the spread as it rests (no page turning). A keyboard player keeps their place: the focus goes
+  // back to the same control on the new pages, or to the close button.
   showSpread() {
     const el = $('journal');
     const s = this.spread;
+    const held = this.heldJ || (el.contains(document.activeElement) ? document.activeElement.dataset.j : null);
+    this.heldJ = null;
     el.innerHTML = `<div class="book ${s === 0 ? 'closed' : ''}">
       <div class="bk-board"></div>
       <div class="bk-page left ${this.paperCls(2 * s)}">${this.pageHtml(2 * s)}</div>
       <div class="bk-page right ${this.paperCls(2 * s + 1)}">${this.pageHtml(2 * s + 1)}</div>
       <div class="bk-ribbon"></div>
-      <button class="round small bk-close" data-j="close:" aria-label="Close the book">${svgIcon('close', 16)}</button>
+      <button class="round small bk-close" data-j="close:" aria-label="Close the book" title="Close the book">${svgIcon('close', 16)}</button>
     </div>`;
+    if (held) (el.querySelector(`[data-j="${held}"]`) || el.querySelector('.bk-close')).focus();
   }
 
   paperCls(i) {
@@ -543,8 +814,10 @@ export class UI {
     t = Math.max(1, Math.min(this.spreads - 1, t));
     if (t === this.spread || this.flipping || $('journal').classList.contains('hidden')) return;
     const from = this.spread;
-    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (reduce) {
+    // The pages are about to be redrawn: remember which control the keyboard was on
+    const at = document.activeElement;
+    if ($('journal').contains(at) && at.matches(':focus-visible')) this.heldJ = at.dataset.j || 'close:';
+    if (reduceMotion()) {
       this.spread = t;
       this.showSpread();
       return;
@@ -566,6 +839,7 @@ export class UI {
     const front = fwd ? 2 * from + 1 : 2 * from;
     const back = fwd ? 2 * t : 2 * t + 1;
     leaf.innerHTML = `<div class="bk-face front bk-page ${fwd ? 'right' : 'left'} ${this.paperCls(front)}">${this.pageHtml(front)}</div><div class="bk-face back bk-page ${fwd ? 'left' : 'right'} ${this.paperCls(back)}">${this.pageHtml(back)}</div>`;
+    leaf.inert = true; // the turning page is a picture of a page: its copies of the buttons are not for pressing
     book.appendChild(leaf);
     if (from === 0) book.classList.remove('closed');
     this.flipping = true;
@@ -582,9 +856,11 @@ export class UI {
     const stop = STOPS.find((s) => s.id === id);
     const n = loadNotes()[id];
     const el = $('notes');
+    this.closeMenus();
+    this.notesFrom = document.activeElement;
     el.innerHTML = `<div class="modal-card" style="--c:${stop.color}">
-      <div class="sheet-head"><h3>${svgIcon('note', 22)} ${esc(stop.week ? 'Weekend ' + stop.week + ': ' : '')}${esc(stop.title)}</h3><button class="round small" data-n="close" aria-label="Close">${svgIcon('close', 16)}</button></div>
-      <textarea id="note-text" rows="7" placeholder="Write a memory, a plan, or what to bring...">${esc(n?.text || '')}</textarea>
+      <div class="sheet-head"><h3>${svgIcon('note', 22)} ${esc(stop.week ? 'Weekend ' + stop.week + ': ' : '')}${esc(stop.title)}</h3><button class="round small" data-n="close" aria-label="Close" title="Close">${svgIcon('close', 16)}</button></div>
+      <textarea id="note-text" rows="7" aria-label="Your note" placeholder="Write a memory, a plan, or what to bring...">${esc(n?.text || '')}</textarea>
       <div class="note-foot"><span id="note-saved">${n ? 'Saved ' + new Date(n.updated).toLocaleString() : document.body.classList.contains('ol-in-room') ? 'Notes save in your room' : 'Notes save on this device'}</span><button class="btn primary" data-n="close">Done</button></div>
     </div>`;
     el.classList.remove('hidden');
@@ -609,15 +885,26 @@ export class UI {
     if (ta && this.noteId) saveNote(this.noteId, ta.value);
     el.classList.add('hidden');
     this.refreshCard();
-    if (!$('journal').classList.contains('hidden')) this.renderJournal();
+    if (!$('journal').classList.contains('hidden')) {
+      const j = this.notesFrom?.dataset?.j;
+      this.renderJournal();
+      // Back to the control that opened the note (the book was redrawn, so find it again)
+      if (j) $('journal').querySelector(`[data-j="${j}"]`)?.focus({ focusVisible: false });
+    } else if (document.activeElement === ta) ta.blur();
   }
 
   // ---------------------------------------------------------------- games menu
   openGames(title, games) {
     const el = $('games-menu');
+    this.closeMenus();
     el.innerHTML = `<div class="modal-card">
-      <div class="sheet-head"><h3>${svgIcon('game', 22)} ${esc(title)}</h3><button class="round small" data-g="close" aria-label="Close">${svgIcon('close', 16)}</button></div>
-      <div class="g-list">${games.map((g) => `<button class="g-tile" data-g="${g.id}"><b>${esc(g.title)}</b><span>${esc(g.tagline)}</span></button>`).join('')}</div>
+      <div class="sheet-head"><h3>${svgIcon('game', 22)} ${esc(title)}</h3><button class="round small" data-g="close" aria-label="Close" title="Close">${svgIcon('close', 16)}</button></div>
+      <div class="g-list">${games
+        .map((g) => {
+          const best = bestOf(g.id);
+          return `<button class="g-tile" data-g="${g.id}"><b>${esc(g.title)}</b><span>${esc(g.tagline)}</span>${best ? `<small>${svgIcon('trophy', 12)} ${esc(best)}</small>` : ''}</button>`;
+        })
+        .join('')}</div>
     </div>`;
     el.classList.remove('hidden');
     el.querySelector('.g-tile')?.focus();
@@ -674,6 +961,15 @@ export class Minimap {
     canvas.style.height = this.h + 'px';
     this.dpr = dpr;
     this.span = 96; // metres across
+    // Reachable by keyboard like the buttons round it: Enter or Space opens the big map
+    canvas.tabIndex = 0;
+    canvas.setAttribute('role', 'button');
+    canvas.title = 'Map of the island';
+    canvas.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      e.preventDefault();
+      canvas.click();
+    });
     this.s = this.w / this.span;
     this.cx = 0;
     this.cz = 0;
