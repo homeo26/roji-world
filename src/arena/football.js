@@ -56,6 +56,10 @@ export default {
   id: 'football',
   title: 'Football',
   tagline: 'First to 3 goals, two short halves',
+  how: 'Score more goals than the other side. First to 3 wins, two short halves.',
+  keys: 'WASD run, Shift sprints, hold E to shoot, Space passes or chips',
+  touch: 'The stick runs, hold Shoot to aim a shot, Pass and Sprint are buttons',
+  goal: 'Win by two goals or more for three stars, a win or a draw for two',
 
   async start(ctx) {
     const { scene, camera, hud, input, sound, fx, looks } = ctx;
@@ -1362,7 +1366,16 @@ export default {
       }
       if (win) ctx.save('wins', (ctx.load('wins', 0) || 0) + 1);
       // Played together on one team the shared card shows one team result; in Roji vs Homama, a duel
-      ctx.finish({ win, title, text, score: a, opp: b, ...(net && mode === 'team' ? { team: true } : {}) });
+      ctx.finish({
+        win,
+        title,
+        text,
+        score: a,
+        opp: b,
+        stars: win ? (a - b >= 2 ? 3 : 2) : win === null ? 2 : 1,
+        best: { value: a - b, text: `${win ? 'Won' : win === null ? 'Drew' : 'Lost'} ${a} - ${b}` },
+        ...(net && mode === 'team' ? { team: true } : {}),
+      });
     }
 
     // ---------------------------------------------------------------- poses on top of Kid.update

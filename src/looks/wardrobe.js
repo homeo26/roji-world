@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { LEG_EXTRA } from './clothes.js';
 import { Kid } from '../kid.js';
 import { avatar } from '../games/avatar.js';
 import { svgIcon } from '../icons.js';
@@ -283,11 +284,12 @@ class Wardrobe {
 
 // ------------------------------------------------------------------ the turning 3D preview
 // What the camera looks at per tab: the height, the distance, and the half width that must fit
+// (the head is higher and the whole figure taller by what the legs have over a child's: LEG_EXTRA)
 const FOCUS = {
-  clothes: { y: 0.68, dist: 3.4, half: 0.52 },
-  hair: { y: 1.02, dist: 1.75, half: 0.42 },
-  face: { y: 1.1, dist: 1.3, half: 0.34 },
-  acc: { y: 0.8, dist: 2.8, half: 0.5 },
+  clothes: { y: 0.68 + LEG_EXTRA * 0.55, dist: 3.4 + LEG_EXTRA * 2.2, half: 0.52 },
+  hair: { y: 1.02 + LEG_EXTRA, dist: 1.75, half: 0.42 },
+  face: { y: 1.1 + LEG_EXTRA, dist: 1.3, half: 0.34 },
+  acc: { y: 0.8 + LEG_EXTRA * 0.8, dist: 2.8 + LEG_EXTRA * 1.6, half: 0.5 },
 };
 const TAN = Math.tan((30 / 2) * (Math.PI / 180));
 

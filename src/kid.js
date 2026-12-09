@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mat, mesh, damp, clamp } from './util.js';
 import { hasSkirt, resolveLook } from './looks.js';
 import { hairStrands, hairShine } from './looks/textures.js';
-import { buildBody, settleLimbs } from './looks/clothes.js';
+import { buildBody, settleLimbs, legSpec, LEG_EXTRA, LEG0, HIP_Y, ANKLE_UP } from './looks/clothes.js';
 import { buildHair } from './looks/hair.js';
 import { buildSkull, buildFeatures } from './looks/face.js';
 import { buildAccessories } from './looks/accessories.js';
@@ -16,6 +16,9 @@ import { buildAccessories } from './looks/accessories.js';
 
 // The latest player characters built (a few at most), so each can find the other to look at
 const PLAYERS = [];
+// Scratch values for the leg work in update (nothing is made per frame)
+const _inv = new THREE.Matrix4();
+const _v = new THREE.Vector3();
 const hairCache = new Map();
 // One white material per shading mode for batched kid parts, shared by every kid: colour and roughness come
 // from each vertex (the pieces' own values), so the shading matches the separate pieces exactly.
@@ -91,8 +94,6 @@ const ROBOT_REST = [0, 0.18, 0, -0.18, 0, 0];
 // How much each move widens the smile
 const JOY = { wave: 1, cheer: 1, hug: 0.8, heart: 1, highfive: 1, selfie: 1, hop: 1, dance: 0.6, twirl: 0.7, dabke: 0.6, salsa: 0.6 };
 const smooth = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
-// How far the knees bend on a seat (radians); on the floor they stay straight
-const SIT_KNEE = 0.68;
 // Where the head sits on the body
 const HEAD_Y = 0.82;
 const bump = (x, a, b) => (x <= a || x >= b ? 0 : Math.sin((Math.PI * (x - a)) / (b - a)));
@@ -101,8 +102,17 @@ export class Kid {
   constructor(look) {
     this.root = new THREE.Group();
     this.root.userData.kid = look?.id || true; // a character (for tools and tests that walk the scene)
+    // The body hangs in the rig, which lifts it onto its legs when the kid stands (see update)
+    this.rig = new THREE.Group();
+    this.root.add(this.rig);
     this.body = new THREE.Group();
-    this.root.add(this.body);
+    this.rig.add(this.body);
+    // The two feet while walking: where each is planted (in the space the kid moves in) or how far its
+    // swing has got, and where it is now in the kid's own space
+    this.feet = [0, 1].map(() => ({ on: true, px: 0, pz: 0, lx: 0, ly: 0, lz: 0, sx: 0, sz: 0, c: 0, t: 0, own: false, pitch: 0, solved: false }));
+    this.gaitOn = false;
+    this.footSep = 0;
+    this.frames = 0;
     this.walkPhase = 0;
     this.walkAmount = 0;
     this.blinkTimer = 2 + Math.random() * 2;
@@ -157,6 +167,7 @@ export class Kid {
   // - see-through pieces with the same material settings (the cheeks) into one mesh.
   // Moving pieces (torso, mouth, eyes) stay as they are. Set autoBatch to redo it after setLook.
   batch() {
+    if (!this.sized) this.sizeLegs();
     const joints = [...(this.knees || []), ...(this.elbows || []), ...(this.ankles || [])];
     const moving = new Set([this.torso, this.mouth, this.carryAnchor, this.head, this.blob, ...this.legs, ...this.arms, ...joints, ...this.eyes, ...this.tails.map((t) => t.pivot), ...this.skirts.map((s) => s.pivot)]);
     const parts = [this.body, this.head, ...this.legs, ...this.arms, ...joints, ...this.eyes, ...this.tails.map((t) => t.pivot), ...this.skirts.map((s) => s.pivot)];
@@ -246,6 +257,8 @@ export class Kid {
         part.add(out);
       }
     }
+    // The shoes skip the shadow pass: the round shadow under the kid covers where theirs would fall
+    for (const a of this.ankles || []) for (const o of a.children) if (o.isMesh) o.castShadow = false;
     this.batched = true;
     for (const o of this.head.children) if (!this.ownHead.has(o) && o.userData.batched) this.ownHead.add(o);
     this.headCount = this.head.children.length;
@@ -274,6 +287,11 @@ export class Kid {
     this.bagOverHair = bag && ['long', 'wavy', 'halfup'].includes(L.hairstyle) ? 0.15 + hoodPush : 0;
     this.backPush = (bag && !this.bagOverHair ? 0.06 : 0) + hoodPush;
 
+    // Leg length: grown-up legs unless the look says otherwise (look.legs: the extra over a child's legs).
+    // A kid a place scales down is a child and gets a child's legs on its first update (sizeLegs).
+    this.legAuto = typeof L.legs !== 'number';
+    this.leg = legSpec(this.legAuto ? LEG_EXTRA : L.legs);
+    this.sized = false;
     // Legs, torso, arms and clothes (sets legs, arms, torso, skirts, armRest)
     buildBody(this, L, F);
 
@@ -303,6 +321,11 @@ export class Kid {
     // prop a place puts in a hand (a cup, a racket) keeps that arm straight and stays in the hand
     settleLimbs(this);
     for (const limb of [...this.legs, ...this.arms]) limb.traverse((o) => o !== limb && (o.userData.own = true));
+
+    // On the two players every piece of the body and the limbs casts a shadow with the piece it sits on
+    // (buttons, laces, a watch), so code that merges a kid's pieces by their shadow flags gets one mesh
+    // for each part and not two. Their shadows fall inside the bigger ones. The face keeps its own flags.
+    if (this.hi) for (const o of B.children) if (o !== this.head) o.traverse((m) => m.isMesh && (m.castShadow = true));
 
     // What the head holds now; a hat a place adds later hides the kid's own headwear (see checkHats)
     this.ownHead = new Set(this.head.children);
@@ -358,14 +381,34 @@ export class Kid {
   // speed: ground speed; air: height above ground; turnRate: rad/s
   update(dt, t, speed = 0, air = 0, turnRate = 0) {
     if (this.head.children.length !== this.headCount) this.checkHats();
+    this.frames++;
+    if (!this.sized) this.sizeLegs();
     const pose = this.pose;
     const standing = pose === 'stand';
     const grounded = air <= 0.01;
+    const leg = this.leg;
+    // The body rides on its legs. Standing, it is lifted by what the legs have over the short legs the game
+    // began with, so the feet are on the ground; on a seat, a saddle or a bed the hips stay where the place
+    // put them, and the longer legs fold or reach from there
+    const liftTo = standing || pose === 'ski' || pose === 'scoot' ? leg.ext : 0;
+    const eased = this.frames > 1 && (standing || pose === 'swim') && (this.liftPose === 'stand' || this.liftPose === 'swim');
+    this.rig.position.y = eased ? damp(this.rig.position.y, liftTo, 12, dt) : liftTo;
+    this.liftPose = pose;
     const moving = clamp(speed / 4.5, 0, 1.4);
     this.walkAmount = damp(this.walkAmount, !standing ? 0 : grounded ? moving : 0.2, 10, dt);
-    this.walkPhase += dt * (4.4 + speed * 2.6);
+    // How fast the legs turn over on foot: a planted foot covers no more ground than the legs can reach,
+    // so the strides come quicker the faster the kid goes (see walkFeet). Other poses keep their own beat.
+    const gd = 0.22 + 0.4 * Math.exp(-speed / 2.6); // the share of a stride each foot is on the ground
+    const reach = leg.len * 0.47;
+    const cadence = Math.max(1.5 + 0.12 * speed, (speed * gd) / (2 * reach)); // strides a second
+    this.walkPhase += dt * (standing ? cadence * Math.PI * 2 : 4.4 + speed * 2.6);
     if (this.emoteType && moving > 0.2) this.emoteType = null;
+    // On foot the legs are placed by walkFeet at the end; sg: which foot is ahead (+ the left), for the
+    // arms and the shoulders to swing against
+    const gait = standing && grounded && !this.emoteType && this.flip <= 0;
+    if (!gait) this.gaitOn = false;
     const s = Math.sin(this.walkPhase);
+    const sg = this.gaitOn ? this.footSep : -s;
     const w = this.walkAmount;
     const B = this.body;
     const [legL, legR] = this.legs;
@@ -396,14 +439,14 @@ export class Kid {
     // Base walk pose: the legs swing from the hips, which turn a little with each stride while the
     // shoulders turn the other way; the body bobs, leans into its speed and into a turn
     const stride = (0.72 + 0.14 * run) * w;
-    const twist = standing ? -s * (0.09 + 0.05 * run) * w : 0;
-    const hipTurn = standing ? s * 0.13 * w - twist : 0;
+    const twist = standing ? sg * (0.09 + 0.05 * run) * w : 0;
+    const hipTurn = standing ? -sg * 0.13 * w - twist : 0;
     const sway = idle ? Math.sin(t * 0.55 + this.swayPhase) * idle : 0;
     legL.rotation.set(s * stride, -twist, -sway * 0.03);
     legR.rotation.set(-s * stride, -twist, -sway * 0.03);
     legL.position.z = -0.1 * Math.sin(hipTurn);
     legR.position.z = 0.1 * Math.sin(hipTurn);
-    B.position.set(sway * 0.012 - s * 0.008 * w, Math.abs(c) * 0.06 * w - land * 0.06, 0);
+    B.position.set(sway * 0.012 + sg * 0.008 * w, (gait ? 0 : Math.abs(c) * 0.06 * w) - land * (0.06 + 0.2 * leg.ext), 0);
     // Walk lean is kept apart from the body rotation, so a flip or a bow never carries into the next frame
     this.lean = damp(this.lean || 0, (0.1 + 0.1 * run) * w, 8, dt);
     this.roll = damp(this.roll || 0, standing && grounded ? clamp(-turnRate * 0.045, -0.16, 0.16) * Math.min(1, w * 1.6) : 0, 6, dt);
@@ -411,7 +454,7 @@ export class Kid {
     const breathe = Math.sin(t * 2.2) * 0.012;
     this.torso.scale.set(1 + breathe * 0.5, 1 + breathe, 1 + breathe * 0.5);
     // The arms swing against the legs, wider and with the elbows out a little at a run
-    const swingA = -s * (0.6 + 0.3 * run) * w;
+    const swingA = sg * (0.6 + 0.3 * run) * w;
     const rest = (this.armRest ?? 0.18) + 0.08 * run * w + Math.sin(t * 1.1 + this.swayPhase) * 0.012 * idle; // wider for full skirts, so the hands hang outside them
     armL.rotation.set(swingA, 0, damp(armL.rotation.z, rest, 10, dt));
     armR.rotation.set(-swingA, 0, damp(armR.rotation.z, -rest, 10, dt));
@@ -426,8 +469,8 @@ export class Kid {
     const fold = 0.55 + 0.45 * run;
     J.kL = w * (0.08 + fold * Math.max(0, -c)) + land * 0.9;
     J.kR = w * (0.08 + fold * Math.max(0, c)) + land * 0.9;
-    J.eL = -(0.12 + w * (0.2 + 0.75 * run) + 0.3 * w * Math.max(0, s));
-    J.eR = -(0.12 + w * (0.2 + 0.75 * run) + 0.3 * w * Math.max(0, -s));
+    J.eL = -(0.12 + w * (0.2 + 0.75 * run) + 0.3 * w * Math.max(0, -sg));
+    J.eR = -(0.12 + w * (0.2 + 0.75 * run) + 0.3 * w * Math.max(0, sg));
     J.ezL = J.ezR = J.eyL = J.eyR = 0;
     J.aL = 0.5 * w * Math.max(0, -c) * s;
     J.aR = -0.5 * w * Math.max(0, c) * s;
@@ -437,7 +480,7 @@ export class Kid {
       J.aL = J.aR = 0.5;
       J.flat = 0;
     }
-    if (land) {
+    if (land && !gait) {
       legL.rotation.x -= land * 0.45;
       legR.rotation.x -= land * 0.45;
     }
@@ -464,8 +507,7 @@ export class Kid {
       B.rotation.x = pose === 'ride' ? 0.08 : -0.05;
       // On a seat the lower legs hang down a little (not on the floor); riding they wrap the horse's sides;
       // the hands rest on the lap, the wheel or the reins
-      const seat = this.root.matrixWorld.elements[13];
-      J.kL = J.kR = pose === 'ride' ? 0.85 : pose === 'drive' ? 0.6 : SIT_KNEE * smooth((seat - 0.05) / 0.15);
+      J.kL = J.kR = pose === 'ride' ? 0.85 : pose === 'drive' ? 0.6 : 0;
       J.eL = J.eR = pose === 'sit' ? -0.5 : pose === 'ride' ? -0.35 : -0.15;
     } else if (pose === 'sleep') {
       armL.rotation.set(0, 0, 0.12);
@@ -511,7 +553,7 @@ export class Kid {
       const tuck = clamp(speed / 10, 0, 1);
       legL.rotation.set(-0.35 - tuck * 0.25, 0, 0.04);
       legR.rotation.set(-0.35 - tuck * 0.25, 0, -0.04);
-      B.position.y = -0.06 - tuck * 0.05;
+      B.position.y = -(0.06 + tuck * 0.05) * (1 + 2.4 * leg.ext);
       B.rotation.set(0.22 + tuck * 0.2, 0, clamp(-turnRate * 0.12, -0.35, 0.35));
       armL.rotation.set(-0.55 + Math.sin(t * 3) * 0.05, 0, 0.35);
       armR.rotation.set(-0.55 - Math.sin(t * 3) * 0.05, 0, -0.35);
@@ -699,6 +741,109 @@ export class Kid {
       this.mouth.scale.set(1, 1, 1);
     }
 
+    // Squash and stretch (taller on the way up in a jump)
+    this.squash = damp(this.squash, 1, 12, dt);
+    const sq = this.squash * (1 + 0.07 * rise);
+    B.scale.set(1 / Math.sqrt(sq), sq, 1 / Math.sqrt(sq));
+
+    // Legs. The pose above turned the hips and bent the knees as the short legs had them; here the legs are
+    // placed for the length they have: planted feet on foot, feet on the floor from a seat, feet where the
+    // pedals are, and never under the ground. A leg a place fixed something to (skates) stays straight.
+    const F = this.feet;
+    const stiffL = this.legProps(0);
+    const stiffR = this.legProps(1);
+    if (!standing) legL.position.z = legR.position.z = 0;
+    F[0].solved = F[1].solved = false;
+    F[0].flat = F[1].flat = 1;
+    // The body is lifted onto its legs, and it still leans and bows about its feet as it did on short
+    // legs, not about a point in mid air (a flip turns about the waist, as it always did)
+    const lifted = this.rig.position.y;
+    if (lifted > 0 && this.flip <= 0) {
+      const th = B.rotation.x;
+      const tilt = gait ? th : clamp(th, -0.2, 0.2);
+      if (tilt === th) {
+        _v.set(0, lifted, 0).applyEuler(B.rotation);
+        B.position.x += _v.x;
+        B.position.y += _v.y - lifted;
+        B.position.z += _v.z;
+      } else {
+        // A deep bow bends at the hips: the legs stay nearly upright under them
+        const up = HIP_Y + lifted;
+        _v.set(0, HIP_Y, 0).applyEuler(B.rotation);
+        B.position.x -= _v.x;
+        B.position.y += up * Math.cos(tilt) - lifted - _v.y;
+        B.position.z += up * Math.sin(tilt) - _v.z;
+        legL.rotation.x -= th - tilt;
+        legR.rotation.x -= th - tilt;
+      }
+    }
+    if (gait) this.walkFeet(dt, speed, gd, cadence, reach, stiffL, stiffR);
+    else {
+      B.updateMatrix();
+      _inv.copy(B.matrix).invert();
+      const rigY = this.rig.position.y;
+      const T = leg.T;
+      const S = leg.S;
+      for (let i = 0; i < 2; i++) {
+        if (i ? stiffR : stiffL) continue;
+        const f = F[i];
+        const hip = this.legs[i];
+        const k0 = i ? J.kR : J.kL;
+        f.pitch = 0;
+        if (pose === 'sit') {
+          // The floor under the seat, in the kid's own space. Not known on the very first frame (a kid a
+          // place poses once and leaves): then the legs hang as from a chair.
+          const floor = this.frames > 1 ? -this.root.matrixWorld.elements[13] / (this.root.scale.y || 1) : -9;
+          if (floor > -0.06) continue; // sitting on the ground: legs out in front, as the pose set them
+          _v.copy(hip.position).applyMatrix4(B.matrix);
+          const hx = _v.x;
+          const hy = _v.y;
+          const hz = _v.z;
+          const H = hy - floor - ANKLE_UP; // from the hip down to an ankle whose foot is on the floor
+          // The thighs slope down from the seat only as far as it takes for the feet to rest on the floor
+          // with the shins upright; a little further and the toes rest; any further and the legs hang
+          let a = (H - S) / T;
+          let y = floor + ANKLE_UP;
+          let z = 0;
+          if (a <= 0.62) {
+            a = Math.asin(Math.max(0.05, a));
+            const up = H - T * Math.sin(a);
+            z = Math.sqrt(Math.max(0, S * S - up * up));
+          } else if (this.ankles[i] && (H - 0.05 - S) / T <= 0.62) {
+            a = Math.asin((H - 0.05 - S) / T);
+            y += 0.05;
+            f.pitch = 0.5;
+          } else {
+            a = 0.2;
+            y = hy - T * Math.sin(a) - S * Math.cos(0.15);
+            z = S * Math.sin(0.15);
+            f.pitch = 0.35;
+          }
+          _v.set(hx, y, hz + T * Math.cos(a) + z).applyMatrix4(_inv);
+          this.solveLeg(i, _v.x, _v.y, _v.z);
+        } else if (pose === 'drive' || pose === 'bike') {
+          // The pedals are where they were: the ankle goes where the short leg put it (a little further
+          // and lower at the wheel), and the longer leg folds, knees up
+          const th = hip.rotation.x;
+          const far = pose === 'drive' ? 0.3 * leg.ext : 0;
+          this.solveLeg(i, hip.position.x, hip.position.y - LEG0.T * Math.cos(th) - LEG0.S * Math.cos(th + k0) - far * 0.4, hip.position.z - LEG0.T * Math.sin(th) - LEG0.S * Math.sin(th + k0) + far);
+          f.flat = 0.45;
+        } else if (pose === 'ski') {
+          // Both skis stay on the snow under the hips
+          _v.copy(hip.position).applyMatrix4(B.matrix);
+          _v.set(_v.x, ANKLE_UP - rigY, _v.z + 0.05).applyMatrix4(_inv);
+          this.solveLeg(i, _v.x, _v.y, _v.z);
+        } else if (standing && grounded && this.flip <= 0) {
+          // A dance or a bow: a foot the move would push under the ground stays on it, and the knee bends
+          this.ankleAt(i, k0, _v);
+          if (_v.y < ANKLE_UP - 0.004) {
+            _v.set(_v.x, ANKLE_UP - rigY, _v.z).applyMatrix4(_inv);
+            this.solveLeg(i, _v.x, _v.y, _v.z);
+          }
+        }
+      }
+    }
+
     // Head: it stays level and looks ahead while the shoulders turn under it; standing still it looks up
     // at the camera, and glances around now and then (at the other one of the two when they are near)
     if (idle > 0.5) {
@@ -759,32 +904,44 @@ export class Kid {
       const bwd = Math.max(0, legL.rotation.x, legR.rotation.x);
       const spread = Math.max(Math.abs(legL.rotation.z), Math.abs(legR.rotation.z));
       this.skirtFlare = damp(this.skirtFlare || 0, Math.max(fwd, bwd) * 0.2 + spread * 0.5, 14, dt);
-      this.skirtUp = damp(this.skirtUp || 0, smooth((Math.max(fwd, bwd * 0.6, spread * 2.2) - 0.45) / 0.7), 10, dt);
+      // On long legs a skirt or a robe lets the legs swing under it, opening out a little, and rides up to
+      // the lap only for a high knee or a seat; on a child's short legs it lifts sooner
+      const lifted = Math.max(fwd, bwd * 0.6, spread * 2.2);
+      const tall = leg.ext > 0.1;
+      this.skirtUp = damp(this.skirtUp || 0, tall ? smooth((lifted - 0.9) / 0.4) : smooth((lifted - 0.45) / 0.7), 10, dt);
       const sway = Math.sin(this.walkPhase) * 0.03 * w - clamp(turnRate * 0.015, -0.06, 0.06);
       for (const sk of this.skirts) {
-        const k = sk.long ? 1 : 0.6;
+        const k = sk.long ? (tall ? 1.6 : 1) : sk.knee ? 1 : 0.6;
         const f = 1 + Math.min(0.5, this.skirtFlare * k);
-        const sy = sk.long ? 1 - (1 - sk.seatY) * this.skirtUp : 1 - Math.min(0.14, fwd * 0.08);
+        const sy = sk.long || sk.knee ? 1 - (1 - sk.seatY) * this.skirtUp : 1 - Math.min(0.14, fwd * 0.08);
         sk.pivot.scale.set(f, sy, f);
         sk.pivot.rotation.set(Math.sin(this.walkPhase * 2) * 0.02 * w, 0, sway);
       }
     }
 
-    // Knees, ankles and elbows: what the pose set, kept straight on a limb holding a prop a place gave it
+    // Knees, ankles and elbows: what the pose set (or the leg work above), kept straight on a limb holding
+    // a prop a place gave it
     if (this.knees) {
-      if (!standing) legL.position.z = legR.position.z = 0;
       for (let i = 0; i < 2; i++) {
         const kn = this.knees[i];
         const el = this.elbows[i];
         const an = this.ankles?.[i];
-        const stiff = kn ? this.limbHasProps(this.legs[i], kn) : true;
-        if (kn) kn.rotation.x = stiff ? 0 : clamp(i ? J.kR : J.kL, 0, 2.1);
+        const f = F[i];
+        const stiff = i ? stiffR : stiffL;
+        if (kn && !f.solved) kn.rotation.x = stiff ? 0 : clamp(i ? J.kR : J.kL, 0, 2.7);
         if (an) {
-          // The sole stays level with the ground while the shin is near upright (standing, walking); the
-          // further the leg is lifted (a kick, a seat) the more the foot just hangs from it
           const shin = this.legs[i].rotation.x + (kn ? kn.rotation.x : 0);
-          const hang = smooth((Math.abs(shin) - 0.55) / 0.7);
-          an.rotation.x = stiff ? 0 : clamp(-shin * (1 - 0.6 * hang) * J.flat + (i ? J.aR : J.aL), -0.75, 0.85);
+          if (f.solved) {
+            // A placed foot: the sole level with the ground (less so on a pedal), plus the roll of a step
+            an.rotation.x = clamp(-(B.rotation.x + shin) * f.flat + f.pitch, -1.3, 1.3);
+            an.rotation.y = gait ? -B.rotation.y : 0;
+          } else {
+            // The sole stays level with the ground while the shin is near upright; the further the leg is
+            // lifted (a kick, a saddle) the more the foot just hangs from it
+            const hang = smooth((Math.abs(shin) - 0.55) / 0.7);
+            an.rotation.x = stiff ? 0 : clamp(-shin * (1 - 0.6 * hang) * J.flat + (i ? J.aR : J.aL), -0.75, 0.85);
+            an.rotation.y = 0;
+          }
         }
         if (el) {
           const held = this.limbHasProps(this.arms[i], el);
@@ -794,11 +951,6 @@ export class Kid {
         }
       }
     }
-
-    // Squash and stretch (taller on the way up in a jump)
-    this.squash = damp(this.squash, 1, 12, dt);
-    const sq = this.squash * (1 + 0.07 * rise);
-    B.scale.set(1 / Math.sqrt(sq), sq, 1 / Math.sqrt(sq));
 
     this.blob.visible = standing;
     this.blob.scale.setScalar(1 - Math.min(0.6, air * 0.35));
@@ -1050,6 +1202,175 @@ export class Kid {
     this.glancePitch = pitch;
   }
 
+  // A kid the place scaled down is a child, and children keep short legs: the legs, shorts and skirts are
+  // made again at the child's size. Checked once, on the first update or batch, when the scale is known.
+  sizeLegs() {
+    this.sized = true;
+    const sc = this.root.scale.y;
+    if (!this.legAuto || sc >= 0.93) return;
+    const ext = LEG_EXTRA * smooth((sc - 0.74) / 0.19);
+    if (Math.abs(ext - this.leg.ext) < 0.01) return;
+    this.refit(legSpec(ext));
+    if (this.batched) this.batch();
+  }
+
+  // Bend leg i so its ankle is at (x, y, z) in the body's space: the hip turns (forward and sideways) and
+  // the knee bends, always forward. A leg a place fixed something to stays straight and only points there.
+  solveLeg(i, x, y, z, stiff = false) {
+    const hip = this.legs[i];
+    const T = this.leg.T;
+    const S = this.leg.S;
+    const dx = x - hip.position.x;
+    const dy = y - hip.position.y;
+    const dz = z - hip.position.z;
+    const D = Math.hypot(dx, dy, dz) || 1e-6;
+    const Dc = stiff ? T + S : clamp(D, Math.abs(T - S) + 0.03, (T + S) * 0.999);
+    const k = stiff ? 0 : Math.acos(clamp((Dc * Dc - T * T - S * S) / (2 * T * S), -1, 1));
+    // The ankle in the leg's own frame, with that knee bend
+    const yl = -T - S * Math.cos(k);
+    const zl = -S * Math.sin(k);
+    const q = Dc / D;
+    const side = Math.asin(clamp((dx * q) / -yl, -0.9, 0.9));
+    let fwd = Math.atan2(dz * q, dy * q) - Math.atan2(zl, yl * Math.cos(side));
+    if (fwd > Math.PI) fwd -= Math.PI * 2;
+    if (fwd < -Math.PI) fwd += Math.PI * 2;
+    hip.rotation.set(fwd, 0, side);
+    this.knees[i].rotation.x = k;
+    this.feet[i].solved = true;
+  }
+
+  // Where leg i's ankle is in the kid's own space, from how the leg is turned now (knee bend k)
+  ankleAt(i, k, out) {
+    const hip = this.legs[i];
+    out.set(0, -this.leg.T - this.leg.S * Math.cos(k), -this.leg.S * Math.sin(k)).applyEuler(hip.rotation).add(hip.position).applyMatrix4(this.body.matrix);
+    out.y += this.rig.position.y;
+    return out;
+  }
+
+  // Walking and running with planted feet. Each foot is either planted (it stays on its spot on the ground
+  // while the body passes over it) or swinging to its next spot; the body rides at a height the planted
+  // leg can reach, and the legs are then bent to reach the feet. A foot's spot is kept in the space the
+  // kid moves in, so it holds whatever speed the place gives the kid. gd: the share of a stride a foot is
+  // on the ground; cadence: strides a second; reach: how far ahead of the hips a foot lands at most.
+  walkFeet(dt, speed, gd, cadence, reach, stiffL, stiffR) {
+    const B = this.body;
+    const leg = this.leg;
+    const F = this.feet;
+    const root = this.root;
+    const sc = root.scale.x || 1;
+    const yaw = root.rotation.y;
+    const cy = Math.cos(yaw);
+    const sy = Math.sin(yaw);
+    const rx = root.position.x;
+    const rz = root.position.z;
+    const first = !this.gaitOn;
+    this.gaitOn = true;
+    // A kid walking on the spot (a preview, a wall) has the ground moved under it instead
+    const want = speed * dt * sc;
+    const mx = first ? 0 : rx - this.lastX;
+    const mz = first ? 0 : rz - this.lastZ;
+    const still = mx * mx + mz * mz < 0.09 * want * want;
+    this.lastX = rx;
+    this.lastZ = rz;
+    const sweep = speed > 0.03 ? (speed * gd) / cadence : 0; // the ground a planted foot covers
+    const ph = (((this.walkPhase / (Math.PI * 2)) % 1) + 1) % 1;
+    const go = smooth(speed / 0.9);
+    const runK = smooth((0.5 - gd) / 0.14);
+    const rigY = this.rig.position.y;
+    B.updateMatrix();
+    let drop = 0;
+    let planted = 0;
+    for (let i = 0; i < 2; i++) {
+      const f = F[i];
+      const x0 = (i ? -0.1 : 0.1) * (1 - 0.3 * runK); // feet land nearer the middle at a run
+      const c = (ph + i * 0.5) % 1;
+      // The hips, which lean ahead of the feet
+      _v.copy(this.legs[i].position).applyMatrix4(B.matrix);
+      const hx = _v.x;
+      const hy = _v.y + rigY;
+      const hz = _v.z;
+      const zc = hz + 0.02 * go;
+      if (first) {
+        // Start in step with the stride
+        f.on = c < gd;
+        f.own = false;
+        f.lx = f.sx = x0;
+        f.lz = zc + (f.on ? sweep * (0.5 - c / gd) : -sweep / 2);
+        f.sz = f.lz;
+        f.px = rx + sc * (f.lx * cy + f.lz * sy);
+        f.pz = rz + sc * (-f.lx * sy + f.lz * cy);
+      } else if (f.on) {
+        if (still) {
+          f.px -= sy * want;
+          f.pz -= cy * want;
+        }
+        const dx = (f.px - rx) / sc;
+        const dz = (f.pz - rz) / sc;
+        f.lx = dx * cy - dz * sy;
+        f.lz = dx * sy + dz * cy;
+        // Lift off when its share of the stride is over, or when it was left too far from the hips
+        const due = f.c < gd && c >= gd;
+        const far = f.lz - zc < -reach * 1.3 || f.lz - zc > reach * 1.7 || Math.abs(f.lx - x0) > 0.2;
+        if ((due || far) && (go > 0.05 || Math.hypot(f.lx - x0, f.lz - zc) > 0.02)) {
+          f.on = false;
+          f.own = !due;
+          f.t = 0;
+          f.sx = f.lx;
+          f.sz = f.lz;
+        }
+      }
+      if (!f.on) {
+        // Swing to the next spot, in step with the stride (or on its own clock after an early lift)
+        f.t += (dt * cadence) / (1 - gd);
+        const u = f.own ? f.t : c >= gd ? (c - gd) / (1 - gd) : 1;
+        if (u >= 1) {
+          f.on = true;
+          f.lx = x0;
+          f.lz = zc + sweep * (0.5 - (!f.own && c < gd ? c / gd : 0));
+          f.px = rx + sc * (f.lx * cy + f.lz * sy);
+          f.pz = rz + sc * (-f.lx * sy + f.lz * cy);
+        } else {
+          const e = u * u * (3 - 2 * u);
+          const tz = zc + sweep / 2;
+          const far = Math.hypot(f.sx - x0, f.sz - tz);
+          f.lx = f.sx + (x0 - f.sx) * e;
+          f.lz = f.sz + (tz - f.sz) * e;
+          // The foot lifts, more at a run, and at least a little for any step it takes
+          const arc = Math.sin(Math.PI * Math.pow(u, 0.8));
+          f.ly = (go * (0.03 + 0.09 * runK + 0.07 * leg.ext) + Math.min(0.05, far * 0.3)) * arc;
+          f.pitch = (0.75 * (1 - u) - 0.35 * u) * arc * go;
+        }
+      }
+      if (f.on) {
+        f.ly = 0;
+        f.pitch = 0;
+        planted++;
+        // How high the hips can ride over this foot with the leg all but straight
+        const lm = leg.len * 0.992;
+        drop = Math.min(drop, ANKLE_UP + Math.sqrt(Math.max(0.0004, lm * lm - (f.lx - hx) * (f.lx - hx) - (f.lz - hz) * (f.lz - hz))) - hy);
+      }
+      f.c = c;
+    }
+    // The body's height through the stride: walking, it rises over each planted foot; running, it sinks on
+    // the planted leg and flies between steps
+    const lm = leg.len * 0.992;
+    const ext = Math.sqrt(Math.max(0.0004, lm * lm - sweep * sweep * 0.25)) - leg.len;
+    const hh = (ph % 0.5) / 0.5;
+    const fly = gd < 0.5 && hh >= 2 * gd;
+    const runY = fly ? ext + (0.03 + 0.06 * leg.ext) * Math.sin((Math.PI * (hh - 2 * gd)) / (1 - 2 * gd)) : ext - (0.03 + 0.05 * leg.ext) * Math.sin((Math.PI * hh) / Math.min(1, 2 * gd));
+    let rideY = drop + (runY - drop) * runK * go;
+    if (planted) rideY = Math.min(rideY, drop);
+    B.position.y += rideY;
+    B.updateMatrix();
+    _inv.copy(B.matrix).invert();
+    for (let i = 0; i < 2; i++) {
+      const f = F[i];
+      _v.set(f.lx, ANKLE_UP + f.ly - rigY, f.lz).applyMatrix4(_inv);
+      this.solveLeg(i, _v.x, _v.y, _v.z, i ? stiffR : stiffL);
+    }
+    this.footSep = clamp((F[0].lz - F[1].lz) / (sweep + 0.1), -1, 1) * go;
+  }
+
   // What the eyes show: 0 open, 1 shut, 2 smiling arcs (each eye has a hidden stroke for both, see
   // buildFeatures). Code in places used to close an eye by squashing it (eye.scale.y under 0.5): that
   // still works, it shows the shut eye. The squash is undone here every frame, as it always was.
@@ -1091,6 +1412,27 @@ export class Kid {
   handWorld(i, out = new THREE.Vector3()) {
     const e = this.elbows?.[i];
     return e ? e.localToWorld(out.set(0, -0.28 - e.position.y, 0)) : this.arms[i].localToWorld(out.set(0, -0.28, 0));
+  }
+
+  // The same for a leg. What a place hangs on a leg was placed for the short legs (skates under the foot, a
+  // plaster on the shin): it is moved, once, to the same spot on the leg as it is now.
+  legProps(i) {
+    const limb = this.legs[i];
+    const j = this.knees[i];
+    let has = false;
+    for (const c of limb.children) {
+      if (c === j || c.userData.own) continue;
+      has = true;
+      if (c.userData.legFit) continue;
+      c.userData.legFit = true;
+      const { T, S, ext } = this.leg;
+      // Where it sits: its own height, or that of what it holds when it is a group at the hip
+      const y = Math.abs(c.position.y) < 1e-4 && c.children.length ? c.children[0].position.y : c.position.y;
+      const to = y > -LEG0.T ? (y * T) / LEG0.T : y > -(LEG0.T + LEG0.S) ? -T + ((y + LEG0.T) * S) / LEG0.S : y - ext;
+      c.position.y += to - y;
+    }
+    for (const c of j.children) if (!c.userData.own) has = true;
+    return has;
   }
 
   // A place put something on this limb (a prop in the hand, skates, a plaster): the joint stays straight

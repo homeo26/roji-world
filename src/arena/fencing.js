@@ -45,6 +45,10 @@ export default {
   id: 'fencing',
   title: 'Fencing Duel',
   tagline: 'First to 5 touches',
+  how: 'First to 5 touches wins. Parry when the other blade flashes, then lunge.',
+  keys: 'A and D or arrows move, E lunges, Space parries',
+  touch: 'The stick moves, Lunge and Parry are buttons',
+  goal: 'Win by three touches or more for three stars, any win for two',
 
   async start(ctx) {
     const { scene, camera, hud, input, sound, fx, looks } = ctx;
@@ -165,7 +169,7 @@ export default {
     const recs = []; // host: every attack in flight { by, n, th (when it lands), st, rip }
     const rem = { acts: [], cur: null, par: null, ovr: null }; // the other fencer, replayed from their device
 
-    let phase = link.inRoom ? 'wait' : 'intro'; // wait | sync | intro | ready | play | point | over
+    let phase = 'wait'; // wait | sync | intro | ready | play | point | over (alone, the salute waits for the start card)
     let phaseT = 0;
     let clock = 0;
     let scorer = null;
@@ -745,6 +749,8 @@ export default {
         win,
         score: me.score,
         opp: them.score,
+        stars: win ? (me.score - them.score >= 3 ? 3 : 2) : 1,
+        best: { value: me.score - them.score, text: `${win ? 'Won' : 'Lost'} ${me.score} to ${them.score}` },
         title: win ? `${me.name} wins the duel!` : `${them.name} wins the duel`,
         text: win
           ? `Final score ${me.score} to ${them.score}. Duels won: ${n}. ${them.name} sends a big heart.`
@@ -846,8 +852,9 @@ export default {
         dist *= wide ? 0.94 : 0.86;
       }
       if (phase === 'over') dist = clamp((sep + 3.6) / 2 / tanH, 4.6, 9);
+      // (wide: aim higher, so the club sign over the scoreboard is whole and the piste sits low, between the thumbs)
       const want = new THREE.Vector3(mid, 1.3, dist);
-      const look = new THREE.Vector3(mid, wide ? 1.2 : 0.88, 0);
+      const look = new THREE.Vector3(mid, wide ? 1.45 : 0.88, 0);
       if (phase === 'intro' || phase === 'wait' || phase === 'sync') {
         const k = phase === 'intro' ? easeInOut(clamp(phaseT / 2.8, 0, 1)) : 0;
         want.lerpVectors(new THREE.Vector3(0, 2.8, 9.5), want, k);
@@ -897,6 +904,7 @@ export default {
       return true;
     };
 
+    if (!link.inRoom) hud.ready().then(() => phase === 'wait' && setPhase('intro'));
     // ---------------------------------------------------------------- playing together
     if (link.inRoom) {
       say(link.host ? `Waiting for ${them.name}...` : `Getting ready with ${them.name}...`);

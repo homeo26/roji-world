@@ -49,6 +49,10 @@ export default {
   id: 'pottery',
   title: 'Pottery Wheel',
   tagline: 'Shape it, fire it, glaze it',
+  how: 'Shape the clay to match the outline, fire it, then pick a glaze and a pattern.',
+  keys: "Drag the clay's edge or top. Arrows shape it too, Enter fires it",
+  touch: "Drag the clay's edge or top to shape it, then tap Fire",
+  goal: 'A 90% match for three stars, a winning match for two',
 
   async start(ctx) {
     const { THREE, scene, camera, hud, input, sound, fx, renderer } = ctx;
@@ -464,6 +468,9 @@ export default {
       ctx.finish({
         win,
         score: pct,
+        stars: pct >= 90 ? 3 : win ? 2 : 1,
+        goal: `A 90% match for three stars, ${WIN_AT}% for two`,
+        best: { value: pct, text: `${pct}% match` },
         title: win ? 'Beautiful pot!' : 'A wobbly treasure',
         text: `${pct}% match with the ${target.name.toLowerCase()}. Your ${look} pot is on the shelf in the Clay Café.${win ? '' : ` ${WIN_AT}% wins.`}${isBest && win ? ' New best!' : ''}<br>${palLine}`,
       });

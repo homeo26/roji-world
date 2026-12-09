@@ -67,6 +67,10 @@ export default {
   id: 'drivinglesson',
   title: 'Driving Lesson',
   tagline: "Abu Sanad's course of eight lessons",
+  how: "Follow Abu Sanad's lesson: drive gently, stop at the lines, park in the bay.",
+  keys: 'Arrows or WASD steer and drive, hold E to brake, Space honks',
+  touch: 'The stick steers and drives, hold Brake to stop, Honk is a button',
+  goal: 'A lesson with no wobbles earns three stars',
 
   async start(ctx) {
     const { scene, camera, hud, input, sound, fx } = ctx;
@@ -612,6 +616,7 @@ export default {
         }
       }
       const after = totalStars(course);
+      ctx.rate({ stars: pass ? stars : 0, best: { text: `${L.title} in ${t} s` } }); // the lesson's own sheet shows the result
       const paint = PAINTS.find((p) => p.need > before && p.need <= after);
       ctx.save(who === 'roji' ? 'course' : 'hcourse', course);
       let lic = null;

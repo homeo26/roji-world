@@ -78,7 +78,8 @@ The town follows the live weather in Amman from [Open-Meteo](https://open-meteo.
 ## Two characters
 
 - **Roji** and **Homama**. Pick one on the start screen, or switch at any time with Tab, Q or the avatar button.
-- The other one follows you. Press H to hold hands and walk together.
+- The other one follows you and keeps close. Press H to hold hands and walk together.
+- When the two are hidden behind a building, they show through as soft silhouettes.
 - **Wardrobe** (C, or the shirt button): haircuts, outfits and colours. Roji has girls' clothes and Homama has boys' clothes. Roji has a doctor's coat with a stethoscope, and Homama has an engineer's hoodie with a badge and headphones.
 - **First steps:** a new player gets a short guide to walking, the action button, jumping and the path. It can be skipped, and it does not show once you have progress.
 - **Journey book** (J, or the book button): every weekend has a page with a picture of the place, its stamp and date, your note and your best game result. Collecting a stamp puts a photo of the moment on the page (it stays on this device).
@@ -92,6 +93,8 @@ The town follows the live weather in Amman from [Open-Meteo](https://open-meteo.
 ## Minigames
 
 All minigames are 3D and you play them as Roji or Homama in the same style as the town.
+
+Every game opens with a start card: what to do, the controls for your device and what three stars take. Each result is rated one to three stars. Your best is kept on this device and shows on the place card, in the games menu and in the journey book.
 
 ![Sixteen of the games: Kart Race, Horse Race, Ski Race, Football, Fencing Duel, Bumper Cars, Splash Gala, The Comet, Roji Land Parade, Harbour Fishing, Leaf Catch, Pottery Wheel, Four in a Row, Driving Lesson, Ghost Train and Ship It!](docs/media/games.jpg)
 

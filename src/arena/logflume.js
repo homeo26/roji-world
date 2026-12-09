@@ -30,6 +30,10 @@ export default {
   id: 'logflume',
   title: 'Log Flume',
   tagline: 'Lean, duck and make a splash',
+  how: 'Lean to catch stars and fruit, duck under the branches and reach up for the balloons.',
+  keys: 'A and D or arrows lean, S or Space ducks, W reaches up',
+  touch: 'The stick leans, Duck and Reach are buttons',
+  goal: 'Catch 78% for three stars, 52% for two',
 
   async start(ctx) {
     const { hud } = ctx;
@@ -813,7 +817,9 @@ function runRide(ctx, course, { prog, flow, dbg, rider, keep, coop = null }) {
       showScore();
     }
     const pct = MAX ? st.gotPts / MAX : 0;
-    const stars = pct >= 0.78 ? 3 : pct >= 0.52 ? 2 : pct >= 0.28 ? 1 : 0;
+    const stars = pct >= 0.78 ? 3 : pct >= 0.52 ? 2 : 1; // the ride itself is one star
+    const good = pct >= 0.28;
+    const best = { text: `${course.name}: ${st.score} points` };
     const old = prog[course.id] || { best: 0, stars: 0 };
     const rec = { best: Math.max(old.best, st.score), stars: Math.max(old.stars, stars) };
     const before = MODES.filter((m) => m.need > 0 && MODES.reduce((s, mm) => s + (prog[mm.id]?.stars || 0), 0) < m.need);
@@ -833,13 +839,14 @@ function runRide(ctx, course, { prog, flow, dbg, rider, keep, coop = null }) {
     if (flow.disposed) return;
     hud.score('');
     const opens = opened.length ? `<br><b>${opened.join(' and ')}</b> ${opened.length > 1 ? 'are' : 'is'} open now.` : '';
-    const title = stars ? `${stars === 1 ? 'One star' : stars === 2 ? 'Two stars' : 'Three stars'}!` : 'What a splash!';
+    const title = good ? `${stars === 1 ? 'One star' : stars === 2 ? 'Two stars' : 'Three stars'}!` : 'What a splash!';
     if (C) {
       // each one's share of the points; the two shares add up to the score both saw
       ctx.finish({
-        win: stars > 0,
+        win: good,
         score: C.here ? C.pts[ctx.me] : st.score,
         stars,
+        best,
         title,
         // (short screens: the card also holds both results, so it keeps to the numbers)
         text: `${photo}${st.score} ${st.score === 1 ? 'point' : 'points'} together${newBest ? ' (a new best!)' : ''}. ${st.got} of ${items.length} caught. ${name(C.steerer)} steered and ${name(C.catcher)} grabbed.${innerHeight > 520 ? `${dry}<br>${line}` : ''}${opens}`,
@@ -847,9 +854,10 @@ function runRide(ctx, course, { prog, flow, dbg, rider, keep, coop = null }) {
       return;
     }
     ctx.finish({
-      win: stars > 0,
+      win: good,
       score: st.score,
       stars,
+      best,
       title,
       text: `${photo}${st.score} ${st.score === 1 ? 'point' : 'points'}${newBest ? ' (a new best!)' : `, best ${rec.best}`}. ${st.got} of ${items.length} caught.${dry}<br>${line}${opens}`,
     });

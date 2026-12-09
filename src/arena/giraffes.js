@@ -29,6 +29,10 @@ export default {
   id: 'giraffes',
   title: 'Leaf Catch',
   tagline: 'Ride Jouri, catch the treats, impress Jodi',
+  how: 'Ride Jouri and catch the leaves and carrots. Jodi marks each of the five rounds out of 10.',
+  keys: 'A and D or the arrows walk, Space hops, S ducks',
+  touch: 'The stick walks, Hop and Duck are buttons',
+  goal: '38 marks out of 50 for three stars, 26 for two',
 
   async start(ctx) {
     const { scene, camera, util, hud, input, sound, fx } = ctx;
@@ -196,7 +200,12 @@ export default {
     }
     hud.buttons({ action: 'Hop', jump: null, extra: [{ id: 'duck', label: 'Duck' }] });
     hud.hint('A and D or the arrows to walk, Space to hop, S to duck');
-    showIntro();
+    // The first round's title and its 3, 2, 1 wait for the start card
+    let waiting = true;
+    hud.ready().then(() => {
+      waiting = false;
+      showIntro();
+    });
 
     function bonk(what) {
       if (S.dizzy > 0) return;
@@ -291,7 +300,7 @@ export default {
     let lastBeep = -1;
     return {
       update(dt, t) {
-        S.k += dt;
+        if (!waiting) S.k += dt;
         const r = R();
         // Phases
         if (S.phase === 'intro') {
@@ -639,7 +648,7 @@ export default {
     function finishGame() {
       S.phase = 'done';
       const total = S.grades.reduce((a, b) => a + b, 0);
-      const starsWon = total >= 38 ? 3 : total >= 26 ? 2 : total >= 14 ? 1 : 0;
+      const starsWon = total >= 38 ? 3 : total >= 26 ? 2 : 1; // five rounds played is one star
       const newBest = S.score > best;
       if (newBest) ctx.save('best', S.score);
       if (starsWon > bestStars) ctx.save('stars', starsWon);
@@ -648,12 +657,13 @@ export default {
         ctx.save('crown', true);
         unlock = '<br><b>Jouri earned the golden leaf crown.</b> She will wear it at the zoo.';
       }
-      const starText = starsWon ? `${starsWon} of 3 stars` : 'No stars yet';
-      const title = starsWon === 3 ? 'Jodi is impressed!' : starsWon === 2 ? 'Very neat!' : starsWon === 1 ? 'A good start!' : 'Jouri is still hungry!';
+      const starText = `${starsWon} of 3 stars`;
+      const title = starsWon === 3 ? 'Jodi is impressed!' : starsWon === 2 ? 'Very neat!' : total >= 14 ? 'A good start!' : 'Jouri is still hungry!';
       ctx.finish({
-        win: starsWon >= 2 ? true : starsWon === 1 ? null : false,
+        win: starsWon >= 2 ? true : total >= 14 ? null : false,
         score: S.score,
         stars: starsWon,
+        best: { value: S.score, text: `${S.score} points` },
         title,
         text: `${meName} and Jouri caught <b>${S.score}</b> points${newBest ? ' (a new best)' : best ? ` (best ${best})` : ''}.<br>Jodi's marks: ${S.grades.join(', ')}. That is ${total} out of 50: <b>${starText}</b>.<br>${partnerName} threw every carrot with love.${unlock}`,
       });

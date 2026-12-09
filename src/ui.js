@@ -5,7 +5,7 @@ import { EMOTES } from './kid.js';
 import { helpHtml } from './ui/help.js';
 import { Guide, guideNeeded } from './ui/guide.js';
 import { sceneSvg } from './ui/scenes.js';
-import { bestOf, loadMemories, photoOf, rememberStamp, rememberPhoto, forgetExcept, stampDate } from './ui/records.js';
+import { bestOf, bestText, starsHtml, starsTotal, loadMemories, photoOf, rememberStamp, rememberPhoto, forgetExcept, stampDate } from './ui/records.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -498,8 +498,8 @@ export class UI {
     if (o.inside && stop.kind !== 'start') btns.push(`<button class="btn ${o.insideLocked ? '' : 'primary'}" data-act="enter">${svgIcon(o.insideLocked ? 'lock' : 'door', 18)} ${esc(o.insideLocked || 'Go inside')}</button>`);
     if (o.ride) btns.push(`<button class="btn primary" data-act="ride">${svgIcon('horse', 18)} Ride the pony</button>`);
     if (station.unlocked || stop.kind) {
-      if (o.games.length === 1) btns.push(`<button class="btn game" data-act="game:${o.games[0].id}">${svgIcon('game', 18)} ${esc(o.games[0].title)}</button>`);
-      else if (o.games.length > 1) btns.push(`<button class="btn game" data-act="games">${svgIcon('game', 18)} Play games <span class="pill">${o.games.length}</span></button>`);
+      if (o.games.length === 1) btns.push(`<button class="btn game" data-act="game:${o.games[0].id}">${svgIcon('game', 18)} ${esc(o.games[0].title)} ${starsHtml(o.games[0].id)}</button>`);
+      else if (o.games.length > 1) btns.push(`<button class="btn game" data-act="games">${svgIcon('game', 18)} Play games <span class="pill">${o.games.length}</span> ${starsTotal(o.games.map((g) => g.id))}</button>`);
     }
     btns.push(`<button class="btn icon ${notes[stop.id] ? 'has' : ''}" data-act="notes" title="Notes" aria-label="Notes">${svgIcon('note', 18)}<span class="btn-t">${notes[stop.id] ? 'Read the note' : 'Write a note'}</span></button>`);
     if (stop.week && o.stamped) btns.push(`<button class="btn ghost" data-act="unstamp" title="Take the stamp off">Unstamp</button>`);
@@ -901,8 +901,8 @@ export class UI {
       <div class="sheet-head"><h3>${svgIcon('game', 22)} ${esc(title)}</h3><button class="round small" data-g="close" aria-label="Close" title="Close">${svgIcon('close', 16)}</button></div>
       <div class="g-list">${games
         .map((g) => {
-          const best = bestOf(g.id);
-          return `<button class="g-tile" data-g="${g.id}"><b>${esc(g.title)}</b><span>${esc(g.tagline)}</span>${best ? `<small>${svgIcon('trophy', 12)} ${esc(best)}</small>` : ''}</button>`;
+          const best = bestText(g.id);
+          return `<button class="g-tile" data-g="${g.id}"><b>${esc(g.title)}</b><span>${esc(g.tagline)}</span><small>${starsHtml(g.id)}${best ? ` ${esc(best)}` : ''}</small></button>`;
         })
         .join('')}</div>
     </div>`;

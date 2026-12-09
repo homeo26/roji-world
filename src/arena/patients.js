@@ -3,7 +3,7 @@ import { kit, C, heartMug } from '../places/hospital/models.js';
 import { STAFF } from '../places/hospital/roster.js';
 import { makePerson } from '../places/hospital/people.js';
 import { buildRooms } from './patients/rooms.js';
-import { createUI, starsHtml } from './patients/ui.js';
+import { createUI } from './patients/ui.js';
 import { Monitor, Board, surgeryPic } from './patients/art.js';
 import { STEPS, NURSE_STEPS, Cursor } from './patients/steps.js';
 import { PEOPLE, CASES, makeShift, caseStars, shiftStars, unlocked, UNLOCKS, HANDOFF, TREATS } from './patients/cases.js';
@@ -26,6 +26,10 @@ export default {
   id: 'patients',
   title: "Dr. Roji's Shift",
   tagline: 'Exams, surgeries and lots of smiles',
+  how: 'Call each patient in, find out what is wrong and give the right care.',
+  keys: 'Click what glows. Each step shows its own keys',
+  touch: 'Tap what glows and follow each step',
+  goal: 'Careful work with few slips on every patient for three stars',
 
   async start(ctx) {
     const { scene, camera, util, hud, input, sound, fx } = ctx;
@@ -910,6 +914,8 @@ export default {
 
     // ---------------------------------------------------------------- the whole shift
     async function run() {
+      await hud.ready(); // the shift begins when the start card is closed
+      if (!alive) return;
       await toRoom('reception', () => {
         place(roji, rooms.reception.spots.roji, -0.9, 'reception');
         if (nurse) place(homama, rooms.reception.spots.roji.clone().add(new THREE.Vector3(0.8, 0, 0.35)), -0.8, 'reception');
@@ -1057,8 +1063,9 @@ export default {
           win: true,
           stars,
           score: points,
+          best: { value: points, text: `${points} points in a shift` },
           title: stars === 3 ? 'Wonderful shift!' : stars === 2 ? 'Great shift!' : 'Shift complete!',
-          text: `${starsHtml(stars)}<br>${list}<br>${points} points${newBest ? ' <b>(new best!)</b>' : ` (best ${best})`}${plaque}${fresh.map((u) => `<br><b style="color:#3fbf9f">New: ${u.name}.</b> ${u.text}`).join('')}${!fresh.length && next ? `<br><small>${next.at - total} more stars to unlock: ${next.name}</small>` : ''}<br>${partner}`,
+          text: `${list}<br>${points} points${newBest ? ' <b>(new best!)</b>' : ` (best ${best})`}${plaque}${fresh.map((u) => `<br><b style="color:#3fbf9f">New: ${u.name}.</b> ${u.text}`).join('')}${!fresh.length && next ? `<br><small>${next.at - total} more stars to unlock: ${next.name}</small>` : ''}<br>${partner}`,
           helped: results.map((x) => x.name),
         }),
       );

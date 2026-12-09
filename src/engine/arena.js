@@ -5,11 +5,23 @@ import { Effects } from '../fx.js';
 import { Car } from '../car.js';
 import { ARENAS } from './manifest.js';
 import { choose, closeChoices } from './choose.js';
+import { readBest, saveBest, saveOwn } from '../ui/records.js';
 
 // Runs a 3D minigame in its own scene, with the same renderer, characters and controls as the town.
 // A game module (src/arena/<id>.js) default-exports:
 //   { id, title, tagline, async start(ctx) -> { update(dt, t), dispose?() } }
 // See ARENA-CONTRACT in the brief for every field of ctx.
+//
+// One loop for every game (the host does it, the game supplies the words and the rating):
+//   start: the module also exports how (what to do, one line), keys and touch (how to control it on a
+//     keyboard and on a phone) and goal (what three stars take). The host shows them on a start card over
+//     the game's own scene. While the card is up the game idles: hud.countdown, hud.choose and hud.ready
+//     wait for it and ctx.input reads as empty. Play again skips the card, and in an online room the same
+//     lines show as a strip instead, so the two players' shared countdown stays in step.
+//   result: ctx.finish({ win, title, text, stars: 1..3, goal?, best?: { value, lower, text } }). The host
+//     shows the stars one by one, keeps the best under roji-arena-<id>-best (src/ui/records.js) and says
+//     so on the card when an earlier best was beaten. A game with levels and its own result panel calls
+//     ctx.rate({ stars, best }) after each level instead.
 // ctx.online: playing together in an online room (src/online/together.js). While the other player plays
 // the same game on their device it is that game's session; otherwise OFFLINE below, so a game can always
 // call it. A game that does nothing special still shares its score badge (hud.score) and its result
@@ -38,6 +50,21 @@ const OFFLINE = (me, partner) => ({
   waitPartner: async () => false,
   cheer() {},
 });
+
+const NO_AXIS = Object.freeze({ x: 0, y: 0, keyboard: false });
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
+const STAR = 'M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z';
+// Three stars, the first n filled
+const stars = (n) => [0, 1, 2].map((i) => `<svg viewBox="0 0 24 24" aria-hidden="true"${i < n ? ' class="on"' : ''}><path d="${STAR}"/></svg>`).join('');
+// A ring of sparks for a new best (the angles are fixed, so it looks the same every time)
+const sparks = () =>
+  `<span class="a-sparks">${[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    .map((i) => {
+      const a = (i / 10) * Math.PI * 2 + 0.3;
+      const r = 60 + (i % 3) * 22;
+      return `<i style="--x:${Math.round(Math.cos(a) * r)}px;--y:${Math.round(Math.sin(a) * r * 0.6 - 30)}px;--c:${['#f7bd3f', '#ef5b6f', '#7fc8a9'][i % 3]};animation-delay:${i * 18}ms"></i>`;
+    })
+    .join('')}</span>`;
 
 const CSS = `
 #arena { position: fixed; inset: 0; z-index: 40; pointer-events: none; font-family: var(--font, 'Fredoka', system-ui, sans-serif); color: #3b2b3f; }
@@ -72,6 +99,39 @@ body.touch #arena .a-btns { display: flex; }
 #arena .a-card .row { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
 #arena .a-card button { border: 0; border-radius: 999px; padding: .7em 1.3em; font: 600 1rem var(--font, system-ui); cursor: pointer; background: #f3e6dc; color: #3b2b3f; }
 #arena .a-card button.primary { background: #ef5b6f; color: #fff; }
+#arena .a-card h2:empty, #arena .a-card p:empty, #arena .a-best:empty, #arena .a-goal:empty { display: none; }
+/* Stars: three on every result card and start card; a filled one pops in */
+#arena .a-stars { display: flex; justify-content: center; gap: 6px; margin: 0 0 6px; }
+#arena .a-stars svg { width: 38px; height: 38px; fill: #eadfd6; stroke: #d9c9bc; stroke-width: 1.2; stroke-linejoin: round; }
+#arena .a-stars svg.on { fill: #f7bd3f; stroke: #dd9a1b; animation: a-star .45s cubic-bezier(.2,1.6,.4,1); }
+#arena .a-stars.small { display: inline-flex; gap: 2px; margin: 0; vertical-align: -3px; }
+#arena .a-stars.small svg { width: 16px; height: 16px; animation: none; }
+@keyframes a-star { from { transform: scale(.2) rotate(-40deg); } 60% { transform: scale(1.3) rotate(6deg); } to { transform: none; } }
+#arena .a-best { position: relative; margin: -6px 0 10px; font-size: .9rem; color: #6a5662; }
+#arena .a-best b { display: inline-block; background: #ef5b6f; color: #fff; border-radius: 999px; padding: 2px 12px; margin-right: 6px; animation: a-star .5s cubic-bezier(.2,1.6,.4,1); }
+#arena .a-goal { margin: -4px 0 14px; font-size: .82rem; color: #8a7480; }
+/* A new best: a few sparks fly out from the stars */
+#arena .a-sparks { position: absolute; left: 50%; top: 0; width: 0; height: 0; pointer-events: none; }
+#arena .a-sparks i { position: absolute; width: 8px; height: 8px; border-radius: 50%; background: var(--c, #f7bd3f); opacity: 0; animation: a-spark .9s ease-out forwards; }
+@keyframes a-spark { from { transform: translate(0, 0) scale(1); opacity: 1; } to { transform: translate(var(--x), var(--y)) scale(.3); opacity: 0; } }
+/* The start card: what to do, how to control it here, what three stars take */
+#arena .a-intro { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(40,24,40,.3); pointer-events: auto; z-index: 49; }
+#arena .a-intro.hidden { display: none; }
+#arena .a-how { background: #fffaf4; border-radius: 26px; padding: 20px 24px 18px; width: min(430px, 88vw); text-align: center; box-shadow: 0 20px 60px rgba(40,20,30,.35); animation: a-in .25s cubic-bezier(.2,1.3,.4,1); }
+@keyframes a-in { from { transform: scale(.92); opacity: 0; } to { transform: none; opacity: 1; } }
+#arena .a-how h2 { margin: 0 0 4px; font-size: 1.5rem; }
+#arena .a-how .how { margin: 0 0 12px; font-size: 1.02rem; line-height: 1.3; }
+#arena .a-how .ctl, #arena .a-how .goal { margin: 0 0 8px; padding: 7px 12px; border-radius: 14px; background: #f6ece4; font-size: .86rem; line-height: 1.3; color: #5d4a56; }
+#arena .a-how .goal { background: none; padding: 0 6px; margin-bottom: 12px; }
+#arena .a-how .ctl:empty, #arena .a-how .goal:empty { display: none; }
+#arena .a-how button { border: 0; border-radius: 999px; padding: .7em 2em; font: 600 1.05rem var(--font, system-ui); cursor: pointer; background: #ef5b6f; color: #fff; min-height: 44px; }
+#arena .a-how button:active { transform: scale(.97); }
+body.arena-intro #arena .a-btns, body.arena-intro #stick, body.arena-intro #joy, body.arena-intro #arena .a-hint, body.arena-intro #arena .a-msg { display: none !important; }
+body.arena-intro #arena .a-top { z-index: 51; } /* the X stays tappable over the start card */
+/* In an online room the start card is a strip that goes away by itself */
+#arena .a-tip { position: absolute; left: 50%; top: calc(max(10px, env(safe-area-inset-top)) + 54px); transform: translateX(-50%); max-width: min(560px, 92vw); background: rgba(255,250,244,.94); border-radius: 16px; padding: 7px 14px; font-size: .86rem; line-height: 1.3; text-align: center; box-shadow: 0 6px 18px rgba(60,30,40,.15); transition: opacity .3s; }
+#arena .a-tip.hidden { opacity: 0; visibility: hidden; }
+@media (prefers-reduced-motion: reduce) { #arena .a-stars svg.on, #arena .a-best b, #arena .a-how { animation: none; } #arena .a-sparks { display: none; } }
 body.arena-result #arena .a-btns, body.arena-result #stick, body.arena-result #joy { display: none !important; }
 body.arena-result #arena { z-index: 48; }
 body.arena-result #arena .a-top { z-index: 51; } /* the X stays tappable over the result card */
@@ -82,6 +142,20 @@ body.arena-result #arena .a-top { z-index: 51; } /* the X stays tappable over th
   #arena .a-card h2 { font-size: 1.3rem; margin-bottom: 4px; }
   #arena .a-card p { font-size: .86rem; margin-bottom: 12px; line-height: 1.3; }
   #arena .a-card button { padding: .6em 1.05em; font-size: .92rem; }
+  #arena .a-stars svg { width: 30px; height: 30px; }
+  #arena .a-stars { margin-bottom: 2px; }
+  /* A long card (a ride photo, five lines of results) scrolls; the two buttons stay at its foot, the photo
+     is kept small, and the score badge steps aside, since the card says the score */
+  #arena .a-card .row { position: sticky; bottom: 0; background: #fffaf4; padding-top: 6px; }
+  #arena .a-card p img { max-height: 24vh !important; width: auto !important; max-width: 100% !important; margin-left: auto !important; margin-right: auto !important; }
+  body.arena-result #arena .a-score { display: none; }
+  #arena .a-best { margin: -4px 0 8px; font-size: .82rem; }
+  #arena .a-goal { margin: -2px 0 10px; font-size: .76rem; }
+  #arena .a-how { padding: 12px 20px; width: min(430px, 70vw); }
+  #arena .a-how h2 { font-size: 1.25rem; }
+  #arena .a-how .how { font-size: .95rem; margin-bottom: 8px; }
+  #arena .a-how .ctl, #arena .a-how .goal { font-size: .82rem; margin-bottom: 6px; }
+  #arena .a-how .goal { margin-bottom: 8px; }
 }
 body.arena-nostick #stick, body.arena-nostick #joy { display: none !important; }
 /* Phones: every button a game shows is at least 40 px tall, so it is easy to hit with a thumb */
@@ -96,6 +170,8 @@ export class ArenaHost {
   constructor(o) {
     Object.assign(this, o);
     this.together = null;
+    this.fast = 1; // test tools: game steps a frame
+    this.skipIntro = false; // test tools: open games without the start card
     this.current = null;
     this.mods = {};
     this.pressedSet = new Set();
@@ -106,6 +182,7 @@ export class ArenaHost {
     this.bindPointer();
     window.addEventListener('keydown', (e) => {
       if (!this.current) return;
+      if (this.current.gate) return; // the start card is up: no key reaches the game yet
       const k = e.key.toLowerCase();
       if (!e.repeat) this.pressedSet.add(k);
       if (k === ' ') this.pressedSet.add('jump');
@@ -118,6 +195,11 @@ export class ArenaHost {
         if (this.current && e.key === 'Escape') {
           e.stopImmediatePropagation();
           this.end({ quit: true });
+        } else if (this.current?.gate && (e.key === 'Enter' || e.key === ' ' || e.key.toLowerCase() === 'e') && !e.repeat) {
+          // Enter, Space or E starts the game from the start card
+          e.stopImmediatePropagation();
+          e.preventDefault();
+          this.closeIntro(this.current);
         }
       },
       true,
@@ -153,6 +235,50 @@ export class ArenaHost {
     return m ? { id, title: m.title, tagline: m.tagline || '', place: ARENAS.find((a) => a.id === id)?.place } : null;
   }
 
+  // ---------------------------------------------------------------- the start card
+  // Shown over the game's scene when a game opens from town. c.gate.wait resolves when the player starts.
+  showIntro(c) {
+    const m = c.mod;
+    const touch = document.body.classList.contains('touch');
+    const ctl = (touch ? m.touch || m.keys : m.keys || m.touch) || '';
+    const rec = readBest(c.id);
+    const best = rec.stars ? `<span class="a-stars small" role="img" aria-label="${rec.stars} of 3 stars">${stars(rec.stars)}</span> ${esc(rec.text || 'Your best so far')}<br>` : '';
+    this.$('.a-how').innerHTML = `<h2>${esc(m.title || c.id)}</h2><p class="how">${esc(m.how || m.tagline || '')}</p><p class="ctl">${esc(ctl)}</p><p class="goal">${best}${esc(m.goal || '')}</p><button data-i="go">Start</button>`;
+    this.$('.a-intro').classList.remove('hidden');
+    document.body.classList.add('arena-intro');
+    const gate = {};
+    gate.wait = new Promise((r) => (gate.open = r));
+    c.gate = gate;
+    this.$('.a-how button').focus({ preventScroll: true, focusVisible: false });
+  }
+
+  closeIntro(c, quiet = false) {
+    const gate = c?.gate;
+    if (!gate) return;
+    c.gate = null;
+    this.$('.a-intro').classList.add('hidden');
+    document.body.classList.remove('arena-intro');
+    // The tap or key that started the game is not a move in it
+    this.pressedSet.clear();
+    this.heldSet.clear();
+    this.taps.length = 0;
+    this.input?.keys?.clear();
+    if (!quiet) this.sound?.ui('tap');
+    gate.open();
+  }
+
+  // In an online room: the same lines as a strip under the title, for a few seconds
+  showTip(c) {
+    const m = c.mod;
+    if (!m.how) return;
+    const touch = document.body.classList.contains('touch');
+    const tip = this.$('.a-tip');
+    tip.innerHTML = `<b>${esc(m.how)}</b><br>${esc((touch ? m.touch || m.keys : m.keys || m.touch) || '')}`;
+    tip.classList.remove('hidden');
+    clearTimeout(this.tipTimer);
+    this.tipTimer = setTimeout(() => tip.classList.add('hidden'), 7000);
+  }
+
   // ---------------------------------------------------------------- DOM
   buildDom() {
     if (!document.getElementById('arena-style')) {
@@ -170,11 +296,16 @@ export class ArenaHost {
       <div class="a-msg"></div>
       <div class="a-hint"></div>
       <div class="a-btns"></div>
-      <div class="a-result hidden"><div class="a-card"><h2></h2><p></p><div class="row"><button data-r="again" class="primary">Play again</button><button data-r="exit">Back to town</button></div></div></div>`;
+      <div class="a-tip hidden"></div>
+      <div class="a-intro hidden"><div class="a-how" role="dialog" aria-label="How to play"></div></div>
+      <div class="a-result hidden"><div class="a-card"><div class="a-stars"></div><h2></h2><p></p><div class="a-best"></div><div class="a-goal"></div><div class="row"><button data-r="again" class="primary">Play again</button><button data-r="exit">Back to town</button></div></div></div>`;
     document.body.appendChild(el);
     this.el = el;
     this.$ = (s) => el.querySelector(s);
     this.$('.a-close').addEventListener('click', () => this.end({ quit: true }));
+    this.$('.a-intro').addEventListener('click', (e) => {
+      if (e.target.closest('[data-i="go"]')) this.closeIntro(this.current);
+    });
     this.$('.a-result').addEventListener('click', (e) => {
       const b = e.target.closest('[data-r]');
       if (!b) return;
@@ -255,7 +386,8 @@ export class ArenaHost {
     await this.preload([id]);
     const mod = this.mods[id];
     if (!mod) return null;
-    this.current = { id, mod, opts, starting: true };
+    this.current = { id, mod, opts, starting: true, fresh: true };
+    readBest(id, true); // an old save becomes a best record now, before the game adds to its own keys
     try {
       this.current.sess = this.together?.begin(id, opts, '3d') || null;
     } catch (e) {
@@ -291,6 +423,16 @@ export class ArenaHost {
     this.setButtons({});
     this.pressedSet.clear();
     this.taps.length = 0;
+    this.clearCard(c);
+    // Opened from town: the start card. Not on Play again, and not in an online room, where the two
+    // players count down to the same moment and a card on one side would hold the other up.
+    this.closeIntro(c, true);
+    this.$('.a-tip').classList.add('hidden');
+    if (c.fresh && !this.skipIntro && !c.opts.noIntro && (c.mod.how || c.mod.keys)) {
+      if (c.sess) this.showTip(c);
+      else this.showIntro(c);
+    }
+    c.fresh = false;
     const ctx = this.makeCtx(c);
     c.ctx = ctx;
     let game;
@@ -332,7 +474,7 @@ export class ArenaHost {
     const partner = me === 'roji' ? 'homama' : 'roji';
     const sess = c.sess;
     const ask = (spec) => choose({ exit: () => host.end({ quit: true }), ...spec });
-    return {
+    const ctx = {
       THREE,
       util,
       FONT: util.FONT,
@@ -388,9 +530,10 @@ export class ArenaHost {
         },
       },
       input: {
-        axis: () => host.input.axis(),
-        pressed: (name) => host.pressedSet.has(name),
-        held: (name) => host.heldSet.has(name) || host.input.keys.has(name) || (name === 'jump' && host.input.keys.has(' ')) || (name === 'action' && (host.input.keys.has('e') || host.input.keys.has('enter'))) || (name === 'run' && host.input.running),
+        // While the start card is up the game gets no input at all
+        axis: () => (c.gate ? NO_AXIS : host.input.axis()),
+        pressed: (name) => !c.gate && host.pressedSet.has(name),
+        held: (name) => !c.gate && (host.heldSet.has(name) || host.input.keys.has(name) || (name === 'jump' && host.input.keys.has(' ')) || (name === 'action' && (host.input.keys.has('e') || host.input.keys.has('enter'))) || (name === 'run' && host.input.running)),
         pointer: host.pointer,
         taps: () => host.taps,
         // Objects hit by the last tap (or the pointer when held). Returns three.js intersections.
@@ -414,8 +557,17 @@ export class ArenaHost {
         buttons: (spec) => host.setButtons(spec),
         // { title, text, options: [{ id, label, sub }] } -> Promise<id | null>. Played together, the other
         // player gets the starter's answer without the card.
-        choose: (spec) => (sess ? sess.choose(spec, ask) : ask(spec)),
+        choose: async (spec) => {
+          if (c.gate) await c.gate.wait;
+          if (host.current !== c || c.ctx !== ctx) return null; // closed from the start card
+          return sess ? sess.choose(spec, ask) : ask(spec);
+        },
+        // Resolves when the player has pressed Start on the start card (at once when there is none).
+        // A game that neither counts down nor asks a question first waits for this before its clock runs.
+        ready: () => c.gate?.wait || Promise.resolve(),
         async countdown(n = 3) {
+          if (c.gate) await c.gate.wait;
+          if (host.current !== c || c.ctx !== ctx) return;
           for (let i = n; i > 0; i--) {
             host.message(String(i), 700);
             host.sound?.ui('tick');
@@ -425,13 +577,29 @@ export class ArenaHost {
           host.sound?.ui('good');
         },
       },
-      // Show the result card. { win: true|false|null, title, text }. "Play again" restarts the game.
-      // Played together, the card also shows the other player's result. A result may carry numbers to
-      // compare: { score, opp, time, place, stars }.
+      // Show the result card. { win: true|false|null, title, text, stars: 1..3, goal, best }. "Play again"
+      // restarts the game. stars rates the round; without it a win is 3 stars, a draw 2 and anything else
+      // 1. goal: one line on what three stars take (the module's goal when left out). best: { value,
+      // lower, text }, the game's own measure, kept when it beats the saved one. Played together, the card
+      // also shows the other player's result. A result may carry numbers to compare: { score, opp, time, place }.
       finish(result = {}) {
+        if (host.current !== c || c.ctx !== ctx) return;
+        const n = Math.max(1, Math.min(3, Math.round(typeof result.stars === 'number' && Number.isFinite(result.stars) ? result.stars : result.win === true ? 3 : result.win === null ? 2 : 1)));
+        result = { ...result, stars: n };
+        const saved = saveBest(c.id, n, result.best || null);
         host.lastResult = result;
+        host.clearCard(c);
+        host.closeIntro(c, true);
         host.$('.a-card h2').textContent = result.title || (result.win ? 'You win!' : result.win === false ? 'So close!' : 'Well played!');
         host.$('.a-card p').innerHTML = result.text || '';
+        const box = host.$('.a-card .a-stars');
+        box.innerHTML = stars(0);
+        box.setAttribute('role', 'img');
+        box.setAttribute('aria-label', `${n} of 3 stars`);
+        const best = host.$('.a-card .a-best');
+        const rec = saved.rec;
+        best.innerHTML = saved.beaten ? `<b>New best!</b>${esc(rec.text || '')}` : saved.first || !rec.stars ? '' : `Your best: <span class="a-stars small" role="img" aria-label="${rec.stars} of 3 stars">${stars(rec.stars)}</span> ${esc(rec.text || '')}`;
+        host.$('.a-card .a-goal').textContent = n >= 3 ? '' : result.goal || c.mod.goal || '';
         const again = host.$('[data-r="again"]');
         again.textContent = again.dataset.label || again.textContent;
         if (c.sess) {
@@ -445,9 +613,36 @@ export class ArenaHost {
         const H = window.innerHeight;
         c.viewShift = H <= 520 && W > H ? Math.min(host.$('.a-card').offsetWidth / 2 + 16, W * 0.25) : 0;
         host.sound?.ui(result.win === false ? 'lose' : 'win');
+        // The stars arrive one by one, each with a sound; then the news of a new best
+        const svgs = box.querySelectorAll('svg');
+        for (let i = 0; i < n; i++)
+          c.timers.push(
+            setTimeout(() => {
+              svgs[i].classList.add('on');
+              host.sound?.ui('pop');
+            }, 550 + i * 340),
+          );
+        if (saved.beaten)
+          c.timers.push(
+            setTimeout(() => {
+              best.insertAdjacentHTML('beforeend', sparks());
+              host.sound?.ui('coin');
+            }, 650 + n * 340),
+          );
+      },
+      // The saved best of this game: { stars, value, text, plays } (src/ui/records.js)
+      best: () => readBest(c.id),
+      // A game with levels and its own result panel (cooking, the driving course) rates each level here
+      // instead of with finish: the best is kept the same way, no card is shown. stars: 0..3.
+      // Returns { stars, first, beaten }.
+      rate(result = {}) {
+        const n = Math.max(0, Math.min(3, Math.round(+result.stars || 0)));
+        const saved = saveBest(c.id, n, result.best || null);
+        return { stars: n, first: saved.first, beaten: saved.beaten };
       },
       end: (result) => host.end(result || {}),
       save(key, value) {
+        if (key === 'best') return saveOwn(c.id, value); // the game's own part of the best record
         try {
           localStorage.setItem(`roji-arena-${c.id}-${key}`, JSON.stringify(value));
         } catch {
@@ -457,14 +652,29 @@ export class ArenaHost {
       load(key, fallback = null) {
         let v;
         try {
-          const s = localStorage.getItem(`roji-arena-${c.id}-${key}`);
-          v = s === null ? fallback : JSON.parse(s);
+          if (key === 'best') {
+            const own = readBest(c.id).own;
+            v = own === undefined ? fallback : own;
+          } else {
+            const s = localStorage.getItem(`roji-arena-${c.id}-${key}`);
+            v = s === null ? fallback : JSON.parse(s);
+          }
         } catch {
           v = fallback;
         }
         return sess ? sess.load(key, v) : v; // played together: the starter's round or course at the start
       },
     };
+    return ctx;
+  }
+
+  // Take down what the result card left running (its star timers) and empty it
+  clearCard(c) {
+    for (const t of c.timers || []) clearTimeout(t);
+    c.timers = [];
+    this.$('.a-card .a-stars').innerHTML = '';
+    this.$('.a-card .a-best').innerHTML = '';
+    this.$('.a-card .a-goal').textContent = '';
   }
 
   dispose(c) {
@@ -523,6 +733,10 @@ export class ArenaHost {
       console.warn('online game:', e?.message);
     }
     c.sess = null;
+    this.clearCard(c);
+    this.closeIntro(c, true);
+    clearTimeout(this.tipTimer);
+    this.$('.a-tip').classList.add('hidden');
     this.dispose(c);
     this.current = null;
     closeChoices();
@@ -549,14 +763,19 @@ export class ArenaHost {
     const c = this.current;
     if (!c || c.starting || !c.game) return;
     if (c.camera.aspect !== window.innerWidth / window.innerHeight) this.resize();
+    // Test tools may run a game several steps a frame (window.__roji.arena.fast = 8); play is one step
+    const steps = Math.max(1, Math.min(32, this.fast | 0));
     try {
-      c.game.update?.(dt, t);
+      for (let k = 0; k < steps && this.current === c && c.game; k++) {
+        if (k) c.ahead = (c.ahead || 0) + dt;
+        c.game.update?.(dt, t + (c.ahead || 0));
+      }
     } catch (e) {
       console.error(`arena ${c.id} update failed`, e);
       this.end({ error: true });
       return;
     }
-    if (!this.current) return;
+    if (this.current !== c || !c.game) return;
     c.fx.update(dt, t);
     const shift = c.viewShift || 0;
     if (shift || c.viewShiftNow) {

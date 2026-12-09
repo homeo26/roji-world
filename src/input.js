@@ -1,4 +1,8 @@
 // Keyboard, drag-to-steer (mouse or touch) and tap-to-walk.
+// The stick in the town (see move()): how far it is pushed, as a share of its travel
+const STICK_DEAD = 0.12; // below this nothing happens
+const STICK_WALK = 0.8; // the full walk is reached here
+const STICK_RUN = 0.96; // and the full run here, just inside the rim
 export class Input {
   constructor(dom, { onTap, onAction, onJump, onZoom, onKey }) {
     this.keys = new Set();
@@ -177,6 +181,41 @@ export class Input {
       y /= len;
     }
     return { x, y, keyboard: !this.joy.active && len > 0 };
+  }
+
+  // The town's walk: the same keys and sticks as axis(), shaped for walking and written into `out` (no new
+  // object every frame). A stick has a small dead zone so a resting thumb does not creep, a curve that
+  // gives the slow walk most of the stick's travel, and its outer ring eases from a walk into a run (the
+  // run used to switch on in the last 4 px). out: { x, y } of length 0..1 (how much of the walk),
+  // out.run 0..1 (how much of the run on top of it). Minigames keep the plain axis().
+  move(out) {
+    const k = this.keys;
+    let x = (k.has('d') || k.has('arrowright') ? 1 : 0) - (k.has('a') || k.has('arrowleft') ? 1 : 0);
+    let y = (k.has('w') || k.has('arrowup') ? 1 : 0) - (k.has('s') || k.has('arrowdown') ? 1 : 0);
+    let run = k.has('shift') ? 1 : 0;
+    const s = this.stick?.active ? this.stick : this.joy.active ? this.joy : null;
+    if (s) {
+      const m = Math.min(1, Math.hypot(s.x, s.y));
+      if (m <= STICK_DEAD) x = y = 0;
+      else {
+        // (from 0.06, just over what the walk takes as "moving", so the walk starts right at the dead zone's edge)
+        const walk = 0.06 + 0.94 * Math.pow(Math.min(1, (m - STICK_DEAD) / (STICK_WALK - STICK_DEAD)), 1.5);
+        x = (s.x / m) * walk;
+        y = (s.y / m) * walk;
+        const r = Math.min(1, Math.max(0, (m - STICK_WALK) / (STICK_RUN - STICK_WALK)));
+        run = Math.max(run, r * r * (3 - 2 * r));
+      }
+    } else {
+      const len = Math.hypot(x, y);
+      if (len > 1) {
+        x /= len;
+        y /= len;
+      }
+    }
+    out.x = x;
+    out.y = y;
+    out.run = run;
+    return out;
   }
 
   get running() {

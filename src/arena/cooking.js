@@ -31,6 +31,10 @@ export default {
   id: 'cooking',
   title: "Roji's YumYum Kitchen",
   tagline: 'Cook together, serve fast',
+  how: 'Cook what the order tickets ask for and serve it before the clock runs out.',
+  keys: 'WASD walk, E picks up or puts down, hold Space to chop or wash, Shift dashes',
+  touch: 'The stick walks, Pick up, hold Chop, Dash and Swap are buttons',
+  goal: "Every kitchen's card says how many coins its three stars take",
 
   async start(ctx) {
     const { scene, camera, hud, input, sound } = ctx;
@@ -822,6 +826,7 @@ export default {
       saveProgress(ctx.save, progress);
       const newly = LEVELS.findIndex((_, k) => !wasOpen[k] && isOpen(progress, k));
       lastResult = { win: stars > 0, coins: score, stars, level: LEVELS[i].id };
+      ctx.rate({ stars, best: { text: `${LEVELS[i].name}: ${score} coins` } }); // the kitchen's own panel shows the result
       // online: the result for the other player (cooking together, each chef's share of the coins)
       const shared = NET.on || given;
       if (NET.on && NET.owner) ol.send('end', { i, score, served: S.served, missed: S.missed, tips: S.tips, streak: S.bestStreak, cn: [NET.coins.roji, NET.coins.homama] });
