@@ -54,6 +54,10 @@ export default {
   id: 'coaster',
   title: 'The Comet',
   tagline: 'Lean to catch the stars',
+  how: 'Lean the car left and right to catch the stars and hearts along the track.',
+  keys: 'A and D or the arrows lean, Space puts your hands up',
+  touch: 'Hold the left or right side of the screen to lean',
+  goal: 'Catch 85% for three stars, 62% for two',
 
   async start(ctx) {
     const { scene, camera, renderer, hud, input, sound, fx } = ctx;
@@ -547,7 +551,8 @@ function setupRide(ctx, ti, prog, flow, coop = null) {
         showScore();
       }
       const pct = MAX ? st.gotPts / MAX : 0;
-      const stars = pct >= 0.85 ? 3 : pct >= 0.62 ? 2 : pct >= 0.38 ? 1 : 0;
+      const stars = pct >= 0.85 ? 3 : pct >= 0.62 ? 2 : 1; // the ride itself is one star
+      const good = pct >= 0.38;
       const old = prog[T.id] || { best: 0, stars: 0 };
       const rec = { best: Math.max(old.best, st.score), stars: Math.max(old.stars, stars) };
       prog[T.id] = rec;
@@ -556,29 +561,32 @@ function setupRide(ctx, ti, prog, flow, coop = null) {
       const nextOpen = stars >= 1 && old.stars < 1 && ti < TRACKS.length - 1 ? `<br><b>${TRACKS[ti + 1].name}</b> is open now.` : '';
       // together the card also holds both results, so the photo is smaller (it still fits on a phone)
       const photo = st.photo ? `<img src="${st.photo}" alt="Ride photo of Roji and Homama" style="${C ? 'max-width:100%;max-height:21vh;margin:0 auto 8px' : 'width:100%;margin:0 0 10px'};border-radius:12px;display:block">` : '';
-      const line = stars === 3 ? 'Homama says it was the best ride of his life. Roji wants to go again.' : stars === 2 ? 'Roji is still laughing. Homama is still holding her hand.' : stars === 1 ? 'Roji screamed the whole way down. Homama loved every second.' : 'You caught a few. One more go?';
+      const line = stars === 3 ? 'Homama says it was the best ride of his life. Roji wants to go again.' : stars === 2 ? 'Roji is still laughing. Homama is still holding her hand.' : good ? 'Roji screamed the whole way down. Homama loved every second.' : 'You caught a few. One more go?';
       if (fireworks) fireworks.show(true);
       await new Promise((r) => setTimeout(r, fireworks ? 1800 : 600));
       if (flow.disposed) return;
-      const title = stars ? `${stars === 1 ? 'One star' : stars === 2 ? 'Two stars' : 'Three stars'}!` : 'What a ride!';
+      const title = good ? `${stars === 1 ? 'One star' : stars === 2 ? 'Two stars' : 'Three stars'}!` : 'What a ride!';
+      const best = { text: `${T.name}: ${st.score} points` };
       if (C) {
         // each one's share of the points; the two shares add up to the score both see
         const mine = C.here ? C.pts[ctx.me] : st.score;
         const who = `${nameOf(C.leaner)} leaned and ${nameOf(C.catcher)} caught`;
         hud.score(''); // (the card says the score)
         ctx.finish({
-          win: stars > 0,
+          win: good,
           score: mine,
           stars,
+          best,
           title,
           text: `${photo}${st.got} of ${picks.length} caught, ${st.score} points together${newBest ? ' (a new best!)' : ''}. ${who}.${innerHeight > 520 ? `<br>${line}` : ''}${nextOpen}`,
         });
         return;
       }
       ctx.finish({
-        win: stars > 0,
+        win: good,
         score: st.score,
         stars,
+        best,
         title,
         text: `${photo}${st.got} of ${picks.length} caught, ${st.score} points${newBest ? ' (a new best!)' : ''}. Best ${rec.best}.<br>${line}${nextOpen}`,
       });

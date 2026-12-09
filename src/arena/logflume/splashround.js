@@ -334,7 +334,7 @@ export function runSplashRound(ctx, { prog, flow, dbg, rider }) {
   const finish = async () => {
     st.phase = 'done';
     sfx.stream(0, 0);
-    const stars = st.score >= 120 ? 3 : st.score >= 70 ? 2 : st.score >= 30 ? 1 : 0;
+    const stars = st.score >= 120 ? 3 : st.score >= 70 ? 2 : 1; // the round itself is one star
     const old = prog.splash || { best: 0, stars: 0 };
     const rec = { best: Math.max(old.best, st.score), stars: Math.max(old.stars, stars) };
     prog.splash = rec;
@@ -347,8 +347,12 @@ export function runSplashRound(ctx, { prog, flow, dbg, rider }) {
     if (flow.disposed) return;
     hud.score('');
     ctx.finish({
-      win: stars > 0,
-      title: stars ? `${stars === 1 ? 'One star' : stars === 2 ? 'Two stars' : 'Three stars'}!` : 'Nice splashing!',
+      win: st.score >= 30,
+      score: st.score,
+      stars,
+      goal: '120 points in the splash round for three stars, 70 for two',
+      best: { text: `Splash round: ${st.score} points` },
+      title: st.score >= 30 ? `${stars === 1 ? 'One star' : stars === 2 ? 'Two stars' : 'Three stars'}!` : 'Nice splashing!',
       text: `${photo}${st.score} ${st.score === 1 ? 'point' : 'points'}${newBest ? ' (a new best!)' : `, best ${rec.best}`}. ${st.hits} splashed, ${acc}% on target.<br>${line}`,
     });
   };

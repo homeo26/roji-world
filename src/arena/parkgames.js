@@ -21,6 +21,10 @@ export default {
   id: 'parkgames',
   title: 'Games Alley',
   tagline: 'Win a prize for your sweetheart',
+  how: 'Pick a booth and win a prize for your sweetheart.',
+  keys: 'Each booth shows its keys: mostly arrows to aim and Space to play',
+  touch: 'Tap the targets. Each booth shows how',
+  goal: 'The giant teddy for three stars, a big prize for two',
 
   async start(ctx) {
     const { scene, camera, hud, input, sound, fx } = ctx;
@@ -154,7 +158,7 @@ export default {
       if (tier < 0) {
         phase = 'over';
         partner.emote('hug');
-        setTimeout(() => !disposed && ctx.finish({ win: false, score: s, title: 'So close!', text: `${s} points. ${t1} wins a prize at this booth.<br>${Name(other)} says it was a lovely try anyway.` }), 900);
+        setTimeout(() => !disposed && ctx.finish({ win: false, score: s, stars: 1, goal: `${t3} points here for the giant teddy and three stars, ${t2} for two`, best: { text: `${booth.name}: ${s} points` }, title: 'So close!', text: `${s} points. ${t1} wins a prize at this booth.<br>${Name(other)} says it was a lovely try anyway.` }), 900);
         return;
       }
       const list = TIER_LIST[tier];
@@ -192,6 +196,9 @@ export default {
       ctx.finish({
         win: true,
         score: c.s,
+        stars: c.tier + 1, // a prize, a big prize, the giant teddy
+        goal: `${game.tiers[2]} points here for the giant teddy and three stars, ${game.tiers[1]} for two`,
+        best: { text: `${booth.name}: ${c.s} points` },
         title: c.tier === 2 ? 'Giant teddy!' : c.tier === 1 ? 'A big prize!' : 'A prize!',
         text: `${c.s} points at ${booth.name}. ${line}${c.levelUp ? `<br>${booth.name} is harder now: level ${level + 1}.` : ''}<br>It is on the prize shelf.`,
       });

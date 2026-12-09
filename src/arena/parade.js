@@ -52,6 +52,10 @@ export default {
   id: 'parade',
   title: 'Roji Land Parade',
   tagline: 'Dance to the beat with Mimi and Bobo',
+  how: 'Hit each arrow as it reaches the line, in time with the music.',
+  keys: 'Arrow keys or A S W D on the beat',
+  touch: 'Tap the four arrow pads on the beat',
+  goal: '90% in time for three stars, 75% for two',
 
   async start(ctx) {
     const { scene, camera, renderer, hud, sound, fx, looks } = ctx;
@@ -571,7 +575,9 @@ export default {
         if (flow.disposed) return;
         const F = D?.here && D.fin ? { sc: D.fin.sc | 0, a: +D.fin.a || 0, n: D.fin.n | 0 } : null;
         const acc = F ? (st.acc + F.a) / Math.max(1, total + F.n) : total ? st.acc / total : 0;
-        const stars = acc >= 0.9 ? 3 : acc >= 0.75 ? 2 : acc >= 0.5 ? 1 : 0;
+        const stars = acc >= 0.9 ? 3 : acc >= 0.75 ? 2 : 1; // dancing the song to its end is one star
+        const good = acc >= 0.5;
+        const best = { text: `${song.name}: ${st.score.toLocaleString('en')} points` };
         const old = prog[song.id] || { best: 0, stars: 0 };
         const rec = { best: Math.max(old.best, st.score), stars: Math.max(old.stars, stars) };
         prog[song.id] = rec;
@@ -579,26 +585,28 @@ export default {
         const newBest = st.score > old.best && old.best > 0;
         const next = stars >= 1 && old.stars < 1 && si < SONGS.length - 1 ? `<br><b>${SONGS[si + 1].name}</b> is open now.` : '';
         const L = nameOf(lead);
-        const line = stars === 3 ? 'Mimi and Bobo want Roji and Homama in every parade now.' : stars === 2 ? 'The whole street danced along.' : stars === 1 ? 'Roji is still smiling. Homama is still holding her hand.' : `${L} will get it next time. One more go?`;
+        const line = stars === 3 ? 'Mimi and Bobo want Roji and Homama in every parade now.' : stars === 2 ? 'The whole street danced along.' : good ? 'Roji is still smiling. Homama is still holding her hand.' : `${L} will get it next time. One more go?`;
         const c = st.counts;
         if (F) {
           const team = st.score + F.sc;
           hud.score(''); // (the card says the score)
           const them = nameOf(other(ctx.me));
           ctx.finish({
-            win: stars > 0,
+            win: good,
             score: st.score,
             stars,
-            title: stars ? `${stars === 1 ? 'One star' : stars === 2 ? 'Two stars' : 'Three stars'}!` : 'What a parade!',
+            best,
+            title: good ? `${stars === 1 ? 'One star' : stars === 2 ? 'Two stars' : 'Three stars'}!` : 'What a parade!',
             text: `${team.toLocaleString('en')} points together: you ${st.score.toLocaleString('en')}, ${them} ${F.sc.toLocaleString('en')}.<br>Perfect ${c.perfect}, great ${c.great}, good ${c.good}, missed ${c.miss}. Longest combo ${st.maxCombo}.<br>${line}${next}`,
           });
           return;
         }
         ctx.finish({
-          win: stars > 0,
+          win: good,
           score: st.score,
           stars,
-          title: stars ? `${stars === 1 ? 'One star' : stars === 2 ? 'Two stars' : 'Three stars'}!` : 'What a parade!',
+          best,
+          title: good ? `${stars === 1 ? 'One star' : stars === 2 ? 'Two stars' : 'Three stars'}!` : 'What a parade!',
           text: `${st.score.toLocaleString('en')} points${newBest ? ' (a new best!)' : ''}, best ${rec.best.toLocaleString('en')}.<br>Perfect ${c.perfect}, great ${c.great}, good ${c.good}, missed ${c.miss}. Longest combo ${st.maxCombo}.<br>${line}${next}`,
         });
       };

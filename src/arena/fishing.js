@@ -42,6 +42,10 @@ export default {
   id: 'fishing',
   title: 'Harbour Fishing',
   tagline: 'Cast, reel and fill your fish book',
+  how: 'Three goals on every trip. Cast, wait for the float to dip, then reel the fish in.',
+  keys: 'Hold Space to cast, arrows aim, B opens the fish book',
+  touch: 'Hold Cast or press on the water, then keep the fish inside the green bar',
+  goal: '8 of the 9 trip stars for three stars, 5 for two',
 
   async start(ctx) {
     const { THREE, scene, camera, util, hud, input, sound, fx } = ctx;
@@ -543,7 +547,8 @@ export default {
       else if (next) text += `<br>${next.at - stats.total} more stars for the ${next.name.replace(/ \(.*\)/, '')}.`;
       // together, each one's share of the stars (the two add up to the day's stars); the card says the score
       if (C?.here) hud.score('');
-      ctx.finish({ win: allDone, stars: C?.here ? C.stars[ctx.me] : total, title: allDone ? (total >= 8 ? 'What a catch!' : 'A lovely day out!') : total > 0 ? 'So close!' : 'Back to the harbour', text });
+      // score: the trip's own stars, up to 9 (together, each one's share: what the two add up)
+      ctx.finish({ win: allDone, score: C?.here ? C.stars[ctx.me] : total, stars: total >= 8 ? 3 : total >= 5 ? 2 : 1, best: { value: total, text: `${total} of 9 trip stars` }, title: allDone ? (total >= 8 ? 'What a catch!' : 'A lovely day out!') : total > 0 ? 'So close!' : 'Back to the harbour', text });
     };
 
     // ---------------------------------------------------------------- catching

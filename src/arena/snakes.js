@@ -16,6 +16,10 @@ export default {
   id: 'snakes',
   title: 'Snakes and Ladders',
   tagline: 'Race to square 100',
+  how: 'Roll the die and race to square 100. Ladders lift you, snakes slide you back.',
+  keys: 'E, Enter or Space rolls the die',
+  touch: 'Tap Roll to roll the die',
+  goal: 'Reach 100 first for three stars, get past 70 for two',
 
   async start(ctx) {
     const { scene, camera, hud, input, sound, fx, looks } = ctx;
@@ -427,6 +431,9 @@ export default {
       }
       ctx.finish({
         win: mode === 'duo' ? true : p.i === 0,
+        // It is a game of luck: winning is three stars, losing from past square 70 is two
+        stars: mode === 'duo' ? 2 : p.i === 0 ? 3 : o.sq >= 70 ? 2 : 1,
+        best: mode !== 'duo' && p.i === 0 ? { value: p.rolls, lower: true, text: `Won in ${p.rolls} rolls` } : null,
         title: `${champ} wins!`,
         text: `${p.name} reached 100 in ${p.rolls} ${p.rolls === 1 ? 'roll' : 'rolls'}, ${o.name} was on ${o.sq}.${bestText}`,
       });

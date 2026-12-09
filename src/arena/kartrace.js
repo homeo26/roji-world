@@ -21,6 +21,10 @@ export default {
   id: 'kartrace',
   title: 'Kart Race',
   tagline: 'Items, drifts and four tracks',
+  how: 'Race three laps, pick up items and drift through the bends.',
+  keys: 'Arrows or A and D steer, hold Space to drift, E uses an item',
+  touch: 'The stick steers, hold Drift in the bends, Item uses what you hold',
+  goal: 'First place for three stars, the top three for two',
 
   async start(ctx) {
     const { hud: H, sound, looks, input } = ctx;
@@ -325,7 +329,9 @@ export default {
         const prev = ctx.load(`trial-${res.me.id}-${trackIds[0]}`, null);
         const isBest = !prev || t < prev;
         if (isBest) ctx.save(`trial-${res.me.id}-${trackIds[0]}`, t);
-        ctx.finish({ win: isBest, title: isBest ? 'A new best time!' : 'Time trial done', text: `${meName} drove ${trackById(trackIds[0]).name} in ${fmt(t)}. Best lap ${res.bestLap ? fmt(res.bestLap) : '-'}${res.newBestLap ? ': the ghost is faster now' : ''}.`, time: t });
+        // A time trial is rated against your own best: beat it for three stars, come within 3% for two
+        const trialStars = prev && t < prev ? 3 : !prev || t <= prev * 1.03 ? 2 : 1;
+        ctx.finish({ win: isBest, stars: trialStars, goal: 'Beat your best time on this track for three stars', best: { text: `${trackById(trackIds[0]).name} in ${fmt(t)}` }, title: isBest ? 'A new best time!' : 'Time trial done', text: `${meName} drove ${trackById(trackIds[0]).name} in ${fmt(t)}. Best lap ${res.bestLap ? fmt(res.bestLap) : '-'}${res.newBestLap ? ': the ghost is faster now' : ''}.`, time: t });
         return;
       }
       if (cup) {
@@ -342,7 +348,7 @@ export default {
         let text = place === 1 ? `${meName} takes the ${cup.name} trophy with ${pts} points!` : `${meName} finished the ${cup.name} ${K.ord(place)} with ${pts} points.`;
         if (rojiWon) text += ` ${homama} cheered the loudest.`;
         if (opened.length) text += ` New: ${opened.join(' and ')}!`;
-        ctx.finish({ win: place === 1, title: place === 1 ? `${meName} wins the ${cup.name}!` : `${K.ord(place)} in the ${cup.name}`, text, place, score: pts });
+        ctx.finish({ win: place === 1, title: place === 1 ? `${meName} wins the ${cup.name}!` : `${K.ord(place)} in the ${cup.name}`, text, place, score: pts, stars: place === 1 ? 3 : place <= 3 ? 2 : 1, best: { text: `${K.ord(place)} in the ${cup.name}` } });
         return;
       }
       const me = res.me;
@@ -363,7 +369,7 @@ export default {
         text = `${winner.name} won this time. You came ${K.ord(place)} in ${fmt(me.time)}. Hold Drift through the bends until the sparks turn pink.`;
       }
       if (winner.id === 'roji' && ctx.me === 'roji' && partner) text = text.replace('cheered the loudest', 'cheered the loudest of all');
-      ctx.finish({ win: place === 1, title: place === 1 ? `${meName} wins the Kart Race!` : `${K.ord(place)} place`, text, place, time: me.time });
+      ctx.finish({ win: place === 1, title: place === 1 ? `${meName} wins the Kart Race!` : `${K.ord(place)} place`, text, place, time: me.time, stars: place === 1 ? 3 : place <= 3 ? 2 : 1, best: { text: `${K.ord(place)} on ${trackById(trackIds[0]).name}` } });
     }
 
     function cleanup() {

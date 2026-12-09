@@ -3480,6 +3480,27 @@ body:not(.playing) .guide {
   font-weight: 600;
   color: #7a5c14;
 }
+/* The stars a minigame has earned, on its button and in the games menu (src/ui/records.js starsHtml) */
+.g-stars {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  vertical-align: -2px;
+}
+.g-stars svg {
+  width: 14px;
+  height: 14px;
+  fill: #d9cabd;
+}
+.g-stars svg.on {
+  fill: #f0ad2b;
+}
+.g-stars.sum {
+  gap: 3px;
+  font-size: 0.8em;
+  font-weight: 700;
+  color: #7a5c14;
+}
 
 /* ---------------------------------------------------------------- touch */
 #t-action {

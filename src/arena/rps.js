@@ -25,6 +25,10 @@ export default {
   id: 'rps',
   title: 'Rock Paper Scissors',
   tagline: 'Best of five',
+  how: 'Pick rock, paper or scissors. The first to win three rounds takes the match.',
+  keys: 'Click a hand, or press 1, 2 or 3',
+  touch: 'Tap a hand to pick it',
+  goal: 'Win the match by two rounds or more for three stars, any win for two',
 
   async start(ctx) {
     const { scene, camera, hud, input, sound, fx, looks } = ctx;
@@ -364,8 +368,11 @@ export default {
       await S.wait(2.4);
       if (disposed) return;
       st.phase = 'done';
+      const margin = st.score.me - st.score.pa;
       ctx.finish({
         win: st.mode === 'duo' ? true : w === 'me',
+        stars: st.mode === 'duo' ? 2 : w === 'me' ? (margin >= 2 ? 3 : 2) : 1,
+        best: st.mode === 'duo' ? null : { value: margin, text: `${w === 'me' ? 'Won' : 'Lost'} ${st.score.me} - ${st.score.pa}` },
         title: `${champ} wins!`,
         text: `${champ} beat ${name[l]} ${st.score[w]} - ${st.score[l]}. Matches so far: ${name.me} ${tally.me}, ${name.pa} ${tally.partner}.`,
       });

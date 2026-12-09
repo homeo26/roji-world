@@ -77,8 +77,32 @@ const TEE = [[0.15, 0.385], [0.198, 0.393], [0.2, 0.45], [0.194, 0.6], ...SHOULD
 const TUCK = [[0, 0.32], [0.14, 0.32], [0.176, 0.43], [0.193, 0.6], ...SHOULDERS];
 const LONG = [[0.15, 0.325], [0.206, 0.33], [0.21, 0.42], [0.197, 0.6], ...SHOULDERS];
 
+// ------------------------------------------------------------------ leg sizes
+// A thigh runs from the hip to the knee and a shin from the knee to the ankle. Grown-ups have long legs;
+// a child keeps the short ones the game began with (LEG0). `extra` is the length added in all.
+export const LEG0 = { T: 0.13, S: 0.115 };
+export const LEG_EXTRA = 0.3; // 0.42 read as lanky next to the big head; 0.3 is about 2.6 heads tall
+export const HIP_Y = 0.33; // the hip joint, in the body's space
+export const ANKLE_UP = 0.085; // the ankle above the ground when standing (the shoe is below it)
+export function legSpec(extra = LEG_EXTRA) {
+  const ext = Math.max(0, extra);
+  const T = LEG0.T + ext * 0.4;
+  const S = LEG0.S + ext * 0.6;
+  // Longer legs are a little fuller, so they stay toy legs and not stilts
+  return { T, S, ext, len: T + S, girth: 1 + ext * 0.42 };
+}
+// How long a skirt is on these legs. hemOld: where its hem was on the short legs (a height in the body's
+// space). A long robe keeps its hem at the same height off the ground; a short skirt ends at the knee.
+function hemFor(leg, hemOld, long) {
+  if (long) return hemOld - leg.ext;
+  const knee = HIP_Y - leg.T + 0.035;
+  return hemOld + (Math.min(hemOld, knee) - hemOld) * Math.min(1, leg.ext / 0.2);
+}
+
 export function buildBody(kid, L, F) {
   const B = kid.body;
+  // What has to be made again when the legs change length (see Kid.sizeLegs): the legs, hems and skirts
+  kid.refits = [];
   const outfit = L.outfit;
   const fab = (part, o = {}) => {
     const color = L[part] || '#ef5b6f';
@@ -117,18 +141,51 @@ export function buildBody(kid, L, F) {
       return c.add(o, parent);
     },
     // A skirt or robe hanging from the waist at y: profile points are relative to the waist. It is as
-    // narrow as the body at the waist.
-    skirt(y, build, { long = false, seatY = 1 } = {}) {
+    // narrow as the body at the waist, and as long as the legs ask for (hem: its lowest point on the short
+    // legs, relative to the waist). When the kid sits it rides up to the lap (seatY, worked out here).
+    skirt(y, build, { long = false, hem = -0.2, rise = 0 } = {}) {
       const pivot = new THREE.Group();
       pivot.position.y = y;
       B.add(pivot);
       const fit = new THREE.Group();
       const k = bodyK(y + 0.01);
-      fit.scale.set(k, 1, k);
       pivot.add(fit);
       build(fit);
-      kid.skirts.push({ pivot, long, seatY });
+      const sk = { pivot, long, seatY: 1 };
+      const refit = (leg) => {
+        const len = (y - hemFor(leg, y + hem, long) - rise * Math.min(1, leg.ext / 0.2)) / -hem;
+        fit.scale.set(k, len, k);
+        sk.seatY = Math.min(1, (y - 0.29) / (-hem * len));
+        sk.knee = !long && leg.ext > 0.1; // a knee-length skirt: the legs swing freely under it
+      };
+      refit(kid.leg);
+      kid.refits.push(refit);
+      kid.skirts.push(sk);
       return pivot;
+    },
+    // A lathe whose lower part is a skirt (a plain dress): below the waist it is as long as the legs ask for
+    dressLathe(points, waist, m) {
+      const hemOld = Math.min(...points.map((q) => q[1]));
+      const geo = (leg) => {
+        const len = (waist - hemFor(leg, hemOld, false)) / (waist - hemOld);
+        const pts = fitPts(points.map(([r, y]) => [r, y < waist ? waist - (waist - y) * len : y]));
+        return m.map ? revolve(pts, { segs: c.segs, smooth: false, tile: TILE }) : new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), c.segs);
+      };
+      c.shell.push(fitPts(points.filter((q) => q[1] >= waist)));
+      const o = c.add(mesh(geo(kid.leg), m));
+      kid.refits.push((leg) => {
+        o.geometry.dispose();
+        o.geometry = geo(leg);
+      });
+      return o;
+    },
+    // A ring on that skirt part, at the height y it had on the short legs
+    hemRing(r, t, y, waist, hemOld, m) {
+      const o = c.ring(r, t, y, m);
+      const place = (leg) => (o.position.y = waist - ((waist - y) * (waist - hemFor(leg, hemOld, false))) / (waist - hemOld));
+      place(kid.leg);
+      kid.refits.push(place);
+      return o;
     },
   };
   c.segs = kid.hi ? 28 : 20;
@@ -152,6 +209,17 @@ export function buildBody(kid, L, F) {
   bodyLite = !kid.hi;
   const build = DESIGN_BUILD[F.design] || plainBody;
   build(c);
+  // Legs of another length for this kid, on the body it has (the body's shape is set again for the work)
+  const shape = bodyK;
+  const lite = bodyLite;
+  kid.refit = (leg) => {
+    bodyK = shape;
+    bodyLite = lite;
+    kid.leg = leg;
+    for (const f of kid.refits) f(leg);
+    bodyK = () => 1;
+    bodyLite = false;
+  };
   bodyK = () => 1;
   bodyLite = false;
   return c;
@@ -163,7 +231,6 @@ export function buildBody(kid, L, F) {
 // so a limb can bend. A piece that runs across the joint is made as two, each ending in a round cap on the
 // joint, so the limb stays whole when it bends. Everything else that sits below the joint (cuffs, socks,
 // feet, hands, a watch) moves onto the joint once the kid is built (settleLimbs).
-export const KNEE_Y = -0.13; // below the hip
 export const ELBOW_Y = -0.14; // below the shoulder
 function joint(pivot, y) {
   const j = new THREE.Group();
@@ -240,27 +307,26 @@ function splitBox(pivot, j, w, d, top, bottom, x, z, m) {
 // Once the kid is dressed: what sits below a joint moves onto it
 export function settleLimbs(kid) {
   const pairs = [...kid.legs.map((l, i) => [l, kid.knees?.[i]]), ...kid.arms.map((a, i) => [a, kid.elbows?.[i]])];
-  for (const [limb, j] of pairs) {
-    if (!j) continue;
-    const J = j.position.y;
-    for (const o of [...limb.children]) {
-      if (o === j) continue;
-      let y = o.position.y;
-      if (o.geometry) {
-        o.geometry.computeBoundingBox();
-        const b = o.geometry.boundingBox;
-        y += ((b.min.y + b.max.y) / 2) * o.scale.y;
-      }
-      if (y >= J - 0.005) continue;
-      o.position.y -= J;
-      j.add(o);
+  for (const [limb, j] of pairs) if (j) settleLimb(limb, j);
+}
+function settleLimb(limb, j, skip = null) {
+  const J = j.position.y;
+  for (const o of [...limb.children]) {
+    if (o === j || skip?.has(o)) continue;
+    let y = o.position.y;
+    if (o.geometry) {
+      o.geometry.computeBoundingBox();
+      const b = o.geometry.boundingBox;
+      y += ((b.min.y + b.max.y) / 2) * o.scale.y;
     }
+    if (y >= J - 0.005) continue;
+    o.position.y -= J;
+    j.add(o);
   }
 }
 
-// The ankle: below the knee (in the leg's space it is ANKLE_Y under the hip); the shoe hangs on it, so
-// a foot can stay flat on the ground while the leg swings (kid.ankles)
-export const ANKLE_Y = -0.245;
+// The ankle: at the end of the shin; the shoe hangs on it, so a foot can stay flat on the ground while
+// the leg swings (kid.ankles)
 const SOLE_Y = -0.074; // the ground, below the ankle
 
 // The outline of a sole seen from above: wider at the ball of the foot, narrower at the heel
@@ -341,67 +407,93 @@ function shoe(c, a, side, kind, oy = 0) {
   }
 }
 
-function legs(c, { kind, m = c.bottom, cuff = null, stripe = null }) {
+function legs(c, opts) {
   const kid = c.kid;
-  const hi = kid.hi;
-  const rad = hi ? 12 : 8;
   kid.legs = [];
   kid.knees = [];
   kid.ankles = [];
-  const jane = c.F.girl && (c.outfit === 'dress' || c.outfit === 'skirt');
   for (const side of [1, -1]) {
     const pivot = new THREE.Group();
-    pivot.position.set(0.1 * side, 0.33, 0);
-    const knee = joint(pivot, KNEE_Y);
-    kid.knees.push(knee);
-    // The two players' feet turn at the ankle; everyone else's shoes stay fixed to the lower leg, as they
-    // always were, so a person in town costs no more to draw
-    const oy = hi ? 0 : ANKLE_Y - KNEE_Y;
-    const ankle = hi ? joint(knee, ANKLE_Y - KNEE_Y) : knee;
-    if (hi) kid.ankles.push(ankle);
-    if (kind === 'long') {
-      // Trouser legs: fuller at the thigh, narrowing to the hem that sits on the shoe
-      splitCapsule(pivot, knee, [0.071, 0.062, 0.055], 0.036, -0.256, m, { radial: rad, tile: m.map ? [4, 3] : null, lite: !hi });
-      if (cuff) {
-        const t = mesh(new THREE.TorusGeometry(0.057, 0.014, 6, hi ? 18 : 10), cuff);
-        t.rotation.x = Math.PI / 2;
-        t.position.y = -0.21;
-        pivot.add(t);
-      }
-      if (stripe) for (const dz of [-0.013, 0.013]) splitBox(pivot, knee, 0.008, 0.009, 0.015, -0.195, 0.064 * side, dz, stripe);
-    } else {
-      // Bare legs: a thigh, a knee, a calf and a slim ankle
-      splitCapsule(pivot, knee, [0.058, 0.05, 0.04], 0.02, -0.25, c.skin, { radial: rad, belly: 0.07, lite: !hi });
-      if (kind === 'shorts') {
-        // Shorts legs: rounded over the hip, a little wider at the hem, closed underneath round the leg
-        const pts = (hi ? [[0.05, -0.098], [0.08, -0.104], [0.084, -0.096], [0.082, -0.03], [0.078, 0.02], [0.06, 0.055], [0, 0.07]] : [[0.05, -0.098], [0.083, -0.102], [0.081, -0.01], [0.056, 0.055], [0, 0.07]]).map(([r, y]) => new THREE.Vector2(Math.max(1e-4, r), y));
-        const g = new THREE.LatheGeometry(pts, hi ? 14 : 10);
-        if (m.map) tileUV(g, 4, 1.6);
-        pivot.add(mesh(g, m));
-        if (cuff) {
-          const t = mesh(new THREE.TorusGeometry(0.083, 0.01, 6, hi ? 18 : 10), cuff);
-          t.rotation.x = Math.PI / 2;
-          t.position.y = -0.096;
-          pivot.add(t);
-        }
-      }
-      // A short sock with a folded top
-      const sock = mesh(new THREE.CylinderGeometry(0.046, 0.044, 0.06, hi ? 12 : 8), c.white);
-      sock.position.y = oy + 0.036;
-      ankle.add(sock);
-      if (hi) {
-        const fold = mesh(new THREE.TorusGeometry(0.045, 0.009, 5, 12), c.white);
-        fold.rotation.x = Math.PI / 2;
-        fold.position.y = 0.062;
-        ankle.add(fold);
-      }
-    }
-    shoe(c, ankle, side, jane ? 'jane' : 'trainer', oy);
-    // The players' shoes skip the shadow pass: the round shadow under them covers where theirs would fall
-    if (hi) ankle.traverse((o) => o.isMesh && (o.castShadow = false));
+    pivot.position.set(0.1 * side, HIP_Y, 0);
     c.B.add(pivot);
     kid.legs.push(pivot);
+    legParts(c, opts, pivot, side, kid.leg);
   }
+  // Legs of another length on the same hips (a child, see Kid.sizeLegs): the kid's own leg pieces are made
+  // again; anything a place hung on a leg stays
+  kid.refits.push((leg) => {
+    kid.knees = [];
+    kid.ankles = [];
+    kid.legs.forEach((pivot, i) => {
+      for (const o of [...pivot.children]) {
+        if (!o.userData.own) continue;
+        o.traverse((q) => q.geometry?.dispose());
+        pivot.remove(o);
+      }
+      legParts(c, opts, pivot, i ? -1 : 1, leg);
+    });
+  });
+}
+
+// One leg's pieces on its hip pivot: the thigh, the knee joint with the shin, the ankle and the shoe
+function legParts(c, { kind, m = c.bottom, cuff = null, stripe = null }, pivot, side, leg) {
+  const kid = c.kid;
+  const hi = kid.hi;
+  const rad = hi ? 12 : 8;
+  const { T, S, girth: g } = leg;
+  const foot = -(T + S); // the ankle, in the leg's space
+  const jane = c.F.girl && (c.outfit === 'dress' || c.outfit === 'skirt');
+  const theirs = new Set(pivot.children); // what a place hung on this leg (when the legs are made again)
+  const knee = joint(pivot, -T);
+  kid.knees.push(knee);
+  // The two players' feet turn at the ankle; everyone else's shoes stay fixed to the lower leg, as they
+  // always were, so a person in town costs no more to draw
+  const oy = hi ? 0 : -S;
+  const ankle = hi ? joint(knee, -S) : knee;
+  if (hi) kid.ankles.push(ankle);
+  if (kind === 'long') {
+    // Trouser legs: fuller at the thigh, narrowing to the hem that sits on the shoe
+    splitCapsule(pivot, knee, [0.071 * g, 0.062 * g, 0.055 * g], 0.036, foot - 0.011, m, { radial: rad, tile: m.map ? [4, 3 * (leg.len / 0.245)] : null, lite: !hi });
+    if (cuff) {
+      const t = mesh(new THREE.TorusGeometry(0.057 * g, 0.014, 6, hi ? 18 : 10), cuff);
+      t.rotation.x = Math.PI / 2;
+      t.position.y = foot + 0.035;
+      pivot.add(t);
+    }
+    if (stripe) for (const dz of [-0.013, 0.013]) splitBox(pivot, knee, 0.008, 0.009, 0.015, foot + 0.05, 0.064 * g * side, dz, stripe);
+  } else {
+    // Bare legs: a thigh, a knee, a calf and a slim ankle
+    splitCapsule(pivot, knee, [0.058 * g, 0.05 * g, 0.04 * g], 0.02, foot - 0.005, c.skin, { radial: rad, belly: 0.07, lite: !hi });
+    if (kind === 'shorts') {
+      // Shorts legs: rounded over the hip, a little wider at the hem, closed underneath round the leg.
+      // On long legs they end above the knee.
+      const len = 1 + ((T - LEG0.T) * 0.6) / 0.104;
+      const pts = (hi ? [[0.05, -0.098], [0.08, -0.104], [0.084, -0.096], [0.082, -0.03], [0.078, 0.02], [0.06, 0.055], [0, 0.07]] : [[0.05, -0.098], [0.083, -0.102], [0.081, -0.01], [0.056, 0.055], [0, 0.07]]).map(([r, y]) => new THREE.Vector2(Math.max(1e-4, r * (y < 0.04 ? g : 1)), y < 0 ? y * len : y));
+      const sg = new THREE.LatheGeometry(pts, hi ? 14 : 10);
+      if (m.map) tileUV(sg, 4, 1.6 * len);
+      pivot.add(mesh(sg, m));
+      if (cuff) {
+        const t = mesh(new THREE.TorusGeometry(0.083 * g, 0.01, 6, hi ? 18 : 10), cuff);
+        t.rotation.x = Math.PI / 2;
+        t.position.y = -0.096 * len;
+        pivot.add(t);
+      }
+    }
+    // A short sock with a folded top
+    const sock = mesh(new THREE.CylinderGeometry(0.046, 0.044, 0.06, hi ? 12 : 8), c.white);
+    sock.position.y = oy + 0.036;
+    ankle.add(sock);
+    if (hi) {
+      const fold = mesh(new THREE.TorusGeometry(0.045, 0.009, 5, 12), c.white);
+      fold.rotation.x = Math.PI / 2;
+      fold.position.y = 0.062;
+      ankle.add(fold);
+    }
+  }
+  shoe(c, ankle, side, jane ? 'jane' : 'trainer', oy);
+  // What hangs below the knee moves onto it (a cuff, a stripe), and the leg's own pieces are marked
+  settleLimb(pivot, knee, theirs);
+  for (const o of pivot.children) if (!theirs.has(o)) o.traverse((q) => (q.userData.own = true));
 }
 
 // A hand at the end of an arm: a palm, a mitten of fingers that curl in a little and a thumb in front.
@@ -562,13 +654,13 @@ function plainBody(c) {
   legs(c, { kind: longLegs ? 'long' : outfit === 'tee-shorts' ? 'shorts' : 'skin' });
   const shadeTop = (k) => mat(shade(L.top, k), { rough: 0.6 });
   if (outfit === 'dress') {
-    kid.torso = c.lathe([[0, 0.29], [0.3, 0.29], [0.335, 0.31], [0.315, 0.36], [0.25, 0.5], [0.19, 0.62], [0.165, 0.72], [0.12, 0.76], [0, 0.77]], top);
-    c.ring(0.318, 0.022, 0.305, white);
+    kid.torso = c.dressLathe([[0, 0.29], [0.3, 0.29], [0.335, 0.31], [0.315, 0.36], [0.25, 0.5], [0.19, 0.62], [0.165, 0.72], [0.12, 0.76], [0, 0.77]], 0.5, top);
+    c.hemRing(0.318, 0.022, 0.305, 0.5, 0.29, white);
     c.ring(0.205, 0.022, 0.6, shadeTop(0.82));
   } else if (outfit === 'skirt') {
     kid.torso = c.lathe([[0, 0.46], [0.19, 0.46], [0.2, 0.56], [0.17, 0.72], [0.12, 0.77], [0, 0.78]], top);
-    c.lathe([[0, 0.3], [0.29, 0.3], [0.31, 0.33], [0.2, 0.5], [0, 0.5]], bottom);
-    c.ring(0.3, 0.02, 0.315, white);
+    c.dressLathe([[0, 0.3], [0.29, 0.3], [0.31, 0.33], [0.2, 0.5], [0, 0.5]], 0.5, bottom);
+    c.hemRing(0.3, 0.02, 0.315, 0.5, 0.3, white);
   } else {
     kid.torso = c.lathe(outfit === 'hoodie' ? LONG.map(([r, y]) => [r * (y < 0.75 ? 1.08 : 1), y]) : outfit === 'overalls' ? TUCK : TEE, top);
     hips(c, bottom);
@@ -774,7 +866,7 @@ const DESIGN_BUILD = {
       p.add(mesh(revolve(pts, { segs: 32, tile: TILE }), c.fab('top', { side: DS })));
       const r = mesh(ruffle(0.322, -0.185, 0.362, -0.255, { waves: 16, amp: 0.016 }), mat(c.F.trim, { rough: 0.65, side: DS }));
       p.add(r);
-    });
+    }, { hem: -0.255 });
     arms(c, { sleeve: 'none' });
   },
 
@@ -794,7 +886,7 @@ const DESIGN_BUILD = {
       hem.rotation.x = Math.PI / 2;
       hem.position.y = -0.197;
       p.add(hem);
-    });
+    }, { hem: -0.2 });
     arms(c, { sleeve: 'puff', cuff: trim });
   },
 
@@ -803,12 +895,13 @@ const DESIGN_BUILD = {
     legs(c, { kind: 'skin' });
     kid.armRest = 0.22;
     const blouse = [[0, 0.44], [0.19, 0.44], [0.2, 0.5], [0.195, 0.6], [0.17, 0.72], [0.12, 0.77], [0, 0.78]];
-    kid.torso = c.lathe(blouse, trim);
+    c.lathe(blouse, trim);
     const knitM = texMat(TX.knit(L.top), { rough: 0.85, side: DS });
     const cg = [[0.213, 0.43], [0.213, 0.47], [0.21, 0.52], [0.203, 0.6], [0.181, 0.712], [0.138, 0.762]];
     const open = (y) => (y > 0.585 ? (y - 0.585) * 7.2 : 0);
     c.shell.push(fitPts(cg));
-    c.add(mesh(revolve(fitPts(cg), { segs: 36, smooth: false, steps: 12, open, tile: TILE }), knitM));
+    // The cardigan is the piece that breathes; the blouse under it is one of the fixed pieces
+    kid.torso = c.add(mesh(revolve(fitPts(cg), { segs: 36, smooth: false, steps: 12, open, tile: TILE }), knitM));
     const rib = mat(shade(L.top, 0.86), { rough: 0.8 });
     c.ring(0.215, 0.016, 0.44, rib);
     // Button bands up the V and down the front
@@ -836,7 +929,7 @@ const DESIGN_BUILD = {
       const band = mesh(new THREE.TorusGeometry(0.214, 0.015, 6, 36), mat(shade(L.bottom, 0.85), { rough: 0.7 }), { cast: false });
       band.rotation.x = Math.PI / 2;
       p.add(band);
-    });
+    }, { hem: -0.165, rise: 0.05 });
     arms(c, { sleeve: 'long', m: texMat(knitM.map, { rough: 0.85 }), cuff: rib });
   },
 
@@ -867,7 +960,7 @@ const DESIGN_BUILD = {
         p.add(mesh(tileUV(revolve([[0.304, -0.372], [0.297, -0.315]], { segs: 36, smooth: false }), 24, 1), emb, { cast: false }));
         strip(skirtPts, p);
       },
-      { long: true, seatY: 0.43 },
+      { long: true, hem: -0.372 },
     );
     arms(c, { sleeve: 'bell', cuff: emb });
   },
@@ -911,7 +1004,7 @@ const DESIGN_BUILD = {
     c.skirt(0.47, (p) => {
       p.add(mesh(revolve([[0.29, -0.17], [0.268, -0.12], [0.235, -0.06], [0.21, -0.012], [0.196, 0.014]], { segs: 32, tile: TILE }), c.fab('top', { side: DS })));
       p.add(mesh(revolve([[0.294, -0.188], [0.29, -0.152]], { segs: 32, smooth: false }), mat(c.F.trim, { rough: 0.8, side: DS })));
-    });
+    }, { hem: -0.188, rise: 0.04 });
     arms(c, { sleeve: 'long', cuff: trim });
   },
 
@@ -1013,7 +1106,7 @@ const DESIGN_BUILD = {
       (p) => {
         p.add(mesh(revolve([[0.262, -0.34], [0.252, -0.26], [0.236, -0.16], [0.218, -0.07], [0.205, -0.012], [0.196, 0.014]], { segs: 32, tile: TILE }), c.fab('top', { side: DS })));
       },
-      { long: true, seatY: 0.38 },
+      { long: true, hem: -0.34 },
     );
     arms(c, { sleeve: 'long', cuff: soft });
   },
@@ -1119,7 +1212,7 @@ DESIGN_BUILD.doctor = (c) => {
     p.add(mesh(revolve(sk, { segs: c.segs + 8, steps: 8, open: () => 0.62 }), coat));
     for (const s of [1, -1]) p.add(mesh(revolve([[0.279, -0.165], [0.268, -0.125], [0.254, -0.085]].map(([r, y]) => [r + 0.005, y]), { segs: 5, smooth: false, arc: [s > 0 ? 0.55 : -0.95, 0.4] }), seam, { cast: false }));
     p.add(mesh(revolve([[0.307, -0.262], [0.306, -0.25]], { segs: c.segs + 8, smooth: false, open: () => 0.62 }), mat('#dfdcd4', { rough: 0.8, side: DS }), { cast: false }));
-  });
+  }, { hem: -0.262, rise: -0.05 });
   // The stethoscope: the tube lies round the back of the neck, the chest piece hangs on one side and
   // the ear pieces on the other
   const steel = mat('#d5dae2', { rough: 0.3 });

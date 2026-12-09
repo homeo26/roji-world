@@ -65,6 +65,10 @@ export default {
   id: 'bumpercars',
   title: 'Bumper Cars',
   tagline: 'Bump, dodge and honk under the big top',
+  how: 'Short rounds under the big top: bump, dodge, play tag and collect.',
+  keys: 'Arrows or WASD drive, Space honks or uses a power-up',
+  touch: 'The stick drives, Honk also uses a power-up',
+  goal: 'A whole night: 13 of the 15 round stars for three stars, 8 for two',
 
   async start(ctx) {
     const { scene, camera, hud, input, looks } = ctx;
@@ -947,7 +951,10 @@ export default {
         }
         ctx.finish({
           win,
-          stars: total,
+          score: total, // (the rounds' own stars: what two drivers compare)
+          stars: whole ? (total >= 13 ? 3 : total >= 8 ? 2 : 1) : Math.max(1, results[0].stars),
+          goal: whole ? '' : 'All three stars of the round for three stars',
+          best: whole ? { value: total, text: `${total} of 15 stars in a night` } : { text: `${results[0].name}: ${results[0].stars} of 3` },
           title,
           text: `<b>${total} of ${of} stars</b>${whole ? ` tonight (best ${best} of 15)` : ` (best ${best} of 3)`}.${vs}<br><span style="font-size:.9em">${rows}</span><br>${line}`,
         });

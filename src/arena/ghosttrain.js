@@ -25,6 +25,10 @@ export default {
   id: 'ghosttrain',
   title: 'Ghost Train',
   tagline: 'Shine on the cute ghosts',
+  how: 'Shine your torch on the cute ghosts for candy, and duck when a spider drops.',
+  keys: 'The mouse or arrows aim, click or Space shines, E or Shift ducks',
+  touch: 'Tap a ghost to shine on it, Duck is a button',
+  goal: 'Catch 78% of the ghosts with at most one bonk for three stars, half for two',
 
   async start(ctx) {
     const { scene, camera, hud, input, sound, fx, looks } = ctx;
@@ -815,6 +819,7 @@ export default {
         win: true,
         score: st.candy,
         stars,
+        best: { value: st.candy, text: `${st.candy} candy` },
         title: stars === 3 ? 'Three stars!' : stars === 2 ? 'Two stars!' : 'One star!',
         text: `${st.candy} candy${isBest && best.rides > 1 ? ' (a new best!)' : ''}. ${st.caught} of ${st.spawned} ghosts, best combo ${st.bestCombo}${st.dodged ? `, ${st.dodged} spider${st.dodged > 1 ? 's' : ''} dodged` : ''}. Best ${rec.score}.<br>${line}`,
       });

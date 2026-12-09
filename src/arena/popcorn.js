@@ -22,6 +22,10 @@ export default {
   id: 'popcorn',
   title: 'Popcorn Catch',
   tagline: 'Fill the bucket before the movie starts',
+  how: 'Catch the falling popcorn in the bucket for 45 seconds. Golden is worth 5, burnt takes 3 away.',
+  keys: 'A and D or the arrows walk',
+  touch: 'Drag left and right, or use the stick',
+  goal: 'Fill the bucket for two stars, a quarter more for three',
 
   async start(ctx) {
     const { THREE, scene, camera, util, hud, input, sound, fx, FONT } = ctx;
@@ -386,9 +390,13 @@ export default {
       if (win) kid.emote('cheer');
       const comboText = maxCombo >= 3 ? ` Longest combo: ${maxCombo}.` : '';
       const bestText = isBest ? ' New best score!' : ` Best: ${best}.`;
+      const top = Math.ceil(GOAL * 1.25); // every show has its own goal, so its stars follow it
       ctx.finish({
         win,
         score,
+        stars: score >= top ? 3 : win ? 2 : 1,
+        goal: `${top} points in this show for three stars, ${GOAL} for two`,
+        best: { text: `${show.name}: ${score} points` },
         title: win ? 'Bucket full!' : 'Not quite full',
         text: `${show.name}: ` + (win ? `${score} points. ${meName} and ${partnerName} have popcorn for the whole movie.${comboText}${bestText}` : `${score} of ${GOAL} points. One more try before the movie?${comboText}${bestText}`) + `<br>Next show: ${SHOWS[(showN + 1) % SHOWS.length].name}`,
       });

@@ -55,6 +55,10 @@ export default {
   id: 'coding',
   title: 'Ship It!',
   tagline: 'Squash the bugs, ship the feature',
+  how: 'Squash the bugs before they reach Deploy, so the feature can ship.',
+  keys: 'Click a bug, or steer the duck with WASD or arrows and press Space',
+  touch: 'Tap a bug to squash it',
+  goal: 'Ship with at most one bug getting in for three stars',
 
   async start(ctx) {
     const { THREE, scene, camera, hud, input, sound, fx } = ctx;
@@ -668,7 +672,7 @@ export default {
               st.over = true;
               setTimeout(() => {
                 if (disposed) return;
-                ctx.finish({ win: false, score: st.squashed, title: 'The bugs got in', text: `Homama reached ${Math.floor(st.progress * 100)}%. Squash them before they reach Deploy. You squashed ${st.squashed} bugs.` });
+                ctx.finish({ win: false, score: st.squashed, stars: 1, best: { value: st.squashed, text: `${st.squashed} bugs squashed` }, title: 'The bugs got in', text: `Homama reached ${Math.floor(st.progress * 100)}%. Squash them before they reach Deploy. You squashed ${st.squashed} bugs.` });
               }, 1400);
             }
             continue;
@@ -719,6 +723,8 @@ export default {
           ctx.finish({
             win: true,
             score: st.squashed,
+            stars: st.health >= 4 ? 3 : 2, // (of 5 hearts: at most one bug reached Deploy)
+            best: { value: st.squashed, text: `${st.squashed} bugs squashed` },
             title: 'Feature shipped!',
             text: `Reminders for Roji's clinic are live and the pipeline is green. You squashed <b>${st.squashed}</b> bugs${newBest && best > 0 ? ', a new best!' : best > 0 ? ` (best ${best})` : ''}.`,
           });

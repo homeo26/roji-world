@@ -35,6 +35,9 @@ import { loadProps } from './engine/props.js';
 import { ARENAS, LIFE, STOP_MODULES } from './engine/manifest.js';
 import { Life } from './engine/life.js';
 import { makeActor, stepWalker, stepVertical, tryJump, faceTo, syncKid, airOf, RADIUS } from './engine/movement.js';
+import { makeFollow } from './feel/follow.js';
+import { groundKind } from './feel/ground.js';
+import { makeXray } from './feel/xray.js';
 
 const STORE = 'roji-weekends-stamps-v1';
 const PLAYER_KEY = 'roji-weekends-player';
@@ -485,6 +488,7 @@ let holdSign = 0;
 let holdGrip = false;
 let holdBlocked = 0;
 const HOLD_GAP = 0.64;
+const follow = makeFollow(); // the partner keeping company when not hand in hand (src/feel/follow.js)
 let mount = null; // { type: 'car' } or { type: 'pony', ctl, walker }
 let scooting = false; // both kids on their kick scooters (not a mount: they still walk the same paths, faster)
 
@@ -791,6 +795,7 @@ function action(act = 'auto') {
       if (now < hotLockUntil) return;
       hotLockUntil = now + 600;
       online?.pressed(currentHot);
+      sound.ui('tap'); // every press answers
       return currentHot.act();
     }
     if (currentStation) {
@@ -805,6 +810,7 @@ function action(act = 'auto') {
   }
   const st = currentStation;
   if (act === 'none') return;
+  if (act !== 'stamp' && act !== 'unstamp' && act !== 'locked') sound.ui('tap'); // every button the town offers answers
   if (act.startsWith('game:')) return playGame(act.slice(5));
   if (act === 'games' && st) return ui.openGames(st.stop.title, gamesFor(st.stop.id));
   if (act === 'notes' && st) return ui.openNotes(st.stop.id);
@@ -842,6 +848,8 @@ function action(act = 'auto') {
     st.refresh(true);
     refreshTrail();
     sound.stamp();
+    camPunch = 1; // the view leans in for the moment the stamp lands
+    P().kid.squash = 0.8;
     ui.stampCard();
     ui.popChip(stop.id);
     P().kid.emote('cheer');
@@ -956,6 +964,12 @@ function startScooting() {
     a.kid.pose = 'scoot';
     a.kid.cancelEmote();
     fx.poof(a.pos);
+    // A little hop onto the deck
+    a.kid.squash = 1.2;
+    if (airOf(a) < 0.02 && a.mode !== 'swim') {
+      a.vy = 3;
+      a.jumps = 1;
+    }
   }
   ui.setScooter(true);
   sound.arrive();
@@ -968,8 +982,12 @@ function stopScooting(silent = false) {
     scooters[a.id].root.visible = false;
     if (a.kid.pose === 'scoot') a.kid.pose = 'stand';
     a.kid.kickWant = 0;
-    if (!silent) fx.poof(a.pos);
+    if (!silent) {
+      fx.poof(a.pos);
+      a.kid.squash = 0.85; // stepping off
+    }
   }
+  sound.roll(0);
   ui.setScooter(false);
 }
 const toggleScooting = () => (scooting ? stopScooting() : startScooting());
@@ -1129,6 +1147,7 @@ function swapPlayer() {
   playerId = otherId(playerId);
   holdSign = 0;
   holdGrip = false;
+  follow.reset();
   localStorage.setItem(PLAYER_KEY, playerId);
   waypoints = [];
   ui.setPlayer(looks[playerId], looks[otherId(playerId)]);
@@ -1227,6 +1246,9 @@ function startDance() {
 // ------------------------------------------------------------------ car and pony
 const leftOf = (yaw, d) => new THREE.Vector3(Math.cos(yaw) * d, 0, -Math.sin(yaw) * d);
 function seatKid(a, parent, pos, pose) {
+  a.hopId = (a.hopId || 0) + 1; // a hop still in the air ends here
+  a.hopping = false;
+  a.kid.root.scale.set(1, 1, 1);
   parent.add(a.kid.root);
   a.kid.root.position.copy(pos);
   a.kid.root.rotation.set(0, 0, 0);
@@ -1236,6 +1258,9 @@ function seatKid(a, parent, pos, pose) {
   a.vel.set(0, 0, 0);
 }
 function unseatKid(a, worldPos, yaw) {
+  a.hopId = (a.hopId || 0) + 1;
+  a.hopping = false;
+  a.kid.root.scale.set(1, 1, 1);
   scene.add(a.kid.root);
   a.pos.copy(worldPos).setY(0);
   physics.resolve(a.pos, RADIUS, a.vel);
@@ -1246,6 +1271,69 @@ function unseatKid(a, worldPos, yaw) {
   a.kid.root.rotation.set(0, yaw, 0);
   a.kid.root.position.copy(a.pos);
 }
+// A short hop into a seat, or out of one onto the ground, so getting on and off is one motion and not a
+// cut. While it lasts the hop moves the body (a.hopping: the walk and syncKid leave it alone) and the kid
+// shows its jump; the seat's pose starts when it lands.
+const HOP_Q = new THREE.Quaternion();
+const HOP_ONE = new THREE.Vector3(1, 1, 1);
+const hopW = new THREE.Vector3();
+function hopTo(a, parent, to, quat, pose, dur, onLand) {
+  const k = a.kid;
+  const id = (a.hopId = (a.hopId || 0) + 1);
+  k.cancelEmote();
+  k.holdSide = 0;
+  a.vel.set(0, 0, 0);
+  a.speed = 0;
+  parent.attach(k.root); // the body stays where it is while it changes hands
+  const from = k.root.position.clone();
+  const q0 = k.root.quaternion.clone();
+  const s0 = k.root.scale.clone();
+  const q1 = quat.clone();
+  const lift = 0.4 + Math.max(0, to.y - from.y) * 0.35;
+  a.hopping = true;
+  a.ground = 0;
+  k.pose = 'stand';
+  const done = () => {
+    a.hopping = false;
+    a.y = 0;
+    a.vy = 0;
+  };
+  tweens.add(
+    dur,
+    (e) => {
+      // Something else took the kid in the meantime (another seat, an activity): let it
+      if (a.hopId !== id || k.pose !== 'stand') return;
+      k.root.position.lerpVectors(from, to, e);
+      k.root.position.y += Math.sin(e * Math.PI) * lift;
+      k.root.quaternion.slerpQuaternions(q0, q1, e);
+      k.root.scale.lerpVectors(s0, HOP_ONE, e);
+      a.y = Math.max(0.02, k.root.getWorldPosition(hopW).y); // how high the body is: the jump pose, and its shadow stays on the ground
+    },
+    easeInOut,
+    () => {
+      if (a.hopId !== id) return;
+      done();
+      if (k.pose !== 'stand') return;
+      k.root.position.copy(to);
+      k.root.quaternion.copy(q1);
+      k.root.scale.set(1, 1, 1);
+      k.pose = pose;
+      k.squash = 0.8;
+      onLand?.();
+    },
+  );
+}
+const hopSeat = (a, parent, seat, pose, dur = 0.32, onLand = null) => hopTo(a, parent, seat, HOP_Q.identity(), pose, dur, onLand);
+// Out of a seat to a spot on the ground: the actor is there from now on, the body lands a moment later
+function hopOut(a, worldPos, yaw, dur = 0.3) {
+  a.pos.copy(worldPos).setY(0);
+  physics.resolve(a.pos, RADIUS, a.vel);
+  a.yaw = yaw;
+  hopTo(a, scene, a.pos.clone(), HOP_Q.setFromAxisAngle(UP, yaw), 'stand', dur, () => {
+    fx.puff(a.pos);
+    if (a === P()) sound.land();
+  });
+}
 function enterCar() {
   if (mount || spaces.inside) return;
   if (online?.carTaken()) return rideAlong();
@@ -1255,10 +1343,13 @@ function enterCar() {
   waypoints = [];
   mount = { type: 'car' };
   const c = C();
-  seatKid(P(), car.body, new THREE.Vector3(0.33, 0.66, -0.25), 'drive');
+  // Both hop in (the partner a beat later) and the car dips as they land
+  hopSeat(P(), car.body, new THREE.Vector3(0.33, 0.66, -0.25), 'drive', 0.32, () => (car.hopV = Math.max(car.hopV, 1.3)));
   if (!remoteLive()) {
-    if (c.pos.distanceTo(car.root.position) > 6) fx.poof(c.pos);
-    seatKid(c, car.body, new THREE.Vector3(-0.33, 0.66, -0.25), 'sit');
+    if (c.pos.distanceTo(car.root.position) > 6) {
+      fx.poof(c.pos);
+      seatKid(c, car.body, new THREE.Vector3(-0.33, 0.66, -0.25), 'sit');
+    } else hopSeat(c, car.body, new THREE.Vector3(-0.33, 0.66, -0.25), 'sit', 0.42);
   }
   sound.engine(true);
   sound.honk();
@@ -1267,14 +1358,16 @@ function enterCar() {
 function exitCar() {
   const y = car.yaw;
   const cp = car.root.position;
+  sound.roll(0);
   if (mount.ride) {
-    unseatKid(P(), cp.clone().add(leftOf(y, -1.6)), y);
+    hopOut(P(), cp.clone().add(leftOf(y, -1.6)), y);
     mount = null;
     sound.engine(false);
     return;
   }
-  unseatKid(P(), cp.clone().add(leftOf(y, 1.6)), y);
-  if (!remoteLive()) unseatKid(C(), cp.clone().add(leftOf(y, -1.6)), y);
+  hopOut(P(), cp.clone().add(leftOf(y, 1.6)), y);
+  if (!remoteLive()) hopOut(C(), cp.clone().add(leftOf(y, -1.6)), y, 0.38);
+  follow.reset();
   car.speed = 0;
   mount = null;
   sound.engine(false);
@@ -1306,8 +1399,8 @@ function mountPony() {
   ctl.ridden = true;
   const walker = { pos: ctl.pony.root.position, vel: new THREE.Vector3(), y: 0, ground: 0, vy: 0, jumps: 0, flipT: -1, mode: 'walk', surface: null, speed: 0 };
   mount = { type: 'pony', ctl, walker };
-  seatKid(p, ctl.pony.root, new THREE.Vector3(0, 1.1, -0.02), 'ride');
   fx.poof(p.pos);
+  hopSeat(p, ctl.pony.root, new THREE.Vector3(0, 1.1, -0.02), 'ride', 0.36);
   sound.arrive();
   toast('Giddy up! Space to hop, E to get off.', 2600);
 }
@@ -1316,7 +1409,7 @@ function dismountPony() {
   const pr = ctl.pony.root;
   const y = pr.rotation.y;
   pr.position.y = 0;
-  unseatKid(P(), pr.position.clone().add(leftOf(y, 1.1)), y);
+  hopOut(P(), pr.position.clone().add(leftOf(y, 1.1)), y);
   fx.poof(pr.position);
   horse.group.attach(pr);
   ctl.ridden = false;
@@ -1475,6 +1568,16 @@ arena.input = input;
 let zoom = 1;
 let introBlend = 0;
 const camLook = new THREE.Vector3(P().pos.x, 0.9, P().pos.z);
+// The look point follows on a spring (it has a speed of its own, so the view never changes speed in a
+// jerk), looks a little ahead of the way they are going, and the distance eases too
+const camVel = new THREE.Vector3();
+const camLead = new THREE.Vector3();
+const camLast = new THREE.Vector3(Infinity, 0, 0); // where updateCamera left the look point: set from outside since, it is a cut
+const camGoal = new THREE.Vector3(); // where the look point was headed last frame
+let camZoom = 0;
+let camPunch = 0; // a short push in when a stamp lands
+// Roji and Homama show through a house or a tree that stands in front of them (src/feel/xray.js)
+const xray = makeXray(scene, world, physics, { roji: '#ff9fbd', homama: '#8db6ff' }, renderer);
 const camPos = new THREE.Vector3();
 const followPos = new THREE.Vector3();
 const introPos = new THREE.Vector3();
@@ -1591,9 +1694,17 @@ function updateCamera(dt, t) {
   if (mount?.type === 'car') carVel.lerp(lookTmp.set(Math.sin(car.yaw) * car.speed, 0, Math.cos(car.yaw) * car.speed), 1 - Math.exp(-2.5 * dt));
   else carVel.set(0, 0, 0);
   carWide = damp(carWide, mount?.type === 'car' ? clamp(carVel.length() / 24, 0, 1) * 0.18 : 0, 2, dt);
-  const vel = mount?.type === 'car' ? carVel : p.vel;
-  const lead = mount?.type === 'car' ? 0.45 : 0.22;
-  desiredLook.set(target.x + vel.x * lead, 0.9 + (mount ? 0 : p.y * 0.5), target.z + vel.z * lead);
+  // Look ahead of where they are going. The look-ahead eases on its own, slowly, so turning right round
+  // swings the view over half a second instead of whipping it across.
+  const vel = mount?.type === 'car' ? carVel : mount?.type === 'pony' ? mount.walker.vel : p.vel;
+  const lead = mount?.type === 'car' ? 0.2 : 0.15;
+  // (Slowing down it comes back faster, so the view settles on the player without first drifting on ahead)
+  const slowing = Math.hypot(vel.x, vel.z) * lead < Math.hypot(camLead.x, camLead.z);
+  const lk = 1 - Math.exp(-(mount?.type === 'car' ? 6 : slowing ? 9 : 3.5) * dt);
+  camLead.x += (vel.x * lead - camLead.x) * lk;
+  camLead.z += (vel.z * lead - camLead.z) * lk;
+  // Height: the ground they stand on and only a little of a jump, so hopping does not bob the view
+  desiredLook.set(target.x + camLead.x, 0.9 + (mount ? 0 : (p.y - airOf(p) * 0.7) * 0.5), target.z + camLead.z);
   let z = zoom * aspectZoom();
   const inside = spaces.inside;
   offset.lerp(inside ? OFFSET_IN : OFFSET_OUT, 1 - Math.exp(-4 * dt));
@@ -1628,11 +1739,50 @@ function updateCamera(dt, t) {
     const pw = panel.classList.contains('hidden') ? 0 : panel.offsetWidth + 12;
     camera.setViewOffset(window.innerWidth, window.innerHeight, -pw / 2, 0, window.innerWidth, window.innerHeight);
   } else updateLift(target, dt);
-  const rate = wardrobeTarget ? 6 : 4;
-  camLook.x = damp(camLook.x, desiredLook.x, rate, dt);
-  camLook.y = damp(camLook.y, desiredLook.y, rate, dt);
-  camLook.z = damp(camLook.z, desiredLook.z, rate, dt);
-  followPos.copy(camLook).addScaledVector(offset, z);
+  // The look point follows on a critically damped spring that is told how fast its goal is moving, so it
+  // keeps up with a steady walk without trailing, and eases into every change of speed instead of copying
+  // it. Each frame is solved exactly for a goal moving in a straight line (the same glide at any frame
+  // rate). A goal that jumps (a pad, a card, a door) is not chased at its "speed": the spring just glides over.
+  const cut = camLook.x !== camLast.x || camLook.y !== camLast.y || camLook.z !== camLast.z;
+  if (cut) {
+    camVel.set(0, 0, 0);
+    camGoal.copy(desiredLook);
+  }
+  const w = wardrobeTarget ? 14 : 6.5;
+  const e = Math.exp(-w * dt);
+  const idt = 1 / Math.max(dt, 1e-4);
+  const ux = (desiredLook.x - camGoal.x) * idt;
+  const uy = (desiredLook.y - camGoal.y) * idt;
+  const uz = (desiredLook.z - camGoal.z) * idt;
+  // Keep up with the goal only as fast as what is followed really moves (plus a little)
+  const lim = (mount?.type === 'car' ? Math.abs(car.speed) : mount?.type === 'pony' ? mount.walker.speed : p.speed) + 1.5;
+  const um = Math.hypot(ux, uz);
+  const fk = um > lim ? lim / um : 1;
+  let yp = (2 * (ux * fk - ux)) / w;
+  let o = camLook.x - camGoal.x - yp;
+  let ov = camVel.x - ux;
+  let g = (ov + w * o) * dt;
+  camLook.x = desiredLook.x + yp + (o + g) * e;
+  camVel.x = ux + (ov - w * g) * e;
+  yp = (-2 * uy) / w;
+  o = camLook.y - camGoal.y - yp;
+  ov = camVel.y - uy;
+  g = (ov + w * o) * dt;
+  camLook.y = desiredLook.y + yp + (o + g) * e;
+  camVel.y = uy + (ov - w * g) * e;
+  yp = (2 * (uz * fk - uz)) / w;
+  o = camLook.z - camGoal.z - yp;
+  ov = camVel.z - uz;
+  g = (ov + w * o) * dt;
+  camLook.z = desiredLook.z + yp + (o + g) * e;
+  camVel.z = uz + (ov - w * g) * e;
+  camGoal.copy(desiredLook);
+  camLast.copy(camLook);
+  // The distance eases as well (it used to jump when a pad, the scooter or the car changed it)
+  camPunch = camPunch < 0.01 ? 0 : damp(camPunch, 0, 7, dt);
+  z *= 1 - 0.05 * camPunch;
+  camZoom = cut || !camZoom ? z : damp(camZoom, z, 8, dt);
+  followPos.copy(camLook).addScaledVector(offset, camZoom);
   const a = t * 0.05 + 0.4;
   introPos.set(introLook.x + Math.sin(a) * 60, 40, introLook.z + Math.cos(a) * 60);
   const k = easeInOut(introBlend);
@@ -1743,6 +1893,14 @@ document.getElementById('start').addEventListener('click', start);
 ui.updateJourney(stations, stamps, null);
 
 // ------------------------------------------------------------------ per-frame movement
+// Reused every frame, so the walk, the car and the partner make no garbage
+const carV = new THREE.Vector3();
+const CAR_RES = { skip: (c) => c.isCar, feet: 0 };
+const HOLD_RES = { feet: 0 };
+const holdBefore = new THREE.Vector3();
+const holdWant = new THREE.Vector3();
+const sideV = new THREE.Vector3();
+const leftInto = (out, yaw, d) => out.set(Math.cos(yaw) * d, 0, -Math.sin(yaw) * d);
 function updatePlayer(dt, ax) {
   const p = P();
   let dirX = camRight.x * ax.x + camFwd.x * ax.y;
@@ -1772,6 +1930,8 @@ function updatePlayer(dt, ax) {
       intent = waypoints.length > 1 ? 1 : Math.min(1, d / 1.2 + 0.3);
     }
   }
+  // How much of the run: Shift, or the stick's outer ring (it eases from a walk into a run). Long routes are run.
+  const runK = Math.max(ax.run || 0, waypoints.length > 6 ? 1 : 0);
 
   if (game.activities.active) {
     game.activities.update(dt, elapsed, waypoints.length ? 0 : intent);
@@ -1782,20 +1942,21 @@ function updatePlayer(dt, ax) {
     p.pos.copy(car.root.position);
     p.speed = Math.abs(car.speed);
     sound.engineSpeed(car.speed);
+    sound.roll(Math.abs(car.speed) / 24);
     return;
   }
   if (mount?.type === 'car') {
     const want = intent > 0.05 ? Math.atan2(dirX, dirZ) : null;
-    car.steerToward(dt, want, intent, input.running);
+    car.steerToward(dt, want, intent, runK > 0.5);
     const cp = car.root.position;
     const before = car.speed;
-    const v = new THREE.Vector3(Math.sin(car.yaw) * car.speed, 0, Math.cos(car.yaw) * car.speed);
+    const v = carV.set(Math.sin(car.yaw) * car.speed, 0, Math.cos(car.yaw) * car.speed);
     // Small steps (at most 0.3 m each), so a fast car on a slow phone cannot jump through a thin fence
     const steps = Math.max(1, Math.ceil((Math.abs(car.speed) * dt) / 0.3));
     for (let i = 0; i < steps; i++) {
       cp.x += (v.x * dt) / steps;
       cp.z += (v.z * dt) / steps;
-      physics.resolve(cp, car.radius, v, { skip: (c) => c.isCar, feet: 0 });
+      physics.resolve(cp, car.radius, v, CAR_RES);
     }
     const fwd = v.x * Math.sin(car.yaw) + v.z * Math.cos(car.yaw);
     if (Math.abs(fwd) < Math.abs(before) - 3) {
@@ -1806,6 +1967,7 @@ function updatePlayer(dt, ax) {
     carCollider.z = cp.z;
     car.update(dt, elapsed);
     sound.engineSpeed(car.speed);
+    sound.roll(Math.abs(car.speed) / 24); // the tyres on the road
     p.pos.copy(cp);
     p.speed = Math.abs(car.speed);
     return;
@@ -1814,17 +1976,23 @@ function updatePlayer(dt, ax) {
   if (mount?.type === 'pony') {
     const w = mount.walker;
     const pr = mount.ctl.pony.root;
-    const run = input.running || waypoints.length > 6;
-    stepWalker(w, physics, dirX, dirZ, intent, run ? 11 : 8, 5, dt, 0.75);
+    // A pony has weight: it gathers speed over half a second and takes a metre to pull up
+    stepWalker(w, physics, dirX, dirZ, intent, 8 + 3 * runK, 5, dt, 0.75, 9, 14);
     p.speed = w.speed;
     if (w.speed > 0.3) faceTo(p, dt, Math.atan2(w.vel.x, w.vel.z), 6);
+    else p.turn = 0;
     pr.rotation.y = p.yaw;
+    pr.rotation.z = damp(pr.rotation.z, clamp(-p.turn * w.speed * 0.012, -0.16, 0.16), 6, dt); // leans into its turns
     if (stepVertical(w, physics, dt, null, 0.75) === 'land') {
       sound.land();
       fx.puff(pr.position);
     }
     pr.position.y = w.y;
     mount.ctl.legs(dt, w.speed);
+    // Hooves, in step with the legs
+    const hs = Math.sin(mount.ctl.phase) > 0;
+    if (hs !== mount.hoof && w.speed > 0.6 && w.y - w.ground < 0.02) sound.hoof(hs);
+    mount.hoof = hs;
     p.pos.set(pr.position.x, 0, pr.position.z);
     if (w.speed > 6 && Math.random() < dt * 6) fx.puff(pr.position);
     return;
@@ -1835,11 +2003,15 @@ function updatePlayer(dt, ax) {
     waypoints = [];
     return;
   }
-  const run = input.running || waypoints.length > 6;
+  if (p.hopping) return; // a hop out of a seat is still landing
   p.surface = spaces.zoneAt(p.pos.x, p.pos.z);
-  const top = scooting ? (run ? 18 : 12) : run ? 7.2 : 4.6;
-  stepWalker(p, physics, dirX, dirZ, intent, top, scooting ? 6.5 : 12, dt);
-  if (scooting) p.kid.kickWant = intent > 0.15 && p.speed < top * 0.86 ? 1 : 0; // kick while speeding up
+  const top = scooting ? 12 + 6 * runK : 4.6 + 2.6 * runK;
+  // Feet answer at once and stop dead; a scooter takes a few kicks to get going and rolls on when let go
+  stepWalker(p, physics, dirX, dirZ, intent, top, scooting ? 6.5 : 12, dt, RADIUS, scooting ? 9 : 13, scooting ? 22 : Infinity);
+  if (scooting) {
+    p.kid.kickWant = intent > 0.15 && p.speed < top * 0.86 ? 1 : 0; // kick while speeding up
+    sound.roll(airOf(p) < 0.05 ? p.speed / 18 : 0);
+  }
   const water = spaces.waterAt(p.pos.x, p.pos.z);
   const wasSwim = p.mode === 'swim';
   if (stepVertical(p, physics, dt, water) === 'land') {
@@ -1855,7 +2027,10 @@ function updatePlayer(dt, ax) {
     if (airOf(p) < 0.02 && p.vy === 0) jump();
   }
   p.idle = p.speed > 0.25 ? 0 : p.idle + dt;
-  if (p.speed > 0.25) faceTo(p, dt, Math.atan2(p.vel.x, p.vel.z));
+  // On foot the body turns to where the stick points straight away (the feet catch up within a step); on
+  // wheels and on ice it follows the way it is sliding. Capped, so a turn right round is an arc and not a snap.
+  if (intent > 0.05 && !scooting && p.surface !== 'ice') faceTo(p, dt, Math.atan2(dirX, dirZ), 12, 14);
+  else if (p.speed > 0.25) faceTo(p, dt, Math.atan2(p.vel.x, p.vel.z), 12, 14);
   else if (p.idle > 1.2) faceTo(p, dt, spaces.inside ? 0.2 : 0.3, 3);
   else p.turn = 0;
 }
@@ -1864,7 +2039,7 @@ const tmpV = new THREE.Vector3();
 function updateCompanion(dt) {
   const p = P();
   const c = C();
-  if (game.activities.active || mount?.type === 'car' || c.seated || (game.partnerBusy && !online?.leading())) return;
+  if (game.activities.active || mount?.type === 'car' || c.seated || c.hopping || (game.partnerBusy && !online?.leading())) return;
   const leader = mount?.type === 'pony' ? mount.ctl.pony.root.position : p.pos;
   c.surface = spaces.zoneAt(c.pos.x, c.pos.z);
   if (holding && !mount && p.mode !== 'swim' && c.mode !== 'swim') {
@@ -1878,14 +2053,15 @@ function updateCompanion(dt) {
       const l = leftOf(p.yaw, 1);
       holdSign = ox * l.x + oz * l.z >= 0 ? 1 : -1;
     }
-    const side = leftOf(p.yaw, holdSign);
+    const side = leftInto(sideV, p.yaw, holdSign);
     if (holdGrip && r0 < 1.6) {
-      const before = c.pos.clone();
+      const before = holdBefore.copy(c.pos);
       const ang = dampAngle(Math.atan2(ox, oz), Math.atan2(side.x, side.z), 14, dt);
       const r = damp(r0, HOLD_GAP, 14, dt);
       c.pos.set(p.pos.x + Math.sin(ang) * r, 0, p.pos.z + Math.cos(ang) * r);
-      const want = c.pos.clone();
-      physics.resolve(c.pos, RADIUS, c.vel, { feet: c.y });
+      const want = holdWant.copy(c.pos);
+      HOLD_RES.feet = c.y;
+      physics.resolve(c.pos, RADIUS, c.vel, HOLD_RES);
       holdBlocked = c.pos.distanceTo(want) > 0.18 ? holdBlocked + dt : 0;
       c.vel.subVectors(c.pos, before).divideScalar(Math.max(dt, 1e-3));
       c.vel.y = 0;
@@ -1928,29 +2104,26 @@ function updateCompanion(dt) {
   } else {
     p.kid.holdSide = 0;
     c.kid.holdSide = 0;
-    const leadYaw = p.yaw;
-    const fwd = new THREE.Vector3(Math.sin(leadYaw), 0, Math.cos(leadYaw));
-    const target = tmpV.copy(leader).addScaledVector(fwd, mount || scooting ? -2.0 : -1.0).add(leftOf(leadYaw, scooting ? 1.1 : 0.9));
-    const dx = target.x - c.pos.x;
-    const dz = target.z - c.pos.z;
-    const d = Math.hypot(dx, dz);
+    // A step behind and a step to one side of where the player is going (src/feel/follow.js)
+    const lv = mount?.type === 'pony' ? mount.walker.vel : p.vel;
+    const cap = scooting ? 19.5 : mount ? 9 : 7.8;
+    const d = follow.step(c, leader, lv.x, lv.z, mount ? 0 : p.ground, p.yaw, physics, dt, mount || scooting ? 2.0 : 0.9, scooting ? 1.1 : 0.8, cap, scooting ? 8 : 10, scooting ? 9 : 13);
     // Caught behind a fence or a wall for a while: hop over to the player with a poof
     c.stuckT = d > 4.5 && c.speed < 0.8 ? (c.stuckT || 0) + dt : 0;
     if (d > 30 || c.stuckT > 2.2) {
       c.stuckT = 0;
       fx.poof(c.pos);
+      const target = tmpV.set(follow.tx, 0, follow.tz);
       // On a pier the spot beside the player may be over the sea: land right behind them instead
-      if (spaces.onWalkway(p.pos.x, p.pos.z) && !spaces.onWalkway(target.x, target.z)) target.copy(p.pos).addScaledVector(fwd, -0.7);
+      if (spaces.onWalkway(p.pos.x, p.pos.z) && !spaces.onWalkway(target.x, target.z)) target.set(p.pos.x - Math.sin(p.yaw) * 0.7, 0, p.pos.z - Math.cos(p.yaw) * 0.7);
       c.pos.set(target.x, 0, target.z);
       c.y = p.y;
+      c.vel.set(0, 0, 0);
       fx.poof(c.pos);
     }
-    const near = d < 0.5;
-    const maxS = scooting ? (d > 3 ? 19.5 : 12.5) : mount ? 9 : d > 4 ? 7.2 : 4.6;
-    stepWalker(c, physics, dx, dz, near ? 0 : clamp((d - 0.4) * 1.5, 0, 1), maxS, scooting ? 8 : 10, dt);
-    if (scooting) c.kid.kickWant = d > 1.2 && c.speed < maxS * 0.8 ? 1 : 0;
+    if (scooting) c.kid.kickWant = d > 1.2 && c.speed < cap * 0.8 ? 1 : 0;
     c.idle = c.speed > 0.25 ? 0 : c.idle + dt;
-    if (c.speed > 0.25) faceTo(c, dt, Math.atan2(c.vel.x, c.vel.z));
+    if (c.speed > 0.25) faceTo(c, dt, Math.atan2(c.vel.x, c.vel.z), 12, 14);
     else if (c.idle > 1.4) {
       const toP = Math.atan2(p.pos.x - c.pos.x, p.pos.z - c.pos.z);
       faceTo(c, dt, c.idle > 4 ? 0.3 : toP, 3);
@@ -2001,8 +2174,8 @@ function footsteps(a) {
   const k = a.kid;
   if (k.pose !== 'stand') return;
   const s = Math.sign(Math.sin(k.walkPhase));
-  if (s !== a.stepSign && a.speed > 1 && airOf(a) < 0.02) {
-    if (a === P()) sound.step(s > 0);
+  if (s !== a.stepSign && a.speed > 0.6 && airOf(a) < 0.02) {
+    if (a === P()) sound.step(s > 0, groundKind(world, spaces, a)); // the step sounds like what it lands on
     if (a.speed > 3) fx.puff(a.pos);
   }
   a.stepSign = s;
@@ -2011,6 +2184,14 @@ function footsteps(a) {
 // ------------------------------------------------------------------ loop
 const timer = new THREE.Timer();
 timer.connect(document);
+// Reused every frame: the stick's reading, the two kids, and who can push a beach ball
+const AXIS = { x: 0, y: 0, run: 0 };
+const AXIS_REST = { x: 0, y: 0, run: 0 };
+const ACTORS = [actors.roji, actors.homama];
+const pushCar = { p: car.root.position, v: new THREE.Vector3(), r: 1.1, air: 0 };
+const pushers = [{ p: null, v: null, r: RADIUS, air: 0 }, { p: null, v: null, r: RADIUS, air: 0 }];
+let promptWas = null;
+let promptTickAt = -9;
 let frameCount = 0;
 let fpsFrames = 0;
 let fpsTime = performance.now();
@@ -2095,6 +2276,35 @@ window.__roji = {
     }
     return trace;
   },
+  // One town frame without drawing (movement, partner, people, feet, effects, camera), so scripted runs can
+  // measure how the town plays at a fixed frame time. ax: { x, y } as Input.axis() gives it.
+  input,
+  sound,
+  feelStep(dt, ax) {
+    elapsed += dt;
+    tweens.update(dt);
+    camera.getWorldDirection(camFwd);
+    camFwd.y = 0;
+    camFwd.normalize();
+    camRight.crossVectors(camFwd, UP);
+    updatePlayer(dt, ax);
+    updateCompanion(dt);
+    if (!game.activities.active && !mount) {
+      pushOffPeople(P());
+      pushOffPeople(C());
+    }
+    for (const a of ACTORS) {
+      syncKid(a, dt, elapsed);
+      footsteps(a);
+      if (scooting) scooters[a.id].spin(dt, a.speed);
+    }
+    if (!mount) car.update(dt, elapsed);
+    fx.update(dt, elapsed);
+    updateCamera(dt, elapsed);
+    xray.update(dt, started && !spaces.inside && mount?.type !== 'car' && !game.activities.active && !wardrobeTarget && introBlend > 0.98, P(), actors);
+    camera.updateMatrixWorld();
+  },
+  xray,
   // Stand next to the hotspot whose label contains `text` and press it
   act(text) {
     const list = spaces.inside ? spaces.hotspots() : [...townHotspots, ...spaces.hotspots()];
@@ -2119,12 +2329,14 @@ function frame() {
     renderer.toneMappingExposure = 1;
     setSkyTint(null);
     sound.rain(0);
+    sound.roll(0);
     arena.frame(dt, t);
     online?.background();
     return;
   }
   if (gameOpen) {
     sound.rain(0);
+    sound.roll(0);
     return void online?.background(); // a 2D minigame owns the screen
   }
 
@@ -2132,7 +2344,7 @@ function frame() {
   camFwd.y = 0;
   camFwd.normalize();
   camRight.crossVectors(camFwd, UP);
-  const ax = started && !ui.panelOpen ? input.axis() : { x: 0, y: 0 };
+  const ax = started && !ui.panelOpen ? input.move(AXIS) : AXIS_REST;
   updatePlayer(dt, ax);
   updateCompanion(dt);
   online?.frame(dt, t);
@@ -2141,7 +2353,7 @@ function frame() {
     pushOffPeople(C());
   }
   if (scooting && (spaces.inside || mount || arena.active || gameOpen || game.activities.active)) stopScooting(true);
-  for (const a of Object.values(actors)) {
+  for (const a of ACTORS) {
     syncKid(a, dt, t);
     footsteps(a);
     if (scooting && (a === P() || !remoteLive())) scooters[a.id].spin(dt, a.speed);
@@ -2149,8 +2361,17 @@ function frame() {
 
   // Beach balls
   if (!spaces.inside) {
-    const pushers = [{ p: P().pos, v: P().vel, r: RADIUS, air: airOf(P()) }, { p: C().pos, v: C().vel, r: RADIUS, air: airOf(C()) }];
-    if (mount?.type === 'car') pushers.push({ p: car.root.position, v: new THREE.Vector3(Math.sin(car.yaw) * car.speed, 0, Math.cos(car.yaw) * car.speed), r: 1.1, air: 0 });
+    pushers.length = 2;
+    for (let i = 0; i < 2; i++) {
+      const a = i ? C() : P();
+      pushers[i].p = a.pos;
+      pushers[i].v = a.vel;
+      pushers[i].air = airOf(a);
+    }
+    if (mount?.type === 'car') {
+      pushCar.v.set(Math.sin(car.yaw) * car.speed, 0, Math.cos(car.yaw) * car.speed);
+      pushers.push(pushCar);
+    }
     for (const b of balls) {
       for (const k of pushers) {
         if (mount?.type === 'car' && k.r === RADIUS) continue;
@@ -2208,6 +2429,13 @@ function frame() {
   else if (mount) [label, icon] = [mount.type === 'car' ? 'Get out' : 'Get off', mount.type === 'car' ? 'car' : 'horse'];
   else if (currentHot) [label, icon] = [currentHot.label, currentHot.icon];
   ui.setPrompt(started && !gameOpen ? label : null, icon);
+  // A soft tick when a prompt comes up or turns into another one (once: never while it just shows)
+  const prompted = started && !gameOpen && label ? label : null;
+  if (prompted && prompted !== promptWas && t - promptTickAt > 0.8) {
+    sound.ui('tick');
+    promptTickAt = t;
+  }
+  promptWas = prompted;
   let aLabel = label;
   if (!aLabel && currentStation) {
     const s = currentStation.stop;
@@ -2276,6 +2504,7 @@ function frame() {
   if (!arena.active) game.life.emit('tick', dt, t);
   fx.update(dt, t);
   updateCamera(dt, t);
+  xray.update(dt, started && !spaces.inside && mount?.type !== 'car' && !game.activities.active && !wardrobeTarget && introBlend > 0.98, P(), actors);
   weatherFx.update(dt, t, W, camLook, !spaces.inside);
   cullPlaces();
   online?.late();

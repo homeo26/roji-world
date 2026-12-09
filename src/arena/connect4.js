@@ -112,6 +112,10 @@ export default {
   id: 'connect4',
   title: 'Four in a Row',
   tagline: 'Line up four discs',
+  how: 'Take turns dropping a disc. Four in a row wins, across, down or slanted.',
+  keys: 'Click a column, or A and D to aim and E to drop',
+  touch: 'Tap a column to drop your disc',
+  goal: 'Win for three stars, a draw for two',
 
   async start(ctx) {
     const { scene, camera, hud, input, sound, fx, looks } = ctx;
@@ -415,10 +419,12 @@ export default {
       S.wait(p ? 3.2 : 2.6).then(() => {
         if (disposed) return;
         st.phase = 'done';
-        if (!p) return ctx.finish({ win: null, title: "It's a draw", text: `The board is full. ${overall}` });
+        if (!p) return ctx.finish({ win: null, stars: 2, best: { text: 'A draw' }, title: "It's a draw", text: `The board is full. ${overall}` });
         const w = duo.winner(players[p].name, p === 'B');
         const l = players[other(p)].name;
-        ctx.finish({ win: st.mode === 'duo' ? true : p === 'A', title: `${w} wins!`, text: `Four in a row against ${l}. ${overall}` });
+        // Two players on one device share the board, so nobody is rated above the other
+        const mine = st.mode !== 'duo' && p === 'A';
+        ctx.finish({ win: st.mode === 'duo' ? true : p === 'A', stars: st.mode === 'duo' ? 2 : mine ? 3 : 1, best: mine ? { text: `Won against ${l}` } : null, title: `${w} wins!`, text: `Four in a row against ${l}. ${overall}` });
       });
     }
 

@@ -55,6 +55,10 @@ export default {
   id: 'horserace',
   title: 'Horse Race',
   tagline: 'Two laps of the Meadow Cup',
+  how: 'Ride two laps of the meadow and jump the fences. First over the line wins the cup.',
+  keys: 'Arrows or WASD ride, Shift sprints, Space jumps',
+  touch: 'The stick rides, Sprint and Jump are buttons',
+  goal: 'Win the cup for three stars, come second for two',
 
   async start(ctx) {
     const { scene, camera, hud, input, sound, fx, looks } = ctx;
@@ -784,7 +788,7 @@ export default {
       } else {
         text = `${winner.me ? meName : winner.name} won this time. You came ${K.ord(place)} in ${time} s with ${me.clean} of ${total} clean jumps. Sprint on the straights and jump at the yellow arrows.`;
       }
-      ctx.finish({ win: place === 1, title: place === 1 ? `${meName} wins the Meadow Cup!` : `${K.ord(place)} place`, text, place, time: me.time });
+      ctx.finish({ win: place === 1, title: place === 1 ? `${meName} wins the Meadow Cup!` : `${K.ord(place)} place`, text, place, time: me.time, stars: place === 1 ? 3 : place === 2 ? 2 : 1, best: { value: me.time, lower: true, text: `Time ${time} s` } });
     }
 
     // ---------------------------------------------------------------- visuals

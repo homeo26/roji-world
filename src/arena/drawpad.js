@@ -151,6 +151,10 @@ export default {
   id: 'drawpad',
   title: 'Drawing Pad',
   tagline: 'Paint a picture and keep it',
+  how: 'Paint a picture with the brushes and colours, then keep it in your gallery.',
+  keys: 'Draw with the mouse, pick tools and colours at the side',
+  touch: 'Draw with a finger, pick tools and colours at the side',
+  goal: 'Save a drawing to the gallery for three stars',
 
   async start(ctx) {
     const { THREE, scene, camera, hud, input, sound, fx, renderer } = ctx;
@@ -584,6 +588,7 @@ export default {
 
     // Save: the drawing flies from the easel to the clothesline, and the model cheers
     let fly = null;
+    let kept = 0; // drawings saved to the gallery this time
     function saveDrawing() {
       if (isBlank()) {
         toast.show('Draw something first');
@@ -611,6 +616,7 @@ export default {
         return false;
       }
       dirty = false;
+      kept++;
       sound.ui('coin');
       toast.show(dropped ? `Saved. The gallery keeps ${GALLERY_MAX}, so the oldest left.` : 'Saved to your gallery', 2200);
       // Flying copy
@@ -668,9 +674,12 @@ export default {
       blocked = true;
       const n = gallery.length;
       const palName = ctx.looks[ctx.partner].name;
+      // Nothing to lose here: a drawing kept in the gallery is three stars, a drawing two, a look round one
       ctx.finish({
         win: null,
-        title: 'Lovely drawing!',
+        stars: kept ? 3 : isBlank() ? 1 : 2,
+        best: n ? { value: n, text: `${n} drawing${n === 1 ? '' : 's'} in the gallery` } : null,
+        title: kept || !isBlank() ? 'Lovely drawing!' : 'See you at the easel',
         text: `${saved ? 'Saved. ' : ''}Your gallery has ${n} drawing${n === 1 ? '' : 's'}${n ? ` for ${palName} to admire. The newest two hang in the picture frames at home` : ''}.`,
       });
       pal.emote('heart');

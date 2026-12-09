@@ -61,6 +61,10 @@ export default {
   id: 'tictactoe',
   title: 'X O',
   tagline: 'Three in a row wins',
+  how: 'Take turns placing your mark. Three in a row wins.',
+  keys: 'Click a square, or use the arrows and E. Keys 1 to 9 work too',
+  touch: 'Tap a square to place your mark',
+  goal: 'Win for three stars, a draw for two',
 
   async start(ctx) {
     const { scene, camera, hud, input, sound, fx, looks } = ctx;
@@ -354,10 +358,12 @@ export default {
       S.wait(w ? 3.2 : 2.6).then(() => {
         if (disposed) return;
         st.phase = 'done';
-        if (!w) return ctx.finish({ win: null, title: "It's a draw", text: `Nobody got three in a row. ${overall}` });
+        if (!w) return ctx.finish({ win: null, stars: 2, best: { text: 'A draw' }, title: "It's a draw", text: `Nobody got three in a row. ${overall}` });
         const winner = duo.winner(players[w.p].name, w.p === 'O');
         const loser = players[other(w.p)].name;
-        ctx.finish({ win: st.mode === 'duo' ? true : w.p === 'X', title: `${winner} wins!`, text: `Three in a row against ${loser}. ${overall}` });
+        // Two players on one device share the board, so nobody is rated above the other
+        const mine = st.mode !== 'duo' && w.p === 'X';
+        ctx.finish({ win: st.mode === 'duo' ? true : w.p === 'X', stars: st.mode === 'duo' ? 2 : mine ? 3 : 1, best: mine ? { text: `Won against ${loser}` } : null, title: `${winner} wins!`, text: `Three in a row against ${loser}. ${overall}` });
       });
     }
 

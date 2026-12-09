@@ -86,6 +86,10 @@ export default {
   id: 'skirace',
   title: 'Ski Race',
   tagline: 'Race down the mountain through the flags',
+  how: 'Ski down between the flags and reach the finish first. A missed gate costs two seconds.',
+  keys: 'Arrows or A and D steer, hold Up to tuck, Space jumps, Space again flips',
+  touch: 'The stick steers, hold Tuck for speed, Jump (and again to flip)',
+  goal: 'Win the race for three stars, finish within 3 seconds for two',
 
   async start(ctx) {
     const { THREE, util, scene, camera, hud, input, sound, fx } = ctx;
@@ -887,6 +891,8 @@ export default {
       ctx.finish({
         win: medal === 'Bronze' ? false : true,
         time: pt,
+        stars: medal === 'Gold' ? 3 : medal === 'Silver' ? 2 : 1,
+        best: { text: `${course.name} in ${fmt(pt)}` }, // (the three runs differ, so their times do not compare)
         title: `${medal} medal!`,
         text: `${course.name}: ${tie ? 'A dead heat!' : win ? `${myName} wins the race!` : `${theirName} wins this time.`}<br>${lines.join('<br>')}<br>Next: ${COURSES[(courseN + 1) % COURSES.length].name}`,
       });

@@ -39,6 +39,10 @@ export default {
   id: 'memory',
   title: 'Memory Match',
   tagline: 'Find every pair',
+  how: 'Flip two cards at a time and find every matching pair.',
+  keys: 'Click a card, or use the arrows and E to flip',
+  touch: 'Tap a card to flip it',
+  goal: 'Find more pairs than the other player for three stars. Alone: few moves',
 
   async start(ctx) {
     const { scene, camera, hud, input, sound, fx, looks } = ctx;
@@ -392,12 +396,13 @@ export default {
             best = { moves, time: Math.round(elapsed) };
             ctx.save(bestKey, best);
           }
-          ctx.finish({ win: true, title: 'All pairs found!', text: `${moves} moves in ${fmt(elapsed)}. ${isBest ? 'New best!' : `Best: ${best.moves} moves in ${fmt(best.time)}.`}` });
+          ctx.finish({ win: true, stars: moves <= pairs * 2 ? 3 : moves <= pairs * 3 ? 2 : 1, goal: `All pairs in ${pairs * 2} moves or fewer for three stars, ${pairs * 3} for two`, best: { value: moves, lower: true, text: `All pairs in ${moves} moves` }, title: 'All pairs found!', text: `${moves} moves in ${fmt(elapsed)}. ${isBest ? 'New best!' : `Best: ${best.moves} moves in ${fmt(best.time)}.`}` });
           return;
         }
         const text = `${P[0].name} ${s0} ${s0 === 1 ? 'pair' : 'pairs'}, ${P[1].name} ${s1} ${s1 === 1 ? 'pair' : 'pairs'}. ${moves} moves in ${fmt(elapsed)}.`;
-        if (!winner) ctx.finish({ win: null, title: "It's a tie", text });
-        else ctx.finish({ win: mode === 'duo' ? true : winner.i === 0, title: `${duo.winner(winner.name, winner.i === 1)} wins!`, text });
+        const vs = 'Find more pairs than the other player for three stars, a tie for two';
+        if (!winner) ctx.finish({ win: null, stars: 2, goal: vs, title: "It's a tie", text });
+        else ctx.finish({ win: mode === 'duo' ? true : winner.i === 0, stars: mode === 'duo' ? 2 : winner.i === 0 ? 3 : 1, goal: vs, best: mode !== 'duo' && winner.i === 0 ? { text: `Won ${s0} pairs to ${s1}` } : null, title: `${duo.winner(winner.name, winner.i === 1)} wins!`, text });
       }, 1500);
     }
 

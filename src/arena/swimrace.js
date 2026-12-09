@@ -34,6 +34,10 @@ export default {
   id: 'swimrace',
   title: 'Splash Gala',
   tagline: 'Race, dive and swim in sync',
+  how: 'Five pool events in a row: races, a relay, dive rings and a swim in sync.',
+  keys: 'Left and Right in turn to swim, Space dives. Each event shows its keys',
+  touch: 'Tap the left and right pads in turn to swim. Each event shows its buttons',
+  goal: '13 of the 15 gala stars for three stars, 9 for two',
 
   async start(ctx) {
     const { scene, camera, hud, sound } = ctx;
@@ -275,7 +279,9 @@ export default {
       const title = total >= 13 ? (G.together ? 'What a gala!' : 'Gala champions!') : total >= 9 ? 'What a splashy day!' : 'A lovely swim together';
       ctx.finish({
         win: total >= 9,
-        stars: total,
+        score: total, // (the gala's own stars, up to 15: what two players compare)
+        stars: total >= 13 ? 3 : total >= 9 ? 2 : 1,
+        best: { value: total, text: `${total} of 15 gala stars` },
         title,
         text: `<b>${total} of 15 stars</b>${newBest ? ' (new best!)' : best.total ? ` (best ${best.total})` : ''}<br><span style="font-size:.86em">${rows}</span>`,
       });

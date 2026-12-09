@@ -78,6 +78,10 @@ export default {
   id: 'cyclerace',
   title: 'Cycle Race',
   tagline: 'Race through the countryside',
+  how: 'Race the country road, hop over the logs and pick up coins on the way.',
+  keys: 'Arrows steer, hold E to pedal hard, Space hops',
+  touch: 'The stick steers, hold Pedal to go faster, Hop jumps the logs',
+  goal: 'Win the race for three stars, come second for two',
 
   async start(ctx) {
     const { THREE, util, scene, camera, hud, input, sound, fx } = ctx;
@@ -940,6 +944,8 @@ export default {
         win: place === 1,
         place,
         time: myT,
+        stars: place === 1 ? 3 : place === 2 ? 2 : 1,
+        best: { value: myT, lower: true, text: `Time ${fmt(myT)}` },
         title: place === 1 ? 'You win the race!' : place === 2 ? 'Second place!' : place === 3 ? 'Third place!' : 'Well ridden!',
         text: `${lines.join('<br>')}<br>${Pl.coins} of ${coins.length} coins &middot; ${newBest ? 'New best time!' : `Best ${fmt(prev)}`}<br>${sweet}`,
       });
