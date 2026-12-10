@@ -443,7 +443,9 @@ export default {
       camera.fov = 40;
       camera.aspect = W / H;
       camera.updateProjectionMatrix();
-      const pitch = THREE.MathUtils.degToRad(57);
+      // Flatter than overhead: at 57 degrees the two cooks were seen from straight above, 30 px of chef hat
+      // on a wide empty floor, and mid-service the kitchen read as empty. From here they stand up in the picture
+      const pitch = THREE.MathUtils.degToRad(41);
       const dir = new THREE.Vector3(0, -Math.sin(pitch), -Math.cos(pitch));
       // front corners must clear the thumbstick and the buttons on phones; the back corners only the edges
       const pts = [

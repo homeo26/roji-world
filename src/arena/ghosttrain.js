@@ -763,7 +763,10 @@ export default {
       ui.fade(1, '#2b2140');
       startRound(0);
       showScore();
-      hud.hint('Aim with the mouse or arrows, click or Space to shine, E or Shift to duck');
+      const KEYS = 'Aim with the mouse or arrows, click or Space to shine, E or Shift to duck';
+      hud.hint(KEYS, 'Tap a ghost to shine on it');
+      // the phone line sits where Duck! and BOO! are said, so it goes once the first ghosts are past
+      after(9, () => hud.hint(KEYS, ''));
       hud.buttons({ action: 'Duck', jump: null, stick: false });
       st.fadeTarget = 0;
       await new Promise((r) => setTimeout(r, 400));

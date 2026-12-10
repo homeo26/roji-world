@@ -219,10 +219,11 @@ export function buildAccessories(kid, L, F, HC) {
   if (A.watch) {
     const arm = kid.arms[0];
     const long = kid.sleeve === 'long' || kid.sleeve === 'bell' || kid.sleeve === 'hoodiePlain';
-    const r = long ? 0.056 : 0.043;
-    const y = long ? -0.196 : -0.21;
+    // Round the arm just above the big hand
+    const r = (kid.wristR ?? (long ? 0.054 : 0.041)) + 0.002;
+    const y = long ? -0.186 : -0.196;
     const wm = mat(A.watch, { rough: 0.5 });
-    const band = mesh(new THREE.TorusGeometry(r, 0.011, 6, 18), wm, { cast: false });
+    const band = mesh(new THREE.TorusGeometry(r, 0.011, 6, 12), wm, { cast: false });
     band.rotation.x = Math.PI / 2;
     band.position.y = y;
     const n = new THREE.Vector3(0.75, 0, 0.66).normalize();
@@ -338,14 +339,16 @@ function makeBow(col) {
   const ribbon = mat(col, { rough: 0.5 });
   const fold = mat(shade(col, 0.82), { rough: 0.5 });
   const bow = new THREE.Group();
-  const loopGeo = new THREE.SphereGeometry(0.05, 16, 12);
-  const tailGeo = new THREE.CapsuleGeometry(0.014, 0.05, 4, 8);
+  // (few faces: the bow is small on screen, and its pieces are flat ovals)
+  const loopGeo = new THREE.SphereGeometry(0.05, 12, 8);
+  const innerGeo = new THREE.SphereGeometry(0.05, 8, 6);
+  const tailGeo = new THREE.CapsuleGeometry(0.014, 0.05, 2, 6);
   for (const side of [1, -1]) {
     const loop = mesh(loopGeo, ribbon);
     loop.scale.set(1.35, 0.95, 0.5);
     loop.position.set(0.056 * side, 0.008, 0);
     loop.rotation.z = 0.32 * side;
-    const inner = mesh(loopGeo, fold, { cast: false });
+    const inner = mesh(innerGeo, fold, { cast: false });
     inner.scale.set(0.62, 0.42, 0.3);
     inner.position.set(0.05 * side, 0.008, 0.016);
     inner.rotation.z = 0.32 * side;
@@ -355,10 +358,14 @@ function makeBow(col) {
     tail.scale.set(1.25, 1, 0.55);
     bow.add(loop, inner, tail);
   }
-  const knot = mesh(new THREE.SphereGeometry(0.026, 14, 10), fold);
+  const knot = mesh(new THREE.SphereGeometry(0.026, 8, 6), fold);
   knot.scale.set(0.95, 1.1, 0.78);
   knot.position.z = 0.008;
   bow.add(knot);
+  // The bow's shadow falls inside the head's, so it skips the shadow pass; it is a little bigger than it
+  // was, so it still reads as Roji's bow from the town camera
+  bow.traverse((o) => o.isMesh && (o.castShadow = false));
+  bow.scale.setScalar(1.2);
   const n = new THREE.Vector3(-0.54, 0.73, 0.41).normalize();
   bow.position.copy(HC).addScaledVector(n, 0.352);
   bow.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n);

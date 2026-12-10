@@ -114,7 +114,7 @@ export default {
   tagline: 'Line up four discs',
   how: 'Take turns dropping a disc. Four in a row wins, across, down or slanted.',
   keys: 'Click a column, or A and D to aim and E to drop',
-  touch: 'Tap a column to drop your disc',
+  touch: 'Tap a column to drop your disc, or slide to aim and let go',
   goal: 'Win for three stars, a draw for two',
 
   async start(ctx) {
@@ -500,14 +500,16 @@ export default {
     let camKey = '';
     let camGoal = null;
     const standPts = () => Object.values(players).flatMap((pl) => [new THREE.Vector3(pl.stand.x + Math.sign(pl.stand.x) * 0.4, 0.05, pl.stand.z + 0.2), new THREE.Vector3(pl.stand.x + Math.sign(pl.stand.x) * 0.3, 1.6, pl.stand.z)]);
-    const fitPts = (wide, over) => [
+    // side: how far past the seats the picture reaches. A phone gives up the players' outer arms so the
+    // columns are as wide as they can be.
+    const fitPts = (wide, over, side = 0.32) => [
       ...(over ? standPts() : []),
       new THREE.Vector3(-FW / 2, F0 - 0.05, 0.05),
       new THREE.Vector3(FW / 2, F0 - 0.05, 0.05),
       new THREE.Vector3(-FW / 2, GHOST_Y + 0.08, 0),
       new THREE.Vector3(FW / 2, GHOST_Y + 0.08, 0),
-      ...[-1, 1].map((s) => new THREE.Vector3(s * (SEAT.x + 0.32), SEAT.y + (wide ? 1.6 : 1.9), SEAT.z)),
-      ...[-1, 1].map((s) => new THREE.Vector3(s * (SEAT.x + 0.32), wide ? 0.75 : 0.35, SEAT.z + 0.1)),
+      ...[-1, 1].map((s) => new THREE.Vector3(s * (SEAT.x + side), SEAT.y + (wide ? 1.6 : 1.9), SEAT.z)),
+      ...[-1, 1].map((s) => new THREE.Vector3(s * (SEAT.x + side), wide ? 0.75 : 0.35, SEAT.z + 0.1)),
       new THREE.Vector3(0, TABLE.y, wide ? 0.3 : TABLE.r),
     ];
     function placeCamera(dt, first) {
@@ -524,7 +526,7 @@ export default {
         camDir.set(0, Math.sin(el), Math.cos(el));
         const touch = document.body.classList.contains('touch');
         const top = touch ? 0.1 : clamp(64 / window.innerHeight, 0.08, 0.17);
-        camGoal = frame(camera, look, camDir, fitPts(w > 0.5, over), { top, bottom: touch ? 0.07 : 0.04, side: 0.03 });
+        camGoal = frame(camera, look, camDir, fitPts(w > 0.5, over, touch ? 0.12 : 0.32), { top, bottom: touch ? 0.07 : 0.04, side: 0.03 });
       }
       if (first) {
         camPos.copy(camGoal.pos);
@@ -539,6 +541,7 @@ export default {
 
     // ---------------------------------------------------------------- frame
     let lastPointer = '';
+    let aiming = false;
     function update(rawDt, t) {
       const dt = rawDt * dbg.fast;
       S.update(dt);
@@ -566,6 +569,16 @@ export default {
           const h = input.pick(hits, ptr.ndc)[0];
           if (h) st.col = h.object.userData.col;
         }
+        // On a phone a column is narrower than a thumb: a finger held on the frame aims the disc, and letting
+        // go after a slide (too far or too long to count as a tap) drops it where it is.
+        if (document.body.classList.contains('touch') && humanTurn()) {
+          if (ptr.down) {
+            const h = input.pick(hits, ptr.ndc)[0];
+            if (h) st.col = h.object.userData.col;
+            aiming = !!h;
+          } else if (ptr.justUp && aiming && !input.taps().length) tryDrop(st.col);
+        }
+        if (!ptr.down) aiming = false;
         for (const tap of input.taps()) {
           if (!humanTurn()) break;
           const h = input.pick(hits, tap.ndc)[0];

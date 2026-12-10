@@ -149,10 +149,10 @@ body.touch .ck2-mode, body.touch .ck2-keys { display: none; }
   .ck2-levels { gap: 5px; }
   .ck2-lv { min-height: 58px; padding: 2px; border-radius: 12px; gap: 0; }
   .ck2-lv b { font-size: 1rem; }
-  .ck2-lv span { font-size: .62rem; }
+  .ck2-lv span { font-size: .7rem; } /* 11 px: smaller could not be read on a phone */
   .ck2-lv .stars svg { width: 12px; height: 12px; }
   .ck2-lv .menu img { width: 14px; height: 14px; }
-  .ck2-lv em { font-size: .55rem; }
+  .ck2-lv em { font-size: .69rem; }
   .ck2-rc { min-width: 92px; padding: 3px 6px 4px; border-radius: 12px; }
   .ck2-rc > img { width: 34px; height: 34px; }
   .ck2-rc b { font-size: .68rem; }
@@ -342,7 +342,7 @@ export function createUI({ sound }) {
       const o = isOpen(progress, i);
       return `<button class="ck2-lv${i === next ? ' next' : ''}" data-lv="${i}" ${o ? '' : 'disabled'} aria-label="Kitchen ${i + 1}: ${lv.name}">
         <b>${o ? i + 1 : LOCK}</b><span>${lv.name}</span>
-        ${o ? `<span class="menu">${lv.menu.map((d) => `<img alt="" src="${url(`dish:${d}`, 40)}">`).join('')}</span>` : `<em>${NEED[i]} stars to open</em>`}
+        ${o ? `<span class="menu">${lv.menu.map((d) => `<img alt="" src="${url(`dish:${d}`, 40)}">`).join('')}</span>` : `<em>${NEED[i]} ${NEED[i] === 1 ? 'star' : 'stars'} to open</em>`}
         <span class="stars">${[0, 1, 2].map((k) => starSvg(k < progress.stars[i])).join('')}</span></button>`;
     }).join('');
     const el = card({

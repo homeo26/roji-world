@@ -819,7 +819,7 @@ function runRide(ctx, course, { prog, flow, dbg, rider, keep, coop = null }) {
     const pct = MAX ? st.gotPts / MAX : 0;
     const stars = pct >= 0.78 ? 3 : pct >= 0.52 ? 2 : 1; // the ride itself is one star
     const good = pct >= 0.28;
-    const best = { text: `${course.name}: ${st.score} points` };
+    const best = { key: course.id, value: st.score, text: `${course.name}: ${st.score} points` }; // each ride keeps its own best
     const old = prog[course.id] || { best: 0, stars: 0 };
     const rec = { best: Math.max(old.best, st.score), stars: Math.max(old.stars, stars) };
     const before = MODES.filter((m) => m.need > 0 && MODES.reduce((s, mm) => s + (prog[mm.id]?.stars || 0), 0) < m.need);
@@ -1159,10 +1159,17 @@ function runRide(ctx, course, { prog, flow, dbg, rider, keep, coop = null }) {
         if (ok) gotItem(it);
         else missItem(it);
       }
-      // tips for the first ones on the first ride
-      for (const it of items.slice(0, 4)) {
-        if (it.told || it.got || it.missed || course.id !== 'jungle') continue;
-        if (it.d - st.d < 18 && it.d > st.d) {
+      // tips for the first ones on the first ride: only for the one that comes next, so the tip for the
+      // one after it never covers this one's before it has arrived
+      if (course.id === 'jungle') {
+        let it = null;
+        for (let i = 0; i < 4 && i < items.length; i++) {
+          if (!items[i].got && !items[i].missed) {
+            it = items[i];
+            break;
+          }
+        }
+        if (it && !it.told && it.d - st.d < 18 && it.d > st.d) {
           it.told = true;
           hud.message(C?.mine === 'catch' ? 'Grab it as it reaches you!' : it.high && !C ? 'Reach up!' : it.lane < 0 ? 'Lean left!' : it.lane > 0 ? 'Lean right!' : 'Stay in the middle!', 1200);
         }

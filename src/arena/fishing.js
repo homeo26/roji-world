@@ -15,7 +15,7 @@ import { hostPlan, guestPlan, waitCard, waitForPartner, Follow, nameOf } from '.
 
 const GOALS = {
   sardines: { text: 'Catch 3 sardines', tip: 'Sardines swim close to the pier', short: 'Sardines', need: 3, ok: (c) => c.id === 'sardine', boost: { sardine: 3 } },
-  any4: { text: 'Catch 4 fish', tip: 'Anything with fins counts', short: 'Fish', need: 4, ok: (c) => !c.info.junk },
+  any4: { text: 'Catch 4 fish', tip: 'Anything with fins counts', short: 'Fish', need: 4, ok: (c) => !c.info.junk, extra: 15 },
   kinds: { text: 'Catch 3 different kinds', tip: 'Try close by and far out', short: 'Kinds', need: 3, kinds: true },
   big: { text: 'Catch a fish over 50 cm', tip: 'Big fish swim far out', short: 'Over 50 cm', need: 1, ok: (c) => !c.info.junk && c.size >= 50, boost: { seabass: 2, snapper: 1.6, tuna: 1.6 }, sizeBoost: 0.4 },
   rare: { text: 'Catch a rare fish', tip: 'Cast far out for rare fish', short: 'Rare fish', need: 1, ok: (c) => !c.info.junk && c.info.rarity >= 3, boost: { snapper: 2, tuna: 1.6, octopus: 2 } },
@@ -45,7 +45,7 @@ export default {
   how: 'Three goals on every trip. Cast, wait for the float to dip, then reel the fish in.',
   keys: 'Hold Space to cast, arrows aim, B opens the fish book',
   touch: 'Hold Cast or press on the water, then keep the fish inside the green bar',
-  goal: '8 of the 9 trip stars for three stars, 5 for two',
+  goal: '7 of the 9 trip stars for three stars, 5 for two',
 
   async start(ctx) {
     const { THREE, scene, camera, util, hud, input, sound, fx } = ctx;
@@ -113,7 +113,7 @@ export default {
     // ---------------------------------------------------------------- rod, line, float
     const makeRod = (gold) => {
       const rod = new THREE.Group();
-      rod.position.set(0.03, 0.6, 0.3);
+      rod.position.set(0.0, 0.7, 0.25); // the butt sits between the two mittens of the 'read' hands
       const rodMat = util.mat(gold ? '#f4c24f' : '#3f7bf0', { rough: 0.45, metal: gold ? 0.4 : 0 });
       const segs = [];
       let parent = rod;
@@ -481,7 +481,9 @@ export default {
       round = i;
       got.length = 0;
       roundDone = false;
-      limit = Math.max(55, TIMES[i] - level * 4);
+      // (a fish takes about 12 s from the cast to the bucket when the cast lands right on it, so four of
+      // them get a little longer: at the shortest clock they could not be caught at all)
+      limit = Math.max(55, TIMES[i] - level * 4) + (GOALS[trip[i]]?.extra || 0);
       timeLeft = limit;
       world.set(weathers[i], i === 0 ? 0.01 : 2.2);
       world.sinkSun = 0;
@@ -503,7 +505,10 @@ export default {
       ui.power(null);
       ui.reel(false);
       const k = given ? given.k : C?.endReq?.k ?? timeLeft / limit;
-      const stars = given ? given.stars | 0 : success ? (k >= 0.45 ? 3 : k >= 0.2 ? 2 : 1) : 0;
+      // three stars for a good round, not a perfect one: a goal of three or four catches cannot leave half
+      // the clock, however well it is fished, so it asks for a quarter
+      const many = (GOALS[trip[round]]?.need || 1) >= 3;
+      const stars = given ? given.stars | 0 : success ? (k >= (many ? 0.25 : 0.45) ? 3 : k >= (many ? 0.1 : 0.2) ? 2 : 1) : 0;
       roundStars[round] = stars;
       if (C) {
         // each one's share of the round's stars, for the catches that counted
@@ -548,7 +553,7 @@ export default {
       // together, each one's share of the stars (the two add up to the day's stars); the card says the score
       if (C?.here) hud.score('');
       // score: the trip's own stars, up to 9 (together, each one's share: what the two add up)
-      ctx.finish({ win: allDone, score: C?.here ? C.stars[ctx.me] : total, stars: total >= 8 ? 3 : total >= 5 ? 2 : 1, best: { value: total, text: `${total} of 9 trip stars` }, title: allDone ? (total >= 8 ? 'What a catch!' : 'A lovely day out!') : total > 0 ? 'So close!' : 'Back to the harbour', text });
+      ctx.finish({ win: allDone, score: C?.here ? C.stars[ctx.me] : total, stars: total >= 7 ? 3 : total >= 5 ? 2 : 1, best: { value: total, text: `${total} of 9 trip stars` }, title: allDone ? (total >= 7 ? 'What a catch!' : 'A lovely day out!') : total > 0 ? 'So close!' : 'Back to the harbour', text });
     };
 
     // ---------------------------------------------------------------- catching

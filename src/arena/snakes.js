@@ -10,7 +10,7 @@ import { makeDie } from './board2/die.js';
 import { together } from './board/online.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
-const HOP = 0.26;
+const HOP = 0.21; // seconds a square: a round to 100 is some 35 turns, so every pause in a turn is kept short
 
 export default {
   id: 'snakes',
@@ -347,7 +347,7 @@ export default {
       sound.ui('pop');
       floats.show(String(v), p.color, die.root.position.clone().add(new THREE.Vector3(0, 0.6, 0)), 1.6, 'num');
       say(`${dot(p)}${p.name} rolled ${v}`);
-      await clock.sleep(0.45);
+      await clock.sleep(0.3);
       return v;
     }
 
@@ -365,7 +365,7 @@ export default {
         } else if (isCpu(p)) {
           phase = 'busy';
           say(`${dot(p)}${p.name} is rolling...`);
-          await clock.sleep(0.65);
+          await clock.sleep(0.35);
         } else {
           phase = 'await';
           say(`${dot(p)}${p.name}'s turn. ${touch() ? 'Tap the die or press Roll' : 'Click the die or press E'}`);
@@ -380,7 +380,7 @@ export default {
         if (!alive) return;
         if (p.sq === 100) return win(p);
         turn = 1 - turn;
-        await clock.sleep(0.35);
+        await clock.sleep(0.2);
       }
     }
 
@@ -536,12 +536,13 @@ export default {
         if (die.state === 'fly' || die.state === 'snap' || (die.state === 'done' && dieHome === null && phase === 'busy' && die.root.scale.x > 0.5)) focus.lerp(die.root.position, 0.35);
         if (phase === 'over') focus.copy(p.pos);
         // Stay over the board near the edges, so less empty lawn shows
-        focus.x = clamp(focus.x, -3.1, 3.1);
-        focus.z = clamp(focus.z, -3.8, 3.3);
+        focus.x = clamp(focus.x, -4.3, 4.3);
+        focus.z = clamp(focus.z, -4.3, 3.9);
         const zoom = phase === 'over' ? 0.72 : 1;
-        // Phones are short and wide: come in a little closer so the kids stay big
-        const back = camera.aspect > 1.9 ? 0.88 : 1;
-        look.copy(focus).add(new THREE.Vector3(0, 0.75, -0.6));
+        // Phones are short and wide: come in much closer so the two pieces are big enough to tell apart,
+        // and aim to the right of them, which puts them left of centre and clear of the Roll button
+        const back = camera.aspect > 1.9 ? 0.74 : camera.aspect > 1.45 ? 0.86 : 1;
+        look.copy(focus).add(new THREE.Vector3(touch() ? 0.9 : 0, 0.75, -1.55));
         want.copy(look).add(new THREE.Vector3(0, 6.0, 6.6).multiplyScalar(zoom * back));
       }
       const r = camMode === 'overview' ? 3 : 2.6;
@@ -635,7 +636,10 @@ export default {
 
     return {
       update(rdt, t) {
-        const dt = rdt * clamp(dbg.fast, 1, 40);
+        // The computer's turn is waiting time for the player: it plays half as fast again, which brings a
+        // round to 100 from three or four minutes to about two
+        const tempo = phase !== 'over' && isCpu(P[turn]) ? 1.5 : 1;
+        const dt = rdt * clamp(dbg.fast, 1, 40) * tempo;
         if (mode === 'online') duo.tick();
         handleInput();
         clock.update(dt);

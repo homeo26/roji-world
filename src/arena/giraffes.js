@@ -179,6 +179,9 @@ export default {
     const BRANCH_Y = restMouth.y - 0.02;
     const GOLD_Y = restMouth.y + 0.62;
     const mouth = new THREE.Vector3();
+    // Test hook (like the other games have): what is falling and where Jouri's mouth is
+    const dbg = { S, pools, round, mouth, jouri };
+    window.__giraffes = dbg;
     const head = new THREE.Vector3();
     const tmp = new THREE.Vector3();
 
@@ -241,6 +244,7 @@ export default {
 
     // ---------------------------------------------------------------- Jouri and Jodi, frame by frame
     let vx = 0;
+    let side = 1; // which way Jouri faces when she stands still, so her neck is never in front of her rider
     jouri.script = {
       step(g) {
         g.T.roll = 0;
@@ -361,7 +365,10 @@ export default {
           vx = damp(vx, ax.x * 5.2 * slow, 10, dt);
           jouri.pos.x = clamp(jouri.pos.x + vx * dt, PLAY.x0, PLAY.x1);
           if (jouri.pos.x <= PLAY.x0 || jouri.pos.x >= PLAY.x1) vx *= 0.5;
-          jouri.yaw = dampAngle(jouri.yaw, clamp(vx * 0.07, -0.4, 0.4), 6, dt);
+          // Jouri keeps a three-quarter stance toward the way she last walked: face on to the camera her neck
+          // stood right in front of her rider, whose face and hands were hidden behind it whenever she stopped
+          if (Math.abs(vx) > 0.4) side = Math.sign(vx);
+          jouri.yaw = dampAngle(jouri.yaw, side * 0.6 + clamp(vx * 0.05, -0.25, 0.25), 6, dt);
           jouri.manual.speed = Math.abs(vx) * 0.55;
           const wantDuck = S.phase === 'play' && (ax.y < -0.45 || input.held('duck') || input.held('s') || input.held('arrowdown'));
           S.duck = damp(S.duck, wantDuck ? 1 : 0, 9, dt);
@@ -459,13 +466,17 @@ export default {
         const aspect = camera.aspect || 1.6;
         const dist = Math.max(10, 7.2 / (0.414 * aspect));
         camX = damp(camX, jouri.pos.x * 0.2, 3, dt);
-        camera.position.set(camX, 4.1, PLAY.z + dist);
-        camera.lookAt(camX * 0.9, 3.95, 0);
+        // Off to one side, not square on: head on, the acacia trunk stood in the same screen column as the
+        // rider, so her face and the hands she catches leaves with were lost against the bark
+        camera.position.set(camX + 4.2, 4.1, PLAY.z + dist);
+        camera.lookAt(camX * 0.9 - 1.2, 3.95, 0);
         env.follow(tmp.set(jouri.pos.x * 0.5, 0, 0));
         drawItems(dt, t);
         if (S.phase !== 'done') hud.score(`Round ${S.r + 1}/5 &nbsp; ${Math.max(0, Math.ceil(S.time))}s &nbsp; <b>${S.score}</b>${S.combo >= 3 ? ` &nbsp; x${S.combo}` : ''}`);
       },
-      dispose() {},
+      dispose() {
+        if (window.__giraffes === dbg) delete window.__giraffes;
+      },
     };
 
     function windAt(t, r) {

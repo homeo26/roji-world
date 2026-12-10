@@ -40,7 +40,7 @@ const PLACE_NAMES = {
 };
 const SEND_MOVING = 1000 / 12;
 const SEND_STILL = 1000;
-const HOLD_GAP = 0.64;
+const HOLD_GAP = 0.72;
 const LOOKS_KEY = 'roji-weekends-looks-v1';
 const otherId = (id) => (id === 'roji' ? 'homama' : 'roji');
 const r2 = (v) => Math.round(v * 100) / 100;

@@ -170,7 +170,7 @@ export function buildRooms(ctx, k, o = {}) {
     // Staff locker by the right wall with Homama's sticky note and Roji's name
     const lockG = new THREE.Group();
     lockG.add(M.locker(k, '#9fe0c8'));
-    const nt = M.note(k, ['My favourite', 'doctor'], { w: 0.34, h: 0.34 });
+    const nt = M.note(k, ['My favourite', 'doctor', '- Homama'], { w: 0.38, h: 0.38 });
     nt.rotation.z = 0.08;
     at(nt, -0.03, 1.3, 0.285);
     nt.visible = !!o.note;

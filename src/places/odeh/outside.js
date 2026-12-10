@@ -176,7 +176,7 @@ export function setupOutside(ctx, F, H) {
     say('hanan', 'hananHug', 2600);
     const plan = hugSpots();
     const side = plan.rojiAt.x >= plan.homAt.x ? 1 : -1;
-    const meetAt = (at) => inYard({ x: at.x + side * 0.64, z: at.z });
+    const meetAt = (at) => inYard({ x: at.x + side * 0.74, z: at.z }); // the bigger heads meet at this gap instead of overlapping
     // Sultan zooms out after her
     F.wait(0.7).then(() => live() && fromDoor(sultan, 0.4));
     await Promise.race([hanan.go([meetAt(plan.rojiAt)], { run: true }), F.wait(4).then(() => false)]);
@@ -216,7 +216,7 @@ export function setupOutside(ctx, F, H) {
     await F.wait(2.4);
     if (live() && !ended) {
       // Round the front of the kids to Homama, keeping to the courtyard (never onto the steps)
-      await hanan.go([inYard({ x: rojiAt.x + side * 0.4, z: rojiAt.z + 0.75 }), inYard({ x: homAt.x - side * 0.7, z: homAt.z + 0.62 }), inYard({ x: homAt.x - side * 0.64, z: homAt.z })]);
+      await hanan.go([inYard({ x: rojiAt.x + side * 0.4, z: rojiAt.z + 0.75 }), inYard({ x: homAt.x - side * 0.7, z: homAt.z + 0.62 }), inYard({ x: homAt.x - side * 0.74, z: homAt.z })]);
       hanan.face({ x: homAt.x, z: homAt.z });
       say('hanan', 'hananPinch', 2400);
       hanan.emote('wave');

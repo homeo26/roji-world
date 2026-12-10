@@ -18,6 +18,9 @@ import { readBest, saveBest, saveOwn } from '../ui/records.js';
 //     the game's own scene. While the card is up the game idles: hud.countdown, hud.choose and hud.ready
 //     wait for it and ctx.input reads as empty. Play again skips the card, and in an online room the same
 //     lines show as a strip instead, so the two players' shared countdown stays in step.
+//   hud.hint(keys, touchText): the line at the foot of the screen is for keys, and a phone hides it. Pass
+//     touchText for anything a phone player must read (a step, a changed control): it shows as a small
+//     line under the title on a phone.
 //   result: ctx.finish({ win, title, text, stars: 1..3, goal?, best?: { value, lower, text } }). The host
 //     shows the stars one by one, keeps the best under roji-arena-<id>-best (src/ui/records.js) and says
 //     so on the card when an earlier best was beaten. A game with levels and its own result panel calls
@@ -83,7 +86,9 @@ body.choosing #arena .a-close { visibility: hidden; } /* the question card shows
 #arena .a-msg.on { opacity: 1; transform: translate(-50%, -50%) scale(1); }
 #arena .a-hint { position: absolute; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); transform: translateX(-50%); background: rgba(255,250,244,.9); border-radius: 999px; padding: 6px 14px; font-size: .85rem; box-shadow: 0 6px 18px rgba(60,30,40,.12); white-space: nowrap; }
 #arena .a-hint:empty { display: none; }
-body.touch #arena .a-hint { display: none; }
+body.touch #arena .a-hint:not(.touch) { display: none; }
+/* A phone's own hint (hud.hint(keys, touch)) sits under the title, clear of the stick and the buttons */
+body.touch #arena .a-hint.touch { bottom: auto; top: calc(max(10px, env(safe-area-inset-top)) + 50px); font-size: .76rem; padding: 4px 12px; max-width: 70vw; text-align: center; }
 #arena .a-btns { position: absolute; right: max(18px, env(safe-area-inset-right)); bottom: max(18px, env(safe-area-inset-bottom)); display: none; gap: 10px; align-items: flex-end; pointer-events: auto; }
 body.touch #arena .a-btns { display: flex; }
 #arena .a-btn { border: 0; border-radius: 50%; width: 64px; height: 64px; background: #fffaf4; box-shadow: 0 6px 18px rgba(60,30,40,.2); font: 700 .78rem var(--font, system-ui); color: #3b2b3f; touch-action: none; }
@@ -150,6 +155,14 @@ body.arena-result #arena .a-top { z-index: 51; } /* the X stays tappable over th
   #arena .a-card p img { max-height: 24vh !important; width: auto !important; max-width: 100% !important; margin-left: auto !important; margin-right: auto !important; }
   body.arena-result #arena .a-score { display: none; }
   #arena .a-best { margin: -4px 0 8px; font-size: .82rem; }
+  /* Short screens: a few seconds into play the title badge is just the game's name, small */
+  #arena .a-title { transition: padding .25s ease, opacity .25s ease; }
+  #arena .a-title.quiet { padding: 4px 11px; opacity: .82; }
+  #arena .a-title.quiet b { font-size: .86rem; }
+  #arena .a-title.quiet span { display: none; }
+  body.arena-result #arena .a-title.quiet span { display: block; }
+  /* Short screens: a game's message sits in the upper part and smaller, off the middle of the action */
+  #arena .a-msg { top: 25%; font-size: clamp(1.5rem, 5.4vw, 2.6rem); }
   #arena .a-goal { margin: -2px 0 10px; font-size: .76rem; }
   #arena .a-how { padding: 12px 20px; width: min(430px, 70vw); }
   #arena .a-how h2 { font-size: 1.25rem; }
@@ -252,10 +265,20 @@ export class ArenaHost {
     this.$('.a-how button').focus({ preventScroll: true, focusVisible: false });
   }
 
+  // The title badge shows whole for a few seconds whenever it changes, then (on short screens, see the
+  // CSS) shrinks to the game's name, so a game does not have to frame its action round the badge
+  showTitle() {
+    const t = this.$('.a-title');
+    t.classList.remove('quiet');
+    clearTimeout(this.titleTimer);
+    this.titleTimer = setTimeout(() => t.classList.add('quiet'), 6000);
+  }
+
   closeIntro(c, quiet = false) {
     const gate = c?.gate;
     if (!gate) return;
     c.gate = null;
+    this.showTitle(); // play begins: the badge has its few seconds from now
     this.$('.a-intro').classList.add('hidden');
     document.body.classList.remove('arena-intro');
     // The tap or key that started the game is not a move in it
@@ -397,6 +420,7 @@ export class ArenaHost {
     this.el.classList.remove('hidden');
     this.$('.a-title b').textContent = mod.title || id;
     this.$('.a-title span').textContent = mod.tagline || '';
+    this.showTitle();
     this.input.pointerSteer = false;
     this.onOpen?.(id);
     const done = new Promise((resolve) => (this.current.resolve = resolve));
@@ -545,15 +569,25 @@ export class ArenaHost {
       },
       hud: {
         title: (t, sub = '') => {
+          const el = host.$('.a-title span');
+          const changed = el.textContent !== sub || host.$('.a-title b').textContent !== t;
           host.$('.a-title b').textContent = t;
-          host.$('.a-title span').textContent = sub;
+          el.textContent = sub;
+          if (changed) host.showTitle();
         },
         score: (html) => {
           host.$('.a-score').innerHTML = html;
           sess?.badge(html);
         },
         message: (html, ms) => host.message(html, ms),
-        hint: (text) => (host.$('.a-hint').textContent = text || ''),
+        // The line of keys at the foot of the screen. A phone hides it; pass touchText to say on a phone
+        // what changed inside the game (a booth, a second mode), as a small line under the title.
+        hint: (text, touchText) => {
+          const el = host.$('.a-hint');
+          const touch = document.body.classList.contains('touch');
+          el.classList.toggle('touch', touch && !!touchText);
+          el.textContent = (touch && touchText ? touchText : text) || '';
+        },
         buttons: (spec) => host.setButtons(spec),
         // { title, text, options: [{ id, label, sub }] } -> Promise<id | null>. Played together, the other
         // player gets the starter's answer without the card.
@@ -741,6 +775,7 @@ export class ArenaHost {
     this.current = null;
     closeChoices();
     clearTimeout(this.msgTimer);
+    clearTimeout(this.titleTimer);
     this.$('.a-msg').classList.remove('on');
     this.el.classList.add('hidden');
     this.$('.a-result').classList.add('hidden');

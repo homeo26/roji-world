@@ -510,9 +510,13 @@ export default {
     }
 
     // ---------------------------------------------------------------- computer
-    const parryChance = () => (them.score - me.score >= 2 ? 0.22 : me.score - them.score >= 2 ? 0.42 : 0.32);
+    // Lunges in a row: the computer reads a player who only ever attacks and parries more of them, so
+    // lunging without a thought stops working and the parry and riposte are worth learning
+    let spam = 0;
+    const parryChance = () => (them.score - me.score >= 2 ? 0.22 : me.score - them.score >= 2 ? 0.42 : 0.32) + Math.min(0.22, Math.max(0, spam - 1) * 0.1);
     const windDur = () => (me.score + them.score >= 4 ? 0.48 : 0.56);
     function aiOnPlayerLunge() {
+      spam = Math.min(4, spam + 1);
       const dist = them.x - me.x;
       if (dist > REACH + 0.2) return;
       if (them.state === 'windup') {
@@ -531,6 +535,7 @@ export default {
       if (Math.random() < 0.55) ai.plan = { kind: 'attack', at: clock + 0.1 + Math.random() * 0.28, wind: 0.16, ext: RIP_EXT, rip: true };
     }
     function updateAI(dt) {
+      spam = Math.max(0, spam - dt * 0.45);
       const dist = them.x - me.x;
       if (ai.plan && clock >= ai.plan.at) {
         const pl = ai.plan;

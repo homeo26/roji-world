@@ -113,6 +113,7 @@ export function ringToss(env) {
   };
   return {
     hint: 'Press Space (or tap) when the white ring is over a bottle',
+    tip: 'Tap when the white ring is over a bottle',
     buttons: { action: 'Throw', jump: null, stick: false },
     get score() {
       return st.score;
@@ -238,6 +239,7 @@ export function hookDuck(env) {
   const hook = k.tor(0.05, 0.012, '#d3dbe5', Math.PI * 1.4, { metal: 0.5, rough: 0.3 }, 10, 4);
   rod.add(hook);
   const FRONT_Z = CZ + RZ;
+  const sc3 = new THREE.Vector3();
   const st = { time: 30, hx: 0, drop: 0, dropping: false, score: 0, caught: 0, carry: null, done: false, end: 0, swim: 0.32 + level * 0.12, targetX: null };
   const duckPos = (d, out) => out.set(CX + Math.cos(d.a) * RX, 1.08 + d.y, CZ + Math.sin(d.a) * RZ);
   const startDrop = () => {
@@ -249,11 +251,14 @@ export function hookDuck(env) {
   };
   return {
     hint: 'Left and right to move the hook, Space to dip it (or tap a duck)',
+    tip: 'Tap a duck to hook it',
     buttons: { action: 'Hook', jump: null },
     get score() {
       return st.score;
     },
-    tiers: [6, 12, 20].map((v) => Math.round(v * (1 + (level - 1) * 0.15))),
+    // (dipping blind as fast as the hook goes used to bring 40 points, twice the giant teddy: an empty hook
+    // now takes a moment to come back up, and the prizes ask for ducks that were aimed at)
+    tiers: [8, 18, 30].map((v) => Math.round(v * (1 + (level - 1) * 0.15))),
     hud: () => `${st.score} ${st.score === 1 ? 'point' : 'points'} <span style="font-weight:400">&middot; ${Math.ceil(Math.max(0, st.time))}s</span>`,
     update(dt, t) {
       st.time -= dt;
@@ -274,7 +279,7 @@ export function hookDuck(env) {
         const yaw = Math.atan2(-Math.sin(d.a) * RX, Math.cos(d.a) * RZ);
         q.setFromAxisAngle(Y, yaw);
         const s = d === st.carry ? 0 : d.caught > 0 ? 0 : 1;
-        ducksMesh.setMatrixAt(i, m4.compose(tmp, q, one.clone().setScalar(s)));
+        ducksMesh.setMatrixAt(i, m4.compose(tmp, q, sc3.setScalar(s)));
       }
       ducksMesh.instanceMatrix.needsUpdate = true;
       // move the hook: stick or arrows, or toward a tapped duck
@@ -299,7 +304,8 @@ export function hookDuck(env) {
       // the dip: down, catch, back up
       let depth = 0;
       if (st.dropping) {
-        st.drop += dt / 0.6;
+        // (an empty hook comes back up slowly)
+        st.drop += dt / (st.caughtThis === 'no' && st.drop > 0.5 ? 1.5 : 0.6);
         depth = Math.sin(Math.min(1, st.drop) * Math.PI);
         if (st.drop > 0.5 && !st.caughtThis) {
           st.caughtThis = 'no';
@@ -403,6 +409,7 @@ export function balloonDarts(env) {
   };
   return {
     hint: 'Aim with the mouse, arrows or stick, then Space (or tap a balloon)',
+    tip: 'Tap a balloon to throw a dart at it',
     buttons: { action: 'Throw', jump: null },
     get score() {
       return st.score;
@@ -554,6 +561,7 @@ export function whackMole(env) {
   const keyHole = { 7: 0, 8: 1, 9: 2, 4: 3, 5: 4, 6: 5, 1: 6, 2: 7, 3: 8 };
   return {
     hint: 'Tap the moles, or arrows to move and Space to whack. Not Mimi!',
+    tip: 'Tap the moles. Not Mimi!',
     buttons: { action: 'Whack', jump: null, stick: false },
     get score() {
       return st.score;

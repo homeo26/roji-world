@@ -117,7 +117,9 @@ const CSS = `
 .bg-say:empty { display: none; }
 body.touch .bg-say { bottom: max(12px, env(safe-area-inset-bottom)); }
 body.touch .bg-turn { top: auto; bottom: max(10px, env(safe-area-inset-bottom)); }
-body.touch .bg-turn ~ .bg-say { bottom: max(54px, calc(env(safe-area-inset-bottom) + 44px)); }
+/* On a phone the turn pill has the bottom edge, and a line above it would sit on the board: the line goes
+   to the top, between the title and the score. */
+body.touch .bg-turn ~ .bg-say { bottom: auto; top: max(14px, env(safe-area-inset-top)); max-width: calc(100vw - 390px); overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 900px) { .bg-turn { font-size: .9rem; padding: 4px 12px 4px 6px; } .bg-turn svg { width: 22px; height: 22px; } }
 `;
 

@@ -511,6 +511,7 @@ export function buildWorld(ctx, def) {
       o.geometry?.dispose?.();
       const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
       for (const m of ms) {
+        if (m.userData.shared) continue; // the number plates are the town's too (its canvas is gone once uploaded)
         for (const v of Object.values(m)) if (v?.isTexture) v.dispose();
         m.dispose?.();
       }

@@ -25,7 +25,7 @@ const RIVALS = [
     name: 'Kai',
     coat: '#5b4a52',
     color: '#3fbf7f',
-    base: 9.4,
+    base: 9.2,
     miss: 0.12,
     look: { id: 'kai', name: 'Kai', gender: 'boy', skin: '#c98f68', hair: '#141010', hairstyle: 'curly', outfit: 'tee-pants', top: '#3fbf7f', bottom: '#2c3e66', shoes: '#3b2b3f', accent: '#ffd166' },
   },
@@ -34,7 +34,7 @@ const RIVALS = [
     name: 'Mina',
     coat: '#e6dfe8',
     color: '#8b5cf6',
-    base: 9.25,
+    base: 9.05,
     miss: 0.14,
     look: { id: 'mina', name: 'Mina', gender: 'girl', skin: '#fbe6d8', hair: '#b5773d', hairstyle: 'bob', outfit: 'skirt', top: '#8b5cf6', bottom: '#c7a6ff', shoes: '#7a2e3a', accent: '#c7a6ff' },
   },
@@ -78,7 +78,7 @@ export default {
     const defs = [
       { id: RIVALS[0].id, ...RIVALS[0], lane: 3.1 },
       { id: meId, name: meName, who: meId, real: true, me: true, coat: null, color: looks[meId].top || '#ef5b6f', lane: 1.05 },
-      { id: partnerId, name: partnerName, who: partnerId, real: true, coat: '#e9bd6a', color: looks[partnerId].top || '#3f7bf0', base: 9.55, miss: 0.1, lane: -1.05 },
+      { id: partnerId, name: partnerName, who: partnerId, real: true, coat: '#e9bd6a', color: looks[partnerId].top || '#3f7bf0', base: 9.35, miss: 0.1, lane: -1.05 },
       { id: RIVALS[1].id, ...RIVALS[1], lane: -3.1 },
     ];
     const riders = defs.map((def, i) => makeRider(def, i));
@@ -225,7 +225,7 @@ export default {
       helmet(kid, def.color);
       kid.pose = 'ride';
       pony.root.add(kid.root);
-      kid.root.position.set(0, 1.1, -0.02);
+      kid.root.position.set(0, 1.42, -0.02);
       if (!def.real) {
         kid.update(0.016, 0, 0, 0, 0);
         kid.head.rotation.set(-0.05, 0, 0);
@@ -411,6 +411,7 @@ export default {
     const camLook = new THREE.Vector3();
     let camYaw = me.yaw;
     let doneT = 0;
+    let camLift = 0;
     const doneFrom = new THREE.Vector3();
     const tmp = new THREE.Vector3();
     const dbg = {
@@ -423,6 +424,8 @@ export default {
       get phase() {
         return phase;
       },
+      // test tools: what the bot would press now, so a touch script can play a whole round with real touches
+      advise: () => autopilot(me),
       get raceT() {
         return raceT;
       },
@@ -536,6 +539,7 @@ export default {
       let wantSprint = input.held('shift') || input.held('action');
       let jump = input.pressed('jump');
       if (dbg.auto) ({ sx, fy, sprint: wantSprint, jump } = autopilot(r));
+      if (dbg.auto === 'nosteer') sx = 0; // test tools: a player who only holds the stick up
       if (r.finished) {
         sx = 0;
         fy = 0;
@@ -545,7 +549,11 @@ export default {
       const ty = T.yaw(r.s);
       const steer = Math.abs(sx) > 0.12 ? sx : 0;
       if (steer) r.yaw -= steer * TURN * dt * (0.55 + 0.45 * Math.min(1, r.v / 6));
-      else r.yaw = dampAngle(r.yaw, ty, 2.6, dt);
+      else {
+        // Stick straight up: the pony follows the course, and eases off a rail instead of grinding along it
+        const over = Math.abs(r.d) - (LIM - 0.9);
+        r.yaw = dampAngle(r.yaw, over > 0 ? ty - Math.sign(r.d) * Math.min(0.45, over * 0.5) : ty, 2.6, dt);
+      }
       r.turn = -steer * TURN;
       if (jump && r.y <= 0 && r.vy <= 0) {
         r.vy = JUMP_V;
@@ -809,7 +817,7 @@ export default {
       p.root.rotation.set(r.pitch, r.yaw, clamp(-r.turn * 0.05, -0.18, 0.18));
       if (r.real) {
         r.kid.update(dt, t, v, 0, r.turn);
-        r.kid.root.position.y = 1.1 + (air ? 0.05 : Math.abs(Math.sin(r.phase + 0.8)) * 0.05 * Math.min(1, v / 7));
+        r.kid.root.position.y = 1.42 + (air ? 0.05 : Math.abs(Math.sin(r.phase + 0.8)) * 0.05 * Math.min(1, v / 7));
         if (r.finished && r.place <= 3 && raceT - r.time < 6) {
           const [A, B] = r.kid.arms;
           A.rotation.set(-0.3, 0, 2.4 + Math.sin(t * 11) * 0.2);
@@ -876,7 +884,17 @@ export default {
       const high = wide ? 3.0 : 3.4;
       const F = spectate ? partner : me;
       camYaw = dampAngle(camYaw, F.yaw, spectate ? 2.2 : 3.2, dt);
-      const chasePos = tmp.set(F.x - Math.sin(camYaw) * dist, high + F.y * 0.45, F.z - Math.cos(camYaw) * dist);
+      // A pony right behind the player would fill the view: the camera rises to look over it, and one that
+      // is all but touching the lens is not drawn
+      let crowd = 0;
+      for (const r of riders) {
+        if (r === F) continue;
+        const d = Math.hypot(r.x - camPos.x, r.z - camPos.z);
+        crowd = Math.max(crowd, clamp((5 - d) / 2.4, 0, 1));
+        r.pony.root.visible = d > (r.pony.root.visible ? 1.5 : 1.9);
+      }
+      camLift = damp(camLift, phase === 'race' ? crowd : 0, 3, dt);
+      const chasePos = tmp.set(F.x - Math.sin(camYaw) * dist, high + camLift * 1.7 + F.y * 0.45, F.z - Math.cos(camYaw) * dist);
       const chaseLook = new THREE.Vector3(F.x + Math.sin(F.yaw) * 4, 1.25 + F.y * 0.4, F.z + Math.cos(F.yaw) * 4);
       if (phase === 'intro' || raceT < 1.4) {
         const sp = T.at(-6 + 13 - Math.min(introT, 6) * 0.3, 3.5 - Math.min(introT, 6) * 0.25);
@@ -945,7 +963,8 @@ export default {
         if (!r.tag) continue;
         const dist = Math.hypot(r.x - camera.position.x, r.z - camera.position.z);
         r.kid.head.getWorldPosition(v).add(new THREE.Vector3(0, 0.95, 0)).project(camera);
-        const show = phase === 'race' && v.z < 1 && dist < 38 && dist > 2.5 && Math.abs(v.x) < 1.1;
+        // not over the badges along the top or the little map under them
+        const show = phase === 'race' && v.z < 1 && dist < 38 && dist > 2.5 && Math.abs(v.x) < 1.1 && v.y < 0.62 && !(v.x > 0.6 && v.y > 0);
         r.tag.style.display = show ? 'block' : 'none';
         if (show) {
           r.tag.style.left = `${((v.x + 1) / 2) * 100}%`;

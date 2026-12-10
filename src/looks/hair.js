@@ -118,13 +118,18 @@ export function buildHair(kid, style, hair, accent, HC, look) {
           pivot.add(m);
           for (const it of list) it.geometry.dispose();
         }
-        for (const e of extra) pivot.add(e);
+        // A hair tie sits where the tail begins, which does not move when the tail swings: it goes on the
+        // head, so it draws with the head's pieces and not as one more piece for each tail
+        for (const e of extra) {
+          e.position.add(pivot.position);
+          add(e);
+        }
       },
     };
   };
   // A soft hair tie wrapped round a tail where it starts, facing along dir
   const scrunchie = (pos, dir, rad = 0.042) => {
-    const t = mesh(new THREE.TorusGeometry(rad, 0.019, 8, 16), accent);
+    const t = mesh(new THREE.TorusGeometry(rad, 0.019, 6, 12), accent);
     t.position.copy(pos);
     t.quaternion.setFromUnitVectors(Z, dir.clone().normalize());
     return t;
@@ -188,8 +193,8 @@ export function buildHair(kid, style, hair, accent, HC, look) {
         const tie = scrunchie(new THREE.Vector3(0.006 * s, -0.008, 0), V.set(0.62 * s, -0.78, 0).clone(), 0.04);
         const sw = swing(pos, [0.15 * s, 0.2], false, s, [tie]);
         // A full tail like before (a soft ellipsoid with a round tip), wrapped in twisted locks
-        sw.piece(new THREE.SphereGeometry(0.11, 16, 12), new THREE.Matrix4().compose(V.set(0.05 * s, -0.15, -0.02).clone().add(pos), Q.setFromEuler(new THREE.Euler(0, 0, 0.35 * s)).clone(), S.set(0.78, 1.42, 0.78).clone()));
-        sw.piece(new THREE.SphereGeometry(0.06, 12, 8), new THREE.Matrix4().makeTranslation(0.1 * s + pos.x, -0.29 + pos.y, -0.02 + pos.z));
+        sw.piece(new THREE.SphereGeometry(0.11, 12, 8), new THREE.Matrix4().compose(V.set(0.05 * s, -0.15, -0.02).clone().add(pos), Q.setFromEuler(new THREE.Euler(0, 0, 0.35 * s)).clone(), S.set(0.78, 1.42, 0.78).clone()));
+        sw.piece(new THREE.SphereGeometry(0.06, 8, 6), new THREE.Matrix4().makeTranslation(0.1 * s + pos.x, -0.29 + pos.y, -0.02 + pos.z));
         tail(sw, [new THREE.Vector3(0.012 * s, -0.03, 0), new THREE.Vector3(0.065 * s, -0.11, 0), new THREE.Vector3(0.095 * s, -0.21, -0.01), new THREE.Vector3(0.1 * s, -0.3, 0), new THREE.Vector3(0.085 * s, -0.36, 0.02)].map((p) => p.add(pos)), { n: 4, rad: 0.07, w: 0.05, t: 0.03, twist: 1.1, tip: 0.2 });
         sw.done();
       }
@@ -510,7 +515,7 @@ export function buildHair(kid, style, hair, accent, HC, look) {
         const a = r() * Math.PI * 2;
         const th0 = 0.15 + r() * 0.75;
         const pts = spherePath(HC, 0.322, th0, th0 + 0.3 + r() * 0.25, a, a + (r() - 0.5) * 0.8, { lift: 0.02, flick: 0.02 + r() * 0.02 });
-        lock(pts[2].y - HC.y > 0.24 ? 'crown' : 'fringe', pts, { width: 0.058, thick: 0.026, tip: 0.05 });
+        lock(pts[2].y - HC.y > 0.24 ? 'crown' : 'fringe', pts, { width: 0.058, thick: 0.026, tip: 0.05, segs: 6, radial: 5 });
       }
       bangs({ n: 5, a0: -0.6, a1: 0.6, th1: 1.18, jitter: 0.16, flick: 0.018, sweep: 0.2 });
       nape({ n: 7, spread: 1.3, th1: 1.85, flick: 0.01 });
