@@ -8,6 +8,8 @@ import { EYE_DEFAULT, MOOD_MOUTH } from '../looks.js';
 // same as before. kid.eyes stay two groups (blinks and sleep squash them in y) and kid.mouth one mesh
 // (emotes and other code scale it).
 
+import { PROP } from './proportions.js';
+
 function shade(hex, k) {
   return '#' + new THREE.Color(hex).multiplyScalar(k).getHexString();
 }
@@ -66,14 +68,16 @@ export function buildSkull(kid, F, skin, HC, R) {
   // Ears: a thin shell that stands out from the head a little, with the hollow drawn darker
   const inner = mat(shade(kid.look.skin || '#f8dccb', 0.84), { rough: 0.7 });
   for (const s of [1, -1]) {
-    const ear = mesh(new THREE.SphereGeometry(0.058, hi ? 12 : 8, hi ? 10 : 6), skin);
-    ear.position.set(HC.x + 0.296 * s, HC.y - 0.035, HC.z - 0.005);
+    // (small and low, level with the eyes, so a short haircut does not leave them standing out bare)
+    const ek = PROP.ear;
+    const ear = mesh(new THREE.SphereGeometry(0.058 * ek, hi ? 12 : 8, hi ? 10 : 6), skin);
+    ear.position.set(HC.x + (0.296 - 0.012 * (1 - ek)) * s, HC.y - 0.035 - PROP.faceDrop * 0.6, HC.z - 0.005);
     ear.scale.set(0.46, 1, 0.74);
     ear.rotation.y = 0.4 * s;
     H.add(ear);
     if (hi) {
-      const hollow = mesh(new THREE.SphereGeometry(0.034, 8, 6), inner, { cast: false });
-      hollow.position.set(HC.x + 0.314 * s, HC.y - 0.037, HC.z + 0.006);
+      const hollow = mesh(new THREE.SphereGeometry(0.034 * ek, 8, 6), inner, { cast: false });
+      hollow.position.set(HC.x + (0.314 - 0.026 * (1 - ek)) * s, HC.y - 0.037 - PROP.faceDrop * 0.6, HC.z + 0.006);
       hollow.scale.set(0.3, 1, 0.62);
       hollow.rotation.y = 0.4 * s;
       H.add(hollow);
@@ -195,10 +199,10 @@ const PUPIL = '#120b08';
 const L0 = 0.0022; // the lowest layer's height over the skin
 const LS = 0.0012; // between layers
 
-// One eye, open: the white, the iris with a darker rim, the pupil, two highlights and the upper lash
-// line, then the eyelid a mood needs. o: the eye's centre from the head centre. Returns nothing; adds to g.
+// One eye, open: a dark glossy bead with a crescent of the eye colour low in it, two highlights and the
+// upper lash line, then the eyelid a mood needs. o: the eye's centre from the head centre. Returns nothing; adds to g.
 function openEye(g, o, side, E, S, F, look, mood, mats) {
-  const a = E.a * S;
+  const a = E.a * S * PROP.eyeNarrow;
   const bt = E.bt * S;
   const bb = E.bb * S;
   const tilt = (E.tilt || 0) * side;
@@ -210,8 +214,8 @@ function openEye(g, o, side, E, S, F, look, mood, mats) {
     const sn = Math.sin(th);
     return [a * k * Math.cos(th), (sn >= 0 ? bt : bb) * k * Math.sign(sn) * Math.pow(Math.abs(sn), 2 * E.p)];
   };
-  // The light build draws each eye in three pieces (the white with the highlight, the iris, and the dark
-  // pupil and lash line), so a person who is not batched costs few draw calls
+  // The light build draws each eye in three pieces (the dark bead with the lash line, the colour and the
+  // highlight), so a person who is not batched costs few draw calls
   const lite = !F.hi;
   const groups = new Map();
   const add = (geo, m) => {
@@ -221,36 +225,48 @@ function openEye(g, o, side, E, S, F, look, mood, mats) {
   };
   const dot = E === EYES.dot;
   const segs = F.hi ? 18 : 10;
-  // The middle of the eye sits a little under the middle of its outline when the upper lid is heavy
-  const my = (bt - bb) / 2;
-  const ib = Math.min(bt, bb) * E.iris + (bb - Math.min(bt, bb)) * 0.5;
-  const ia = Math.min(a * 0.8, ib * 0.82);
-  const iy = my - (bt + bb) * 0.035;
   const ell = (rx, ry, cx = 0, cy = 0) => (th) => [cx + rx * Math.cos(th), cy + ry * Math.sin(th)];
-  // Keep the iris inside the outline (a heavy lid cuts its top off)
+  // Keep a layer inside the outline (a heavy lid cuts its top off)
   const clip = (f) => (th) => {
     const [x, y] = f(th);
     const xx = Math.max(-a * 0.97, Math.min(a * 0.97, x));
     return [xx, Math.max(-edgeY(xx, bb) * 0.97, Math.min(edgeY(xx, bt) * 0.97, y))];
   };
+  // The whole eye is one dark glossy bead (no white, no outline): it reads as an eye at any size
+  const dark = lite ? mats.dark : mats.pupil;
+  add(facePatch(o, outline(), L0, { segs, rings: 2, tf }), dark);
   if (dot) {
-    add(facePatch(o, outline(), L0, { segs, tf }), mats.rim);
     if (mats.colored) add(facePatch(o, ell(a * 0.62, bt * 0.62, 0, -bt * 0.06), L0 + LS, { segs: 10, rings: 1, tf }), mats.iris);
   } else {
-    add(facePatch(o, outline(), L0, { segs, rings: lite ? 2 : 3, tf }), mats.white);
-    if (!lite) add(facePatch(o, clip(ell(ia, ib, 0, iy)), L0 + LS, { my: iy, segs, tf }), mats.rim);
-    add(facePatch(o, clip(ell(ia * (lite ? 0.94 : 0.84), ib * (lite ? 0.94 : 0.84), 0, iy)), L0 + LS * 2, { my: iy, segs, rings: lite ? 1 : 2, tf }), mats.iris);
-    add(facePatch(o, clip(ell(ia * 0.46, ib * 0.48, 0, iy)), L0 + LS * 3, { my: iy, segs: lite ? 8 : 10, rings: 1, tf }), lite ? mats.dark : mats.pupil);
+    // The chosen colour shows as a soft crescent along the bottom of the eye: a patch of colour low in
+    // the eye, with the dark middle laid over its top
+    const t = PROP.eyeColor * 0.5 * bb; // how tall the crescent is at its middle
+    const rc = bb * 0.56;
+    const cy = -bb * 0.9 + rc;
+    if (t > 0) add(facePatch(o, clip(ell(a * 0.86, rc, 0, cy)), L0 + LS, { my: cy, segs, rings: lite ? 1 : 2, tf }), mats.iris);
+    // A lighter glow in the middle of the crescent (the players only)
+    if (!lite && PROP.eyeGlow > 0 && t > 0) add(facePatch(o, clip(ell(a * 0.5, t * 0.62, 0, -bb * 0.9 + t * 0.56)), L0 + LS * 2, { my: -bb * 0.9 + t * 0.56, segs: 12, rings: 1, tf }), mats.glow);
+    const rp = ((bt + bb) / 2) * 0.66;
+    const py = -bb * 0.9 + t + rp;
+    if (t > 0) add(facePatch(o, clip(ell(a * 0.8, rp, 0, py)), L0 + LS * 3, { my: Math.min(py, bt * 0.5), segs, rings: 1, tf }), dark);
   }
-  // Highlights, on the same side in both eyes (one light)
-  const hr = (dot ? 0.3 : 0.2) * Math.min(a, ib);
-  const big = E === EYES.sparkle ? 1.25 : 1;
-  add(facePatch(o, clip(ell(hr * big * 1.1, hr * big * 1.1, -ia * 0.38, iy + ib * 0.36)), L0 + LS * 4, { mx: -ia * 0.38, my: iy + ib * 0.36, segs: lite ? 6 : 8, rings: 1, tf }), lite && !dot ? mats.white : mats.shine);
-  if (!dot && F.hi) add(facePatch(o, ell(hr * 0.45 * big, hr * 0.45 * big, ia * 0.36, iy - ib * 0.4), L0 + LS * 4, { mx: ia * 0.36, my: iy - ib * 0.4, segs: 6, rings: 1, tf }), mats.shine);
+  // Highlights, on the same side in both eyes (one light): a big one high in the eye and a small one
+  // low on the other side
+  const big = E === EYES.sparkle ? 1.18 : 1;
+  const hr = (dot ? 0.3 : PROP.eyeShine) * a * big;
+  const hx = -a * 0.3;
+  const hy = dot ? bt * 0.3 : Math.min(bt * 0.44, bt - hr * 0.95);
+  add(facePatch(o, clip(ell(hr, hr * 1.12, hx, hy)), L0 + LS * 4, { mx: hx, my: hy, segs: lite ? 6 : 10, rings: 1, tf }), lite ? mats.white : mats.shine);
+  if (!dot && F.hi) {
+    const h2 = hr * PROP.eyeShine2;
+    if (h2 > 0) add(facePatch(o, clip(ell(h2, h2, a * 0.36, -bb * 0.32)), L0 + LS * 4, { mx: a * 0.36, my: -bb * 0.32, segs: 6, rings: 1, tf }), mats.shine);
+    // Sparkle eyes get a third glint
+    if (E === EYES.sparkle && h2 > 0) add(facePatch(o, clip(ell(h2 * 0.55, h2 * 0.55, a * 0.5, bt * 0.12)), L0 + LS * 4, { mx: a * 0.5, my: bt * 0.12, segs: 6, rings: 1, tf }), mats.shine);
+  }
   // The upper lash line from the inner corner to the outer one, thicker with lashes, with a wing past the
   // outer corner
   const lid = LIDS[mood];
-  const lash = F.lashes ? 0.0052 : 0.003;
+  const lash = (F.lashes ? 0.0052 : 0.003) * PROP.lash;
   if (!dot || F.lashes) {
     const top = (t) => {
       const x = a * 1.02 * t * side;
@@ -314,8 +330,10 @@ export function buildFeatures(kid, L, F, HC, R) {
   const mats = {
     colored,
     white: mat(WHITE_EYE, { rough: 0.35 }),
-    iris: mat(irisHex, { rough: 0.3 }),
-    rim: mat(shade(irisHex, colored ? 0.42 : 0.5), { rough: 0.3 }),
+    // The colour inside the dark bead is that colour deepened toward the bead, so it glows softly instead
+    // of reading as a second shape
+    iris: mat('#' + new THREE.Color(irisHex).lerp(new THREE.Color(PUPIL), PROP.eyeColorDim).getHexString(), { rough: 0.3 }),
+    glow: mat('#' + new THREE.Color(irisHex).lerp(new THREE.Color('#ffe9c9'), 0.38).getHexString(), { rough: 0.3 }),
     pupil: mat(PUPIL, { rough: 0.3 }),
     shine: mat('#ffffff', { rough: 0.15 }),
     dark: eyeMat,
@@ -324,7 +342,9 @@ export function buildFeatures(kid, L, F, HC, R) {
   const shape = EYES[F.eyes] || F.eyes === 'happy' ? F.eyes : 'classic';
   const mood = F.mood || 'smile';
   // Eye size (wider still when surprised), drawn into each eye
-  const S = ({ small: 0.8, normal: 1, big: 1.22 }[F.eyeSize] || 1) * (mood === 'surprised' ? 1.1 : 1);
+  const S = ({ small: 0.8, normal: 1, big: 1.2 }[F.eyeSize] || 1) * (mood === 'surprised' ? 1.1 : 1) * PROP.eye;
+  // The eyes sit low and wide on the face; the nose, the mouth, the cheeks and the freckles move down with them
+  const drop = PROP.faceDrop;
   const FE = { hi, lashes: F.lashes };
   kid.eyes = [];
   // What a blink, a sleep or a kiss shows instead of each open eye, and the smiling arcs of a happy
@@ -332,7 +352,7 @@ export function buildFeatures(kid, L, F, HC, R) {
   kid.eyeShut = [];
   kid.eyeJoy = [];
   for (const side of [1, -1]) {
-    const o = { x: 0.108 * side, y: -0.025, z: 0 };
+    const o = { x: PROP.eyeX * side, y: PROP.eyeY, z: 0 };
     const eye = new THREE.Group();
     eye.position.set(HC.x + o.x, HC.y + o.y, HC.z);
     const g = new THREE.Group();
@@ -340,7 +360,7 @@ export function buildFeatures(kid, L, F, HC, R) {
     // Happy closes both eyes into smiling arcs; a wink closes the kid's left eye
     const eyeShape = mood === 'happy' || (mood === 'wink' && side === 1) ? 'happy' : shape;
     const E = EYES[eyeShape] || EYES.classic;
-    const lashW = F.lashes ? 0.0056 : 0.0042;
+    const lashW = F.lashes ? 0.0066 : 0.0052;
     if (eyeShape === 'happy') {
       g.add(mesh(arcEye(o, side, E.a * S * 1.05, E.bt * S, 0.5, lashW + 0.001, hi ? 12 : 8), eyeMat, { cast: false }));
       kid.eyeShut.push(null);
@@ -367,7 +387,8 @@ export function buildFeatures(kid, L, F, HC, R) {
       const bm = mat(L.hair || '#2a1a13', { rough: 0.6 });
       const [mt, my] = BROWS[mood] || [0, 0];
       const [len, t0, t1, arch, tilt, dy] = BROW_STYLE[browStyle] || BROW_STYLE.soft;
-      const bo = { x: 0.108 * side, y: 0.058 + (shape === 'sparkle' ? 0.008 : 0) + (S - 1) * 0.056 + my + dy, z: 0 };
+      // A brow rides just over the top of its eye, whatever the eye's size and height
+      const bo = { x: PROP.eyeX * side, y: PROP.eyeY + Math.max(E.bt, 0.05) * S + 0.021 + my + dy, z: 0 };
       bo.z = faceZ(bo.x, bo.y);
       const slope = tilt + mt;
       const curve = (t) => [len * t * side, arch * (1 - t * t) + slope * len * t];
@@ -379,11 +400,13 @@ export function buildFeatures(kid, L, F, HC, R) {
     const blush = mood === 'shy' ? 'shy' : F.blush === 'off' && mood === 'happy' ? 'soft' : F.blush;
     if (blush !== 'off') {
       const cheek = new THREE.Mesh(
-        new THREE.CircleGeometry(0.045, 18),
+        new THREE.CircleGeometry(0.045 * PROP.cheek, 18),
         new THREE.MeshBasicMaterial({ color: '#ff8fa0', transparent: true, opacity: { soft: 0.35, rosy: 0.55, shy: 0.75 }[blush], depthWrite: false }),
       );
-      const cp = new THREE.Vector3(0.175 * side, -0.095, 0).add(HC);
-      cp.z = HC.z + Math.sqrt(R * R - 0.175 * 0.175 - 0.095 * 0.095) + 0.004;
+      const cx = 0.175 + drop * 0.45;
+      const cy = -0.095 - drop * 1.25;
+      const cp = new THREE.Vector3(cx * side, cy, 0).add(HC);
+      cp.z = HC.z + Math.sqrt(R * R - cx * cx - cy * cy) + 0.004;
       cheek.position.copy(cp);
       cheek.lookAt(cp.clone().sub(HC).multiplyScalar(3).add(HC));
       H.add(cheek);
@@ -396,7 +419,8 @@ export function buildFeatures(kid, L, F, HC, R) {
     if (F.freckles === 'lots') spots.push([0.185, -0.07], [0.105, -0.064], [0.152, -0.115], [0.04, -0.05], [0.2, -0.1]);
     const dot = new THREE.CircleGeometry(0.0072, 8);
     const list = [];
-    for (const [x0, y] of spots) {
+    for (const [x0, y0] of spots) {
+      const y = y0 - drop;
       for (const s of [1, -1]) {
         const x = x0 * s;
         const p = new THREE.Vector3(HC.x + x, HC.y + y, HC.z + faceZ(x, y) + 0.004);
@@ -420,20 +444,23 @@ export function buildFeatures(kid, L, F, HC, R) {
   // Nose
   const nm = mat(shade(L.skin, 0.95), { rough: 0.6 });
   let nose;
+  // (the nose keeps its depth in the skin as it moves down the curve of the face)
+  const ny = (y) => HC.y + y - drop * 0.8;
+  const nz = (y, z) => HC.z + z + faceZ(0, y - drop * 0.8) - faceZ(0, y);
   if (F.nose === 'round') {
     nose = mesh(new THREE.SphereGeometry(0.025, 12, 8), nm, { cast: false });
     nose.scale.set(1.25, 0.85, 0.75);
-    nose.position.set(HC.x, HC.y - 0.062, HC.z + 0.29);
+    nose.position.set(HC.x, ny(-0.062), nz(-0.062, 0.29));
   } else if (F.nose === 'tiny') {
     nose = mesh(new THREE.SphereGeometry(0.011, 8, 6), nm, { cast: false });
-    nose.position.set(HC.x, HC.y - 0.056, HC.z + 0.293);
+    nose.position.set(HC.x, ny(-0.056), nz(-0.056, 0.293));
   } else if (F.nose === 'pointy') {
     nose = mesh(new THREE.ConeGeometry(0.016, 0.036, 10), nm, { cast: false });
     nose.rotation.x = Math.PI / 2 + 0.45;
-    nose.position.set(HC.x, HC.y - 0.054, HC.z + 0.296);
+    nose.position.set(HC.x, ny(-0.054), nz(-0.054, 0.296));
   } else {
     nose = mesh(new THREE.SphereGeometry(0.018, 8, 6), nm, { cast: false });
-    nose.position.set(HC.x, HC.y - 0.055, HC.z + 0.298);
+    nose.position.set(HC.x, ny(-0.055), nz(-0.055, 0.298));
   }
   H.add(nose);
 
@@ -443,12 +470,12 @@ export function buildFeatures(kid, L, F, HC, R) {
     const fm = mat(typeof facial === 'string' ? facial : L.hair, { rough: 0.8 });
     const tache = mesh(new THREE.CapsuleGeometry(0.026, 0.1, 4, 8), fm, { cast: false });
     tache.rotation.z = Math.PI / 2;
-    tache.position.set(HC.x, HC.y - 0.078, HC.z + 0.288);
+    tache.position.set(HC.x, HC.y - 0.078 - drop, HC.z + 0.288 + faceZ(0, -0.078 - drop) - faceZ(0, -0.078));
     tache.scale.set(1, 1, 0.7);
     H.add(tache);
     for (const s of [1, -1]) {
       const end = mesh(new THREE.SphereGeometry(0.024, 8, 6), fm, { cast: false });
-      end.position.set(HC.x + 0.068 * s, HC.y - 0.094, HC.z + 0.272);
+      end.position.set(HC.x + 0.068 * s, HC.y - 0.094 - drop, HC.z + 0.272 + faceZ(0.068, -0.094 - drop) - faceZ(0.068, -0.094));
       H.add(end);
     }
     if (L.beard) {
@@ -491,7 +518,7 @@ function band(a, curve, w, dy) {
 // The mouth styles. A flat shape is laid onto the curve of the face.
 function makeMouth(F, HC) {
   const lips = F.lips;
-  const cy = -0.105;
+  const cy = -0.105 - PROP.faceDrop;
   if (F.mouth === 'smile' || F.mouth === 'smirk' || F.mouth === 'cat') {
     // One stroke lying on the face: a smile, a smirk up to one side, or a kitty mouth of two little bows
     const o = { x: F.mouth === 'smirk' ? 0.004 : 0, y: cy + 0.004, z: 0 };
@@ -502,7 +529,7 @@ function makeMouth(F, HC) {
         : F.mouth === 'smirk'
           ? (t) => [0.03 * t, -0.006 * (1 - t * t) + 0.0075 * (t + 1) * (t + 1) - 0.006]
           : (t) => [0.043 * t, 0.013 - 0.023 * (1 - t * t)];
-    const m = mesh(faceStroke(o, curve, (t) => 0.006 * (1 - 0.45 * t * t), 0.003, F.mouth === 'cat' ? 16 : 12), mat(lips, { rough: 0.5 }), { cast: false });
+    const m = mesh(faceStroke(o, curve, (t) => 0.006 * PROP.mouthBold * (1 - 0.45 * t * t), 0.003, F.mouth === 'cat' ? 16 : 12), mat(lips, { rough: 0.5 }), { cast: false });
     m.position.set(HC.x + o.x, HC.y + o.y, HC.z + o.z);
     return m;
   }
@@ -614,7 +641,9 @@ function rimShape(kind, side) {
 
 function makeGlasses(F, HC) {
   const g = new THREE.Group();
-  g.position.set(HC.x, HC.y - 0.02, HC.z);
+  // Over the eyes wherever they sit, and wide enough for the bigger ones
+  g.position.set(HC.x, HC.y + PROP.eyeY + 0.03, HC.z);
+  g.scale.setScalar(Math.min(1.18, 0.92 + 0.28 * PROP.eye));
   const frame = mat(F.glassesColor, { rough: 0.35 });
   const sun = F.glasses === 'heart';
   const lens = sun ? mat('#7a2c4a', { rough: 0.12 }) : null;
@@ -622,7 +651,7 @@ function makeGlasses(F, HC) {
     const { outer, hole, pts, cx, cy, k } = rimShape(F.glasses, side);
     outer.holes.push(hole);
     const rim = mesh(slab(outer, 0.01, 0.003, 8), frame, { cast: false });
-    rim.position.set(0.108 * side, 0, 0.302);
+    rim.position.set((PROP.eyeX / g.scale.x) * side, 0, 0.302);
     rim.rotation.y = 0.16 * side;
     g.add(rim);
     if (lens) {
@@ -634,7 +663,7 @@ function makeGlasses(F, HC) {
         else ls.moveTo(hx, hy);
       });
       const l = mesh(new THREE.ShapeGeometry(ls), lens, { cast: false });
-      l.position.set(0.108 * side, 0, 0.3);
+      l.position.set((PROP.eyeX / g.scale.x) * side, 0, 0.3);
       l.rotation.y = 0.16 * side;
       g.add(l);
     }

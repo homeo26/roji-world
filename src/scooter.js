@@ -41,29 +41,29 @@ export function makeScooter(color = '#ff7fa3') {
   }
 
   // Fork, stem and handlebar in front of the rider, leaning back a touch so the bar meets the hands
-  // (about 0.3 m in front and 0.68 m up)
+  // (about 0.32 m in front and 0.74 m up: where the short arms hold their big mittens)
   const stem = new THREE.Group();
   stem.position.set(0, 0.07, 0.38);
   stem.rotation.x = -0.1;
   const fork = mesh(new THREE.BoxGeometry(0.07, 0.1, 0.03), paint);
   fork.position.y = 0.05;
-  const pole = mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.56, 10), metal);
-  pole.position.y = 0.34;
+  const pole = mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.62, 10), metal);
+  pole.position.y = 0.36;
   const collar = mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.06, 10), paint);
   collar.position.y = 0.16;
-  const bar = mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.42, 10), metal);
+  const bar = mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.54, 10), metal);
   bar.rotation.z = Math.PI / 2;
-  bar.position.y = 0.61;
+  bar.position.y = 0.667;
   stem.add(fork, pole, collar, bar);
   for (const s of [-1, 1]) {
     const h = mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.09, 10), paint);
     h.rotation.z = Math.PI / 2;
-    h.position.set(0.18 * s, 0.61, 0);
+    h.position.set(0.235 * s, 0.667, 0);
     stem.add(h);
   }
   // A little bell on the bar
   const bell = mesh(new THREE.SphereGeometry(0.022, 10, 8, 0, Math.PI * 2, 0, Math.PI / 2), metal);
-  bell.position.set(0.08, 0.625, 0.01);
+  bell.position.set(0.08, 0.682, 0.01);
   stem.add(bell);
   g.add(stem);
 

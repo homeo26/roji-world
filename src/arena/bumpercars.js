@@ -58,7 +58,7 @@ body.touch .bc-toast { bottom: max(14px, env(safe-area-inset-bottom)); max-width
 .bc-res p { margin: 4px 0 0; color: #6a5662; font-size: .9rem; }
 .bc-st { color: #ffb300; }
 .bc-st.off { color: #e3d4c8; }
-@media (max-height: 430px) { .bc-board { font-size: .68rem; padding: 4px 8px; min-width: 96px; top: calc(max(8px, env(safe-area-inset-top)) + 50px); } .bc-item { width: 48px; height: 48px; border-radius: 15px; } .bc-item svg { width: 32px; height: 32px; } .bc-res { top: 30%; padding: 8px 16px 10px; } .bc-res .bc-big { font-size: 1.7rem; } .bc-res p { font-size: .8rem; } }
+@media (max-height: 430px) { .bc-board { font-size: .7rem; padding: 4px 8px; min-width: 96px; top: calc(max(8px, env(safe-area-inset-top)) + 50px); } .bc-item { width: 48px; height: 48px; border-radius: 15px; } .bc-item svg { width: 32px; height: 32px; } .bc-res { top: 30%; padding: 8px 16px 10px; } .bc-res .bc-big { font-size: 1.7rem; } .bc-res p { font-size: .8rem; } }
 `;
 
 export default {
@@ -881,6 +881,9 @@ export default {
       plan.forEach((ri, i) => (results[i] ||= { id: ROUNDS[ri].id, name: ROUNDS[ri].name, stars: 0 }));
       phase = 'final';
       hud.score('');
+      // nothing left to drive: the stick and the Honk button would only cover the two parking side by side
+      hud.buttons({ action: null, jump: null, stick: false });
+      K.hotButton('action', false);
       boardEl.innerHTML = '';
       for (const t of tokens) {
         t.on = false;

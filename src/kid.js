@@ -3,7 +3,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mat, mesh, damp, clamp } from './util.js';
 import { hasSkirt, resolveLook } from './looks.js';
 import { hairStrands, hairShine } from './looks/textures.js';
-import { buildBody, settleLimbs, legSpec, LEG_EXTRA, LEG0, HIP_Y, ANKLE_UP } from './looks/clothes.js';
+import { buildBody, settleLimbs, legSpec, LEG0, HIP_Y, ANKLE_UP } from './looks/clothes.js';
+import { PROP } from './looks/proportions.js';
 import { buildHair } from './looks/hair.js';
 import { buildSkull, buildFeatures } from './looks/face.js';
 import { buildAccessories } from './looks/accessories.js';
@@ -14,7 +15,9 @@ import { buildAccessories } from './looks/accessories.js';
 // The pieces come from src/looks/: clothes.js (legs, torso, arms, every outfit), hair.js, face.js and
 // accessories.js. A look without the newer fields (see looks.js) is built as it always was.
 
-// The latest player characters built (a few at most), so each can find the other to look at
+// The latest player characters built (a few at most), so each can find the other to look at. They are
+// held weakly (WeakRef): a plain list kept the two of every finished minigame alive, and through their
+// parents the whole finished scene with its geometry (about 10 MB of heap after a few games).
 const PLAYERS = [];
 // Scratch values for the leg work in update (nothing is made per frame)
 const _inv = new THREE.Matrix4();
@@ -94,14 +97,150 @@ const ROBOT_REST = [0, 0.18, 0, -0.18, 0, 0];
 // How much each move widens the smile
 const JOY = { wave: 1, cheer: 1, hug: 0.8, heart: 1, highfive: 1, selfie: 1, hop: 1, dance: 0.6, twirl: 0.7, dabke: 0.6, salsa: 0.6 };
 const smooth = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
-// Where the head sits on the body
-const HEAD_Y = 0.82;
 const bump = (x, a, b) => (x <= a || x >= b ? 0 : Math.sin((Math.PI * (x - a)) / (b - a)));
+
+// ---- A kid's shadow in one draw call
+// The sun's shadow pass draws every solid piece of a kid again: about 18 draw calls for Roji. That pass keeps
+// depth only, so the pieces' points are copied once into one geometry with the number of the piece they
+// belong to, and a depth shader moves each point by its own piece's matrix. The same triangles land in the
+// same place in the shadow map with one draw call (two when some pieces are drawn on both sides). The
+// pieces themselves stop casting, and the mesh that carries the copy is never part of the picture.
+const SHADOW_PIECES = 48; // matrices the depth shader takes; pieces over that keep casting on their own
+const SHADOW_MIN = 4; // fewer casting pieces than this are not worth a carrier
+const SHADOW_SYNC = 30; // updates between checks that the pieces are still the ones that were copied
+const SHADOW_IDLE = 20; // checks in a row with no shadow pass drawing the kid before its copy is let go
+// The frustums of the picture (not of a light). Learnt from the round blob under a kid: it casts no
+// shadow, so only the picture pass ever asks whether it is in view.
+const viewFrustums = new WeakSet();
+const shadowSphere = new THREE.Sphere(new THREE.Vector3(), 3);
+// What a carrier is drawn with if a picture pass ever reaches it: nothing at all. See-through on purpose,
+// so code that gathers a kid's solid pieces (the batch above, skins, silhouettes) leaves it alone.
+const carrierMats = new Map();
+function carrierMat(side) {
+  if (!carrierMats.has(side)) carrierMats.set(side, new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, depthTest: false, transparent: true, side }));
+  return carrierMats.get(side);
+}
+function freeArray() {
+  this.array = null;
+}
+function shadowCarrier(kid, list, side) {
+  const root = kid.root;
+  const geos = list.map((o) => o.geometry);
+  let nv = 0;
+  let ni = 0;
+  for (const g of geos) {
+    nv += g.attributes.position.count;
+    ni += g.index ? g.index.count : g.attributes.position.count;
+  }
+  const pos = new Float32Array(nv * 3);
+  const piece = new Uint8Array(nv);
+  const index = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
+  let v = 0;
+  let k = 0;
+  geos.forEach((g, n) => {
+    const a = g.attributes.position;
+    if (a.isBufferAttribute && a.itemSize === 3 && a.array instanceof Float32Array) pos.set(a.array.subarray(0, a.count * 3), v * 3);
+    else {
+      for (let i = 0; i < a.count; i++) {
+        pos[(v + i) * 3] = a.getX(i);
+        pos[(v + i) * 3 + 1] = a.getY(i);
+        pos[(v + i) * 3 + 2] = a.getZ(i);
+      }
+    }
+    piece.fill(n, v, v + a.count);
+    // A mirrored piece (a left arm made from the right one) has its triangles turned back to face out
+    const flip = list[n].matrixWorld.determinant() < 0;
+    const k0 = k;
+    if (g.index) for (let i = 0; i < g.index.count; i++) index[k++] = v + g.index.getX(i);
+    else for (let i = 0; i < a.count; i++) index[k++] = v + i;
+    if (flip) {
+      for (let i = k0; i + 2 < k; i += 3) {
+        const t = index[i + 1];
+        index[i + 1] = index[i + 2];
+        index[i + 2] = t;
+      }
+    }
+    v += a.count;
+  });
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('kidPiece', new THREE.BufferAttribute(piece, 1));
+  geo.setIndex(new THREE.BufferAttribute(index, 1));
+  // The copy is only ever read by the graphics chip: let the arrays go once it has them (as texmem.js does
+  // for the town's merged meshes), so a kid's shadow costs no memory in the page
+  for (const a of [geo.attributes.position, geo.attributes.kidPiece, geo.index]) a.onUpload(freeArray);
+  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 3);
+  // Its points sit by the world's origin until the shader moves them: code that measures a place or a kid
+  // (Box3.setFromObject) must not count them, so its box is the empty one. The pieces are measured anyway.
+  geo.boundingBox = new THREE.Box3();
+  const mats = new Float32Array(SHADOW_PIECES * 16);
+  const depth = new THREE.MeshDepthMaterial();
+  depth.onBeforeCompile = (sh) => {
+    sh.uniforms.kidMats = { value: mats };
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nattribute float kidPiece;\nuniform mat4 kidMats[${SHADOW_PIECES}];`).replace('#include <begin_vertex>', 'vec3 transformed = (kidMats[int(kidPiece + 0.5)] * vec4(position, 1.0)).xyz;');
+  };
+  depth.customProgramCacheKey = () => 'kid-shadow';
+  const c = new THREE.Mesh(geo, carrierMat(side));
+  c.customDepthMaterial = depth;
+  c.castShadow = true;
+  c.receiveShadow = false;
+  // It stays at the origin: the pieces' own world matrices place the points
+  c.matrixAutoUpdate = false;
+  c.matrixWorldAutoUpdate = false;
+  c.userData.shadowCarrier = true;
+  c.userData.srcs = list;
+  // In a light's view it is where the kid is; in the picture's view it is nowhere
+  c.intersectsFrustum = (f) => {
+    if (viewFrustums.has(f)) return false;
+    const e = root.matrixWorld.elements;
+    shadowSphere.center.set(e[12], e[13] + 0.8, e[14]);
+    return f.intersectsSphere(shadowSphere);
+  };
+  // Just before it is drawn into a shadow map: where every piece is now. A piece that is hidden, taken off
+  // or under something hidden shrinks to nothing, as it would have dropped out of the pass on its own.
+  c.onBeforeShadow = () => {
+    kid.shadowIdle = 0;
+    for (let i = 0; i < list.length; i++) {
+      const src = list[i];
+      let on = src.geometry === geos[i];
+      if (!on) kid.shadowT = 0; // rebuilt by a place: copy it again on the next update
+      let o = src;
+      while (on && o !== root) {
+        if (!o || !o.visible) on = false;
+        else o = o.parent;
+      }
+      if (on) mats.set(src.matrixWorld.elements, i * 16);
+      else mats.fill(0, i * 16, i * 16 + 16);
+    }
+  };
+  c.raycast = () => {}; // a pointer never lands on it
+  root.add(c);
+  return c;
+}
+
+// Is a piece under `part` a bone of a skinned mesh somewhere above it? (a place drew the kid as one skin)
+function inSkin(part) {
+  let piece = null;
+  part.traverse((o) => (piece ||= o.isMesh ? o : null));
+  if (!piece) return false;
+  for (let p = part.parent; p; p = p.parent) {
+    for (const c of p.children) if (c.isSkinnedMesh && c.skeleton?.bones.includes(piece)) return true;
+  }
+  return false;
+}
 
 export class Kid {
   constructor(look) {
     this.root = new THREE.Group();
     this.root.userData.kid = look?.id || true; // a character (for tools and tests that walk the scene)
+    // A child's legs are made at their size as soon as the place has scaled the kid and asks where its
+    // pieces are, not only on the first update: a place that turns the kid into one skinned mesh while it
+    // builds (skinify) then skins the legs the child keeps, and nothing is left to draw beside the skin.
+    const place = this.root.updateMatrixWorld;
+    this.root.updateMatrixWorld = (force) => {
+      if (!this.sized && this.legAuto && this.root.scale.y < 0.93) this.sizeLegs();
+      place.call(this.root, force);
+    };
     // The body hangs in the rig, which lifts it onto its legs when the kid stands (see update)
     this.rig = new THREE.Group();
     this.root.add(this.rig);
@@ -141,6 +280,16 @@ export class Kid {
     this.blob.position.y = 0.015;
     this.blob.renderOrder = 1;
     this.root.add(this.blob);
+    // (see viewFrustums above)
+    this.blob.intersectsFrustum = (f) => {
+      if (!this.blob.castShadow) viewFrustums.add(f);
+      return f.intersectsObject(this.blob);
+    };
+    this.shadowCarriers = [];
+    this.shadowSig = null;
+    this.shadowT = 0;
+    this.shadowSeen = false;
+    this.shadowIdle = 0;
     this.setLook(look);
   }
 
@@ -150,6 +299,7 @@ export class Kid {
 
   setLook(look) {
     this.look = { ...look };
+    this.dropShadow();
     for (const c of [...this.body.children]) {
       c.traverse((o) => o.geometry?.dispose());
       this.body.remove(c);
@@ -167,6 +317,7 @@ export class Kid {
   // - see-through pieces with the same material settings (the cheeks) into one mesh.
   // Moving pieces (torso, mouth, eyes) stay as they are. Set autoBatch to redo it after setLook.
   batch() {
+    this.dropShadow(); // the pieces get their own shadow flags back before they are sorted by them
     if (!this.sized) this.sizeLegs();
     const joints = [...(this.knees || []), ...(this.elbows || []), ...(this.ankles || [])];
     const moving = new Set([this.torso, this.mouth, this.carryAnchor, this.head, this.blob, ...this.legs, ...this.arms, ...joints, ...this.eyes, ...this.tails.map((t) => t.pivot), ...this.skirts.map((s) => s.pivot)]);
@@ -276,8 +427,14 @@ export class Kid {
     // The two player characters are built with the small details (fingers, laces, rounder limbs); everyone
     // else gets the same shapes with fewer faces, so a crowd costs what it did
     this.hi = L.id === 'roji' || L.id === 'homama' || L.detail === 'high';
-    if (this.hi && !PLAYERS.includes(this)) {
-      PLAYERS.push(this);
+    if (this.hi) {
+      let known = false;
+      for (let i = PLAYERS.length - 1; i >= 0; i--) {
+        const p = PLAYERS[i].deref();
+        if (!p) PLAYERS.splice(i, 1); // freed since
+        else if (p === this) known = true;
+      }
+      if (!known) PLAYERS.push(new WeakRef(this));
       if (PLAYERS.length > 8) PLAYERS.shift();
     }
     // Hair down the back hangs a little further back over a hood or a backpack. Long hair would then hide
@@ -290,18 +447,25 @@ export class Kid {
     // Leg length: grown-up legs unless the look says otherwise (look.legs: the extra over a child's legs).
     // A kid a place scales down is a child and gets a child's legs on its first update (sizeLegs).
     this.legAuto = typeof L.legs !== 'number';
-    this.leg = legSpec(this.legAuto ? LEG_EXTRA : L.legs);
+    this.leg = legSpec(this.legAuto ? PROP.legExtra : L.legs);
     this.sized = false;
     // Legs, torso, arms and clothes (sets legs, arms, torso, skirts, armRest)
     buildBody(this, L, F);
 
-    const neck = mesh(new THREE.CylinderGeometry(0.052, 0.062, 0.1, this.hi ? 14 : 10), skin);
-    neck.position.y = 0.795;
+    // The bigger hands hang a little further out, clear of the hips and the skirt
+    this.armRest = (this.armRest ?? 0.18) + PROP.armOut;
+    this.arms.forEach((a, i) => (a.rotation.z = this.armRest * (i ? -1 : 1)));
+
+    // Next to no neck: a short wide one that the collar and the chin hide, so the head rests on the body
+    const neck = mesh(new THREE.CylinderGeometry(PROP.neckR[0], PROP.neckR[1], 0.08, this.hi ? 14 : 10), skin);
+    neck.position.y = 0.775;
     B.add(neck);
 
-    // Head (a little above the shoulders, so the neck shows)
+    // The head rests on the shoulders. It is a little bigger than the size its hair and hats were drawn
+    // at: the whole head group grows from the neck up, and everything put on it grows with it.
     this.head = new THREE.Group();
-    this.head.position.y = HEAD_Y;
+    this.head.position.y = PROP.headY;
+    this.head.scale.setScalar(PROP.headScale);
     B.add(this.head);
     const HC = new THREE.Vector3(0, 0.29, 0);
     const R = 0.3;
@@ -383,6 +547,10 @@ export class Kid {
     if (this.head.children.length !== this.headCount) this.checkHats();
     this.frames++;
     if (!this.sized) this.sizeLegs();
+    if (--this.shadowT <= 0) {
+      this.shadowT = SHADOW_SYNC;
+      this.syncShadow();
+    }
     const pose = this.pose;
     const standing = pose === 'stand';
     const grounded = air <= 0.01;
@@ -488,7 +656,7 @@ export class Kid {
     // Holding hands: the arm on the partner's side reaches out
     if (this.holdSide && standing) {
       const arm = this.holdSide > 0 ? armL : armR;
-      arm.rotation.z = 0.62 * this.holdSide;
+      arm.rotation.z = 0.78 * this.holdSide;
       arm.rotation.x = swingA * 0.25;
       if (this.holdSide > 0) J.eL = -0.1;
       else J.eR = -0.1;
@@ -498,12 +666,15 @@ export class Kid {
     if (pose === 'sit' || pose === 'drive' || pose === 'ride') {
       legL.rotation.x = legR.rotation.x = pose === 'ride' ? -0.5 : -1.5;
       if (pose === 'ride') {
-        legL.rotation.z = 0.55;
-        legR.rotation.z = -0.55;
+        // The short legs have to open wider to drape over an animal's barrel instead of vanishing into it
+        legL.rotation.z = 0.8;
+        legR.rotation.z = -0.8;
       }
       const reach = pose === 'drive' ? -1.15 : pose === 'ride' ? -0.95 : -0.55;
-      armL.rotation.set(reach, 0, 0.12);
-      armR.rotation.set(reach, 0, -0.12);
+      // Driving, the mittens come in to the rim's width; on a seat they rest a little further out
+      const out = pose === 'drive' ? 0.06 : 0.12;
+      armL.rotation.set(reach, 0, out);
+      armR.rotation.set(reach, 0, -out);
       B.rotation.x = pose === 'ride' ? 0.08 : -0.05;
       // On a seat the lower legs hang down a little (not on the floor); riding they wrap the horse's sides;
       // the hands rest on the lap, the wheel or the reins
@@ -602,8 +773,9 @@ export class Kid {
     if (this.hands) {
       const h = this.hands;
       if (h === 'carry') {
-        armL.rotation.set(-1.25, 0, -0.32);
-        armR.rotation.set(-1.25, 0, 0.32);
+        // The big mittens go either side of the thing at its own height, not piled on top of it
+        armL.rotation.set(-1.04, 0, -0.14);
+        armR.rotation.set(-1.04, 0, 0.14);
         J.eL = J.eR = -0.15;
       } else if (h === 'type') {
         armL.rotation.set(-1.35 + Math.max(0, Math.sin(t * 17)) * 0.12, 0, -0.18);
@@ -721,14 +893,18 @@ export class Kid {
         J.kR = 0.5 * p; // one foot pops up behind
       } else if (e === 'hug') {
         // Arms wrap forward round the other one, with a gentle sway
-        armL.rotation.set(-1.35 * k, 0, -0.55 * k + 0.18 * (1 - k));
-        armR.rotation.set(-1.35 * k, 0, 0.55 * k - 0.18 * (1 - k));
-        B.rotation.x = 0.12 * k;
+        armL.rotation.set(-1.4 * k, 0, 0.3 * k + 0.18 * (1 - k));
+        armR.rotation.set(-1.4 * k, 0, -0.3 * k - 0.18 * (1 - k));
+        B.rotation.x = 0.04 * k;
         // The forearms wrap round
-        J.eL = J.eR = -0.2 * k;
-        J.ezL = -0.75 * k;
-        J.ezR = 0.75 * k;
-        B.rotation.z = Math.sin(T * 2.6) * 0.07 * k;
+        J.eL = J.eR = -0.08 * k;
+        J.ezL = -0.55 * k;
+        J.ezR = 0.55 * k;
+        // The heads are too big to meet nose to nose: each leans to its own right, so two who face each
+        // other end up cheek to cheek, with the head tipped back toward the other's
+        B.rotation.z = (0.2 + Math.sin(T * 2.6) * 0.05) * k;
+        B.position.x -= 0.05 * k;
+        this.emoteHead = [0, 0.3 * k, -0.16 * k];
       } else this.moreMoves(e, T, D, k, t, dt);
       // A bigger smile in a happy moment
       const joy = JOY[e] || 0;
@@ -1182,8 +1358,9 @@ export class Kid {
     let pitch = 0;
     if (this.hi && Math.random() < 0.6) {
       const m = this.root.matrixWorld.elements;
-      for (const p of PLAYERS) {
-        if (p === this || p.look.id === this.look.id || !p.root.parent || !this.root.parent) continue;
+      for (const ref of PLAYERS) {
+        const p = ref.deref();
+        if (!p || p === this || p.look.id === this.look.id || !p.root.parent || !this.root.parent) continue;
         const q = p.root.matrixWorld.elements;
         const dx = q[12] - m[12];
         const dz = q[14] - m[14];
@@ -1202,13 +1379,88 @@ export class Kid {
     this.glancePitch = pitch;
   }
 
+  // The pieces cast their own shadows again and the carriers go (before the pieces are rebuilt or merged)
+  dropShadow() {
+    for (const c of this.shadowCarriers || []) {
+      for (const o of c.userData.srcs) o.castShadow = c.castShadow;
+      c.removeFromParent();
+      c.geometry.dispose();
+      c.customDepthMaterial.dispose();
+    }
+    this.shadowCarriers = [];
+    this.shadowSig = null;
+    this.shadowT = 0;
+    this.shadowIdle = 0;
+  }
+
+  // Gather the solid pieces that cast a shadow into one carrier per side (see shadowCarrier above). Runs on
+  // the first update and now and then after it; does nothing while the pieces are the ones already copied.
+  // Only a kid a shadow pass really draws gets the copy (it is memory), and one no pass has drawn for a
+  // while gives it back: the pieces cast on their own again until a pass draws them.
+  syncShadow() {
+    if (this.shadowCarriers.length && ++this.shadowIdle > SHADOW_IDLE) {
+      this.dropShadow();
+      this.shadowSeen = false;
+    }
+    const carried = new Set();
+    for (const c of this.shadowCarriers) {
+      // Someone switched the whole kid's shadows off, or on again: the pieces follow the carrier
+      if (c.castShadow) for (const o of c.userData.srcs) o.castShadow = false;
+      for (const o of c.userData.srcs) carried.add(o);
+    }
+    const found = [];
+    let sig = '';
+    const walk = (o) => {
+      if (!o.visible) return;
+      if (o.isMesh && o !== this.blob && !o.userData.shadowCarrier) {
+        const m = o.material;
+        if ((o.castShadow || carried.has(o)) && !o.isSkinnedMesh && !o.isInstancedMesh && !o.isBatchedMesh && !Array.isArray(m) && m.visible && !m.transparent && !(m.alphaTest > 0) && !m.alphaMap && !m.displacementMap && !m.alphaToCoverage && o.customDepthMaterial === undefined && o.geometry.attributes.position && !o.geometry.morphAttributes.position) {
+          found.push(o);
+          sig += `${o.id}:${o.geometry.id}:${m.shadowSide ?? m.side},`;
+        }
+      }
+      const ch = o.children;
+      for (let i = 0; i < ch.length; i++) walk(ch[i]);
+    };
+    walk(this.root);
+    if (!this.shadowSeen) {
+      // Not drawn into a shadow map so far: the first casting piece says when it is
+      if (found.length && !found[0].userData.shadowSpy) {
+        found[0].userData.shadowSpy = true;
+        found[0].onBeforeShadow = () => (this.shadowSeen = true);
+      }
+      return;
+    }
+    if (sig === this.shadowSig) return;
+    this.dropShadow();
+    this.shadowSig = sig;
+    this.shadowT = SHADOW_SYNC;
+    if (found.length < SHADOW_MIN) return;
+    this.root.updateWorldMatrix(true, true);
+    const sides = new Map();
+    for (const o of found) {
+      const side = o.material.shadowSide ?? o.material.side;
+      if (!sides.has(side)) sides.set(side, []);
+      if (sides.get(side).length < SHADOW_PIECES) sides.get(side).push(o);
+    }
+    for (const [side, list] of sides) {
+      // One piece alone on its side gains nothing from a carrier
+      if (list.length < 2) continue;
+      this.shadowCarriers.push(shadowCarrier(this, list, side));
+      for (const o of list) o.castShadow = false;
+    }
+  }
+
   // A kid the place scaled down is a child, and children keep short legs: the legs, shorts and skirts are
   // made again at the child's size. Checked once, on the first update or batch, when the scale is known.
   sizeLegs() {
     this.sized = true;
     const sc = this.root.scale.y;
     if (!this.legAuto || sc >= 0.93) return;
-    const ext = LEG_EXTRA * smooth((sc - 0.74) / 0.19);
+    const k = smooth((sc - 0.74) / 0.19);
+    // A child is younger: shorter legs and a head a little bigger for its body
+    this.head.scale.setScalar(PROP.headScale * (1 + PROP.childHead * (1 - k)));
+    const ext = PROP.legExtra * k;
     if (Math.abs(ext - this.leg.ext) < 0.01) return;
     this.refit(legSpec(ext));
     if (this.batched) this.batch();
@@ -1388,13 +1640,32 @@ export class Kid {
       shut.scale.y = ext < 0.5 && shut.userData.drawn < 0.5 ? 1 / ext : 1;
       e.scale.y = 1;
       if (e.userData.state === st) continue;
-      e.userData.state = st;
       const joy = this.eyeJoy[i];
+      // A place may draw the whole kid as one skinned mesh (skinify in places/zoo/rig.js): every piece is
+      // hidden and the skin follows the pieces. Seen here when what the eye showed until now has been
+      // hidden by someone else. Showing a piece again would draw it a second time on top of the skin, so
+      // on such a kid a piece is put away by shrinking it to nothing, which the skin follows.
+      if (!e.userData.skin) {
+        const was = e.userData.state || 0;
+        let shown = false;
+        for (const c of e.children) {
+          if (c === shut) shown ||= was === 1 && c.visible;
+          else if (c === joy) shown ||= was === 2 && c.visible;
+          else if (was !== 0) continue;
+          else if (c.isMesh) shown ||= c.visible;
+          else for (const m of c.children) shown ||= m.visible;
+        }
+        if (!shown) e.userData.skin = inSkin(e);
+      }
+      e.userData.state = st;
       for (const c of e.children) {
-        if (c === shut) c.visible = st === 1;
-        else if (c === joy) c.visible = st === 2;
-        else if (c.isMesh) c.visible = st === 0;
-        else for (const m of c.children) m.visible = st === 0;
+        const on = c === shut ? st === 1 : c === joy ? st === 2 : st === 0;
+        if (e.userData.skin) {
+          if (!c.userData.wide) c.userData.wide = [c.scale.x, c.scale.z];
+          c.scale.x = on ? c.userData.wide[0] : 0;
+          c.scale.z = on ? c.userData.wide[1] : 0;
+        } else if (c === shut || c === joy || c.isMesh) c.visible = on;
+        else for (const m of c.children) m.visible = on;
       }
     }
   }

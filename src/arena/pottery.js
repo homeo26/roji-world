@@ -31,14 +31,15 @@ const CSS = `
 .pot-pct small { font-size: .85rem; font-weight: 600; color: #6f5f73; margin-left: 4px; }
 .pot-msg { font-size: .82rem; color: #6f5f73; margin-top: 2px; }
 @media (max-height: 460px) {
-  .pot-panel { top: 60px; gap: 6px; width: clamp(180px, 25vw, 232px); }
+  .pot-panel { top: 60px; gap: 6px; width: clamp(148px, 19vw, 186px); }
+  .pot-tname { font-size: 1rem; }
   .pot-panel .clay-box { padding: 7px 10px; }
   .pot-hint { display: none; }
   .pot-shape, .pot-glaze { gap: 6px; }
   .pot-sw { gap: 4px; margin-top: 4px; }
-  .pot-sw button { width: 36px; justify-self: center; }
+  .pot-sw button { width: 40px; justify-self: center; }
   .pot-pat { gap: 4px; margin-top: 4px; }
-  .pot-pat button { height: 28px; border-radius: 10px; }
+  .pot-pat button { height: 40px; border-radius: 10px; }
   .pot-panel .clay-btn.big { min-height: 42px; font-size: .95rem; }
   .pot-pct { font-size: 1.25rem; }
   .pot-msg { display: none; }
@@ -125,9 +126,12 @@ export default {
     const qWheel = makeWheel('#ffb7cb');
     qWheel.root.rotation.y = QYAW;
     add(at(qWheel.root, QW.x, 0, QW.z));
-    const meSeat = new THREE.Vector3(0, 0, -0.72);
+    // The stools sit close to the wheels: an arm's length from this body is about 0.3, so from further back
+    // the potter's mitten hands waved in front of her chest while the clay spun on its own
+    const SEAT_D = 0.47;
+    const meSeat = new THREE.Vector3(0, 0, -SEAT_D);
     const ME_YAW = 0;
-    const qSeat = new THREE.Vector3(QW.x - Math.sin(QYAW) * 0.72, 0, QW.z - Math.cos(QYAW) * 0.72);
+    const qSeat = new THREE.Vector3(QW.x - Math.sin(QYAW) * SEAT_D, 0, QW.z - Math.cos(QYAW) * SEAT_D);
     add(at(makeStool(COL.terra), meSeat.x, 0, meSeat.z));
     add(at(makeStool(COL.mint), qSeat.x, 0, qSeat.z));
 
@@ -646,11 +650,21 @@ export default {
       const frac = pr.width > 0 ? clamp((pr.right + 8) / window.innerWidth, 0, 0.45) : 0;
       const xl = -1 + 2 * frac;
       const xc = xl + 0.36 * (1 - xl);
-      const hw = 0.9 / Math.max(0.3, 0.76 - xc);
-      const d = Math.max(hw / (tan * camera.aspect), 0.64 / tan);
+      // A phone screen is short: stand a little further back there so the potter's face stays in the picture
+      const hw = (touch() ? 1.06 : 0.9) / Math.max(0.3, 0.76 - xc);
+      // The clay is often much shorter than the tallest pot it could become, so the shot follows the
+      // clay (or its target, whichever is taller) and keeps it a little below the middle, where the
+      // potter's hands are and her face is still in the picture.
+      // Fit exactly from the wheel plate to the top of the potter's head, so no floor or ceiling is
+      // wasted and the clay is as big as a short screen allows. A pot taller than she is raises the top.
+      const potH = Math.max(h, target.h) * UNIT;
+      const yLo = BASE_Y - 0.12;
+      const yHi = Math.max(BASE_Y + potH + 0.3, 1.7);
+      const d = Math.max(hw / (tan * camera.aspect), (yHi - yLo) / 2 / tan);
       const lookX = CLAY.x - xc * d * tan * camera.aspect;
-      wantLook.set(lookX, 0.93, CLAY.z - 0.15);
-      wantPos.set(lookX, 0.93 + d * 0.33, CLAY.z - 0.15 + d * 0.94);
+      const ly = (yLo + yHi) / 2;
+      wantLook.set(lookX, ly, CLAY.z - 0.15);
+      wantPos.set(lookX, ly + d * 0.33, CLAY.z - 0.15 + d * 0.94);
     }
     // Wheel, partner and kiln together, so the pot's flight into the kiln reads
     function kilnShot() {
@@ -823,8 +837,16 @@ export default {
           const lift = clamp((yy - 0.84) * 2.2, -0.5, 0.9);
           const [aL, aR] = me.arms;
           const spread = clamp(0.32 - (R(s) - 0.16) * 1.4, 0.05, 0.5);
-          aL.rotation.set(-1.25 - lift, 0, -spread);
-          aR.rotation.set(-1.25 - lift, 0, spread);
+          // Under a quarter turn, so the arms point forward and down onto the clay: at -1.25 they were level
+          // with the shoulders, which on this body put the mittens in front of the apron
+          aL.rotation.set(-1.0 - lift * 0.35, 0, -spread);
+          aR.rotation.set(-1.0 - lift * 0.35, 0, spread);
+        }
+        // The other one works their own lump, so their hands are down on it as well, not held at the chest
+        if (pal.pose === 'sit') {
+          const wob = Math.sin(t * 2.6) * 0.07;
+          pal.arms[0].rotation.set(-0.98 + wob, 0, -0.22);
+          pal.arms[1].rotation.set(-0.98 - wob, 0, 0.22);
         }
         // Smoke and the bubble
         for (const q of smoke) {

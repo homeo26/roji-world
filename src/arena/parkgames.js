@@ -77,6 +77,13 @@ export default {
     camera.position.copy(camPos);
     camera.lookAt(look);
     const view = { pos: camPos.clone(), look: look.clone() };
+    // the view of a booth from the alley: the walk up, and the prize afterwards
+    const wide = () => {
+      view.pos.set(booth.x, 3.3, 6.4);
+      view.look.set(booth.x, 1.3, -1.0);
+    };
+    // (aimed low enough that the two at the counter show head and shoulders, not just hair against the lens)
+    const LOOK_Y = { ring: 1.1, ducks: 1.0, darts: 1.35, moles: 1.0 };
     const stand = (k2, x, z, yaw) => {
       k2.pose = 'stand';
       k2.root.position.set(x, 0, z);
@@ -112,12 +119,13 @@ export default {
     level = Math.min(3, levels[booth.id] || 1);
     hud.title('Games Alley', `${booth.name}, level ${level}`);
     // Walk up to the booth
-    stand(kid, booth.x - 1.15, COUNTER_Z + 0.75, Math.PI);
-    stand(partner, booth.x + 1.4, COUNTER_Z + 1.15, Math.PI + 0.45);
+    // (right up at the counter and apart: further back, the close camera of the round saw only the tops of two
+    // heads of hair pressed against the bottom of the picture; from here both heads show whole, either side of the game)
+    stand(kid, booth.x - 1.0, COUNTER_Z + 0.62, Math.PI);
+    stand(partner, booth.x + 1.05, COUNTER_Z + 0.62, Math.PI + 0.3);
     stand(huda, booth.x + 1.6, 0.5, 0.35);
     huda.root.position.y = 0.18;
-    view.pos.set(booth.x, 3.3, 6.4);
-    view.look.set(booth.x, 1.3, -1.0);
+    wide();
     const boothGroup = new THREE.Group();
     boothGroup.position.set(booth.x, 0, 0);
     scene.add(boothGroup);
@@ -143,6 +151,13 @@ export default {
     await hud.countdown(3);
     if (disposed) return;
     hud.buttons(game.buttons);
+    // up close for the round, so the bottles, ducks, balloons and moles are big enough to tap on a phone
+    // (from the walk-up view they were about 20 px across, with the two kids' heads larger than the booth)
+    // (high enough that the two kids' heads stay in the bottom fifth of the picture, also on a tall screen)
+    view.pos.set(booth.x, 3.1, 4.2);
+    view.look.set(booth.x, LOOK_Y[booth.id] || 1.1, -0.3);
+    // a phone hides the keys line, so the booth says how it is played there
+    if (document.body.classList.contains('touch') && game.tip) hud.message(`<span style="font-size:.55em">${game.tip}</span>`, 1900);
     phase = 'play';
     })();
     void flow;
@@ -155,10 +170,11 @@ export default {
       best[booth.id] = Math.max(best[booth.id] || 0, s);
       ctx.save('best', best);
       hud.buttons({ action: null, jump: null, stick: false });
+      wide();
       if (tier < 0) {
         phase = 'over';
         partner.emote('hug');
-        setTimeout(() => !disposed && ctx.finish({ win: false, score: s, stars: 1, goal: `${t3} points here for the giant teddy and three stars, ${t2} for two`, best: { text: `${booth.name}: ${s} points` }, title: 'So close!', text: `${s} points. ${t1} wins a prize at this booth.<br>${Name(other)} says it was a lovely try anyway.` }), 900);
+        setTimeout(() => !disposed && ctx.finish({ win: false, score: s, stars: 1, goal: `${t3} points here for the giant teddy and three stars, ${t2} for two`, best: { key: booth.id, value: s, text: `${booth.name}: ${s} points` }, title: 'So close!', text: `${s} ${s === 1 ? 'point' : 'points'}. ${t1} wins a prize at this booth.<br>${Name(other)} says it was a lovely try anyway.` }), 900);
         return;
       }
       const list = TIER_LIST[tier];
@@ -198,13 +214,14 @@ export default {
         score: c.s,
         stars: c.tier + 1, // a prize, a big prize, the giant teddy
         goal: `${game.tiers[2]} points here for the giant teddy and three stars, ${game.tiers[1]} for two`,
-        best: { text: `${booth.name}: ${c.s} points` },
+        best: { key: booth.id, value: c.s, text: `${booth.name}: ${c.s} points` }, // each booth keeps its own best
         title: c.tier === 2 ? 'Giant teddy!' : c.tier === 1 ? 'A big prize!' : 'A prize!',
         text: `${c.s} points at ${booth.name}. ${line}${c.levelUp ? `<br>${booth.name} is harder now: level ${level + 1}.` : ''}<br>It is on the prize shelf.`,
       });
     };
 
     const tmp = new THREE.Vector3();
+    const tmpA = new THREE.Vector3();
     return {
       update(dt, t) {
         kid.update(dt, t, 0, 0, 0);
@@ -222,8 +239,8 @@ export default {
           const c = celebrate;
           c.t += dt;
           // the prize floats over to the other one
-          const from = new THREE.Vector3(booth.x, 1.6, COUNTER_Z);
-          const to = partner.root.position.clone().add(tmp.set(0, 1.0, 0));
+          const from = tmpA.set(booth.x, 1.6, COUNTER_Z);
+          const to = tmp.copy(partner.root.position).setY(partner.root.position.y + 1.0);
           const u = Math.min(1, c.t / 1.2);
           if (!c.given) {
             c.m.position.lerpVectors(from, to, u);

@@ -378,8 +378,7 @@ export async function runRings(G, cfg) {
   sfx.cheer(0.07, 1.8);
   pool.drawBoard('Ring Dive', [{ left: '', name: `${count} rings`, right: `${score} pts`, hi: true }, { left: '', name: heartGot ? 'Heart ring found' : 'The chest stayed shut', right: '' }], cleared ? 'Every ring found!' : 'Lovely diving!');
   await G.wait(2.2);
-  live.removeFromParent();
-  live.traverse((o) => o.geometry?.dispose());
+  G.drop(live);
   me.cheer = pal.cheer = 0;
   const stars = score >= 19 ? 3 : score >= 11 ? 2 : 1;
   return { stars, text: `${count} rings, ${score} points${heartGot ? ', heart ring found' : ''}`, short: `${count} rings, ${score} pts`, score };

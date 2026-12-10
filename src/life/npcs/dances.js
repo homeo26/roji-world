@@ -12,7 +12,7 @@ import { EMOTES } from '../../kid.js';
 import { stepWalker, faceTo, RADIUS } from '../../engine/movement.js';
 
 const BUSY = 'duet-dance';
-const GAP = { dabke: 0.64, slow: 0.62, salsa: 0.8 };
+const GAP = { dabke: 0.78, slow: 0.8, salsa: 0.92 };
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 export class Duets {

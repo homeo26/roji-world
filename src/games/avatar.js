@@ -1,3 +1,4 @@
+import { PROP } from '../looks/proportions.js';
 // 2D chibi portrait of a character, as an SVG string. Used by minigames and menus.
 // avatar(look, size): the look from looks.js with everything the wardrobe sets (resolveLook): face shape,
 // eyes, brows, nose, mouth, blush, freckles, glasses, every hairstyle, the outfit's neckline and print,
@@ -11,6 +12,14 @@ function shade(hex, k) {
   const g = f((n >> 8) & 255);
   const b = f(n & 255);
   return '#' + ((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1);
+}
+
+// a toward b by k (both #rrggbb)
+function mixHex(a, b, k) {
+  const pa = parseInt(a.slice(1), 16);
+  const pb = parseInt(b.slice(1), 16);
+  const ch = (sh) => Math.round(((pa >> sh) & 255) * (1 - k) + ((pb >> sh) & 255) * k);
+  return '#' + ((1 << 24) | (ch(16) << 16) | (ch(8) << 8) | ch(0)).toString(16).slice(1);
 }
 
 let uid = 0;
@@ -118,9 +127,10 @@ function hairFront(style, c) {
     case 'quiff':
       return `<path d="M19 56 C15 22 85 22 81 56 C74 45 66 41 58 41 L30 46 C25 49 21 52 19 56 Z" fill="${c}"/><path d="M30 44 C24 30 34 12 56 12 C72 12 80 24 74 34 C68 26 58 24 50 30 C44 34 38 40 30 44 Z" fill="${c}"/><path d="M38 30 C46 18 62 16 70 24" fill="none" stroke="${hi}" stroke-width="2.6" stroke-linecap="round" opacity=".55"/>`;
     case 'messy': {
-      let s = `<path d="M18 56 C13 13 87 13 82 56 C77 46 68 41 60 42 L56 37 L50 43 C40 41 26 45 18 56 Z" fill="${c}"/>`;
-      for (const [x, y, a, l] of [[26, 26, -40, 12], [40, 18, -15, 12], [56, 17, 12, 13], [70, 24, 38, 12], [80, 38, 70, 10], [20, 40, -75, 10], [48, 22, -2, 10]]) {
-        s += `<path d="M${x - 4} ${y + 4} L${(x + Math.sin((a * Math.PI) / 180) * l).toFixed(1)} ${(y - Math.cos((a * Math.PI) / 180) * l).toFixed(1)} L${x + 4} ${y + 4} Z" fill="${c}"/>`;
+      // Tousled: a soft cap with a fringe broken into a few flicks, as on the 3D head (not spikes)
+      let s = `<path d="M17 57 C12 12 88 12 83 57 C80 47 74 41 66 40 L61 46 L55 40 L49 47 L43 40 L37 46 L31 41 C24 43 19 49 17 57 Z" fill="${c}"/>` + shine;
+      for (const [x, y, a, l] of [[28, 30, -34, 7], [44, 23, -10, 7], [58, 22, 10, 8], [72, 29, 32, 7]]) {
+        s += `<path d="M${x - 4} ${y + 5} L${(x + Math.sin((a * Math.PI) / 180) * l).toFixed(1)} ${(y - Math.cos((a * Math.PI) / 180) * l).toFixed(1)} L${x + 4} ${y + 5} Z" fill="${c}"/>`;
       }
       return s;
     }
@@ -251,7 +261,13 @@ function hood(F, look) {
 }
 
 // ---------------------------------------------------------------- face
-const EYE_X = [39, 61];
+// The face follows the 3D one (src/looks/proportions.js): the portrait's head is about 68 units wide
+// where the 3D head is 0.6 m across, so a metre there is about 113 units here
+const U = 113;
+const EYE_X = [50 - PROP.eyeX * U, 50 + PROP.eyeX * U];
+// The middle of the eyes, and how far the nose, mouth, cheeks and freckles move down with them
+const EYE_Y = 59 - (PROP.eyeY + 0.025) * U;
+const DROP = PROP.faceDrop * U;
 
 // Each eye shape as on the 3D face, in portrait units (about a centimetre): half width, half height
 // above and below the middle, the iris's share of it, a tilt in degrees
@@ -260,20 +276,20 @@ const EYE_SHAPE = { classic: [4.9, 6.2, 6.2, 0.82, 0], sparkle: [5.4, 6.9, 6.9, 
 // id: unique per portrait (each eye clips its iris to its own outline); wings: lash wings at the outer corners
 function eyes(F, girl, id, wings) {
   const colored = F.eyeColor !== '#1d130f';
-  const iris = colored ? F.eyeColor : '#5a3524';
-  const rim = shade(iris, colored ? 0.42 : 0.5);
+  const iris = mixHex(colored ? F.eyeColor : '#5a3524', '#120b08', PROP.eyeColorDim);
+  const glow = shade(iris, 1.45);
   const dark = '#1d130f';
   let s = '';
   const mood = F.mood || 'smile';
-  const S = ({ small: 0.8, normal: 1, big: 1.22 }[F.eyeSize] || 1) * (mood === 'surprised' ? 1.1 : 1);
+  const S = ({ small: 0.8, normal: 1, big: 1.2 }[F.eyeSize] || 1) * (mood === 'surprised' ? 1.1 : 1) * PROP.eye;
   const n = (v) => +v.toFixed(2);
   for (const [i, x] of EYE_X.entries()) {
     const side = i ? 1 : -1; // outer corner direction (the eye on the right is the kid's left)
-    const y = 59;
+    const y = EYE_Y;
     // Happy closes both eyes into smiling arcs; a wink closes the kid's left eye
     const shape = mood === 'happy' || (mood === 'wink' && side === 1) ? 'happy' : F.eyes;
     const E = EYE_SHAPE[shape] || EYE_SHAPE.classic;
-    const a = E[0] * S;
+    const a = E[0] * S * PROP.eyeNarrow;
     const bt = E[1] * S;
     const bb = E[2] * S;
     if (shape === 'happy') {
@@ -281,27 +297,32 @@ function eyes(F, girl, id, wings) {
       continue;
     }
     const outline = `M${n(x - a)} ${y} A${n(a)} ${n(bt)} 0 0 1 ${n(x + a)} ${y} A${n(a)} ${n(bb)} 0 0 1 ${n(x - a)} ${y} Z`;
-    const low = Math.min(bt, bb);
-    const ib = low * E[3] + (bb - low) * 0.5;
-    const ia = Math.min(a * 0.8, ib * 0.82);
-    const cy = y - ((bt - bb) / 2 - (bt + bb) * 0.035);
-    const hr = (shape === 'dot' ? 0.3 : 0.2) * Math.min(a, ib) * (shape === 'sparkle' ? 1.4 : 1.1);
+    const hr = (shape === 'dot' ? 0.3 : PROP.eyeShine) * a * (shape === 'sparkle' ? 1.18 : 1);
     s += `<g${E[4] ? ` transform="rotate(${-E[4] * side} ${x} ${y})"` : ''}>`;
     if (shape === 'dot') {
-      s += `<path d="${outline}" fill="${rim}"/>${colored ? `<ellipse cx="${x}" cy="${n(y + 0.2)}" rx="${n(a * 0.62)}" ry="${n(bt * 0.62)}" fill="${iris}"/>` : ''}`;
+      s += `<path d="${outline}" fill="${dark}"/>${colored ? `<ellipse cx="${x}" cy="${n(y + 0.2)}" rx="${n(a * 0.62)}" ry="${n(bt * 0.62)}" fill="${iris}"/>` : ''}`;
     } else {
+      // A dark glossy bead with the eye colour as a crescent along the bottom, as on the 3D face
+      const t = PROP.eyeColor * 0.5 * bb;
+      const rc = bb * 0.56;
+      const cc = y + bb * 0.9 - rc;
+      const rp = ((bt + bb) / 2) * 0.66;
       const clip = `${id}e${i}`;
-      s += `<clipPath id="${clip}"><path d="${outline}"/></clipPath><path d="${outline}" fill="#fbf7f2"/><g clip-path="url(#${clip})"><ellipse cx="${x}" cy="${n(cy)}" rx="${n(ia)}" ry="${n(ib)}" fill="${rim}"/><ellipse cx="${x}" cy="${n(cy)}" rx="${n(ia * 0.84)}" ry="${n(ib * 0.84)}" fill="${iris}"/><ellipse cx="${x}" cy="${n(cy)}" rx="${n(ia * 0.46)}" ry="${n(ib * 0.48)}" fill="#120b08"/></g>`;
+      s += `<clipPath id="${clip}"><path d="${outline}"/></clipPath><path d="${outline}" fill="${dark}"/><g clip-path="url(#${clip})">${t > 0 ? `<ellipse cx="${x}" cy="${n(cc)}" rx="${n(a * 0.86)}" ry="${n(rc)}" fill="${iris}"/>` : ''}${t > 0 && PROP.eyeGlow > 0 ? `<ellipse cx="${x}" cy="${n(y + bb * 0.9 - t * 0.56)}" rx="${n(a * 0.5)}" ry="${n(t * 0.62)}" fill="${glow}"/>` : ''}<ellipse cx="${x}" cy="${n(y + bb * 0.9 - t - rp)}" rx="${n(a * 0.8)}" ry="${n(rp)}" fill="${dark}"/></g>`;
     }
-    // Highlights on the same side in both eyes (one light)
-    if (cy - ib * 0.36 > y - bt + hr * 0.6) s += `<circle cx="${n(x - ia * 0.38)}" cy="${n(cy - ib * 0.36)}" r="${n(hr)}" fill="#fff"/>`;
-    else s += `<circle cx="${n(x - ia * 0.38)}" cy="${n(y + hr * 0.4)}" r="${n(hr * 0.8)}" fill="#fff"/>`;
-    if (shape !== 'dot') s += `<circle cx="${n(x + ia * 0.36)}" cy="${n(cy + ib * 0.4)}" r="${n(hr * 0.45)}" fill="#fff"/>`;
+    // Highlights on the same side in both eyes (one light): a big one high in the eye, a small one low
+    const hy = shape === 'dot' ? y - bt * 0.3 : y - Math.min(bt * 0.44, bt - hr * 1.05);
+    s += `<circle cx="${n(x - a * 0.3)}" cy="${n(hy)}" r="${n(hr)}" fill="#fff"/>`;
+    if (shape !== 'dot') {
+      const h2 = hr * PROP.eyeShine2;
+      if (h2 > 0) s += `<circle cx="${n(x + a * 0.36)}" cy="${n(y + bb * 0.32)}" r="${n(h2)}" fill="#fff"/>`;
+      if (shape === 'sparkle' && h2 > 0) s += `<circle cx="${n(x + a * 0.5)}" cy="${n(y - bt * 0.12)}" r="${n(h2 * 0.55)}" fill="#fff"/>`;
+    }
     const lid = LIDS[mood] && shape !== 'dot' ? eyeLid(x, y, side, [a, bt], LIDS[mood], skinOf(F), F.lashes) : '';
     s += lid;
     // The upper lash line, thicker with lashes, with wings past the outer corner
     if (!lid && (shape !== 'dot' || F.lashes)) {
-      s += `<path d="M${n(x - a * 1.02)} ${n(y - 0.3)} A${n(a * 1.02)} ${n(bt * 1.03)} 0 0 1 ${n(x + a * 1.02)} ${n(y - 0.3)}" fill="none" stroke="${dark}" stroke-width="${F.lashes ? 1.25 : 0.75}" stroke-linecap="round"/>`;
+      s += `<path d="M${n(x - a * 1.02)} ${n(y - 0.3)} A${n(a * 1.02)} ${n(bt * 1.03)} 0 0 1 ${n(x + a * 1.02)} ${n(y - 0.3)}" fill="none" stroke="${dark}" stroke-width="${n((F.lashes ? 1.25 : 0.75) * PROP.lash)}" stroke-linecap="round"/>`;
       if (F.lashes && wings) {
         const ex = x + a * 0.93 * side;
         const ey = y - bt * 0.37;
@@ -349,11 +370,12 @@ function brows(F, hair) {
   const c = shade(hair, 0.85);
   const [len, t0, t1, arch, tilt, dy] = BROW_STYLE[style] || BROW_STYLE.soft;
   const [mt, my] = BROWS[mood] || [0, 0];
-  const S = { small: 0.8, normal: 1, big: 1.22 }[F.eyeSize] || 1;
+  const S = { small: 0.8, normal: 1, big: 1.2 }[F.eyeSize] || 1;
   let s = '';
   for (const [i, x] of EYE_X.entries()) {
     const side = i ? 1 : -1;
-    const y = (F.eyes === 'sparkle' ? 49.8 : 50.6) - (S - 1) * 5.6 + my - dy;
+    const E = EYE_SHAPE[F.eyes] || EYE_SHAPE.classic;
+    const y = EYE_Y - Math.max(E[1], 5) * S * PROP.eye - 2.4 + my - dy;
     const slope = tilt + mt;
     const top = [];
     const bot = [];
@@ -372,6 +394,9 @@ function brows(F, hair) {
 
 function nose(F, skin) {
   const c = shade(skin, 0.82);
+  return `<g transform="translate(0 ${DROP.toFixed(1)})">${noseShape(F, c, skin)}</g>`;
+}
+function noseShape(F, c, skin) {
   switch (F.nose) {
     case 'round':
       return `<ellipse cx="50" cy="64.5" rx="2.6" ry="2" fill="${c}"/>`;
@@ -385,6 +410,9 @@ function nose(F, skin) {
 }
 
 function mouth(F) {
+  return `<g transform="translate(0 ${DROP.toFixed(1)})">${mouthShape(F)}</g>`;
+}
+function mouthShape(F) {
   const c = F.lips;
   switch (MOOD_MOUTH[F.mood] || F.mouth) {
     case 'line':
@@ -411,10 +439,14 @@ function mouth(F) {
 }
 
 function cheeks(F) {
+  return `<g transform="translate(0 ${(DROP * 1.25).toFixed(1)})">${cheekShapes(F)}</g>`;
+}
+function cheekShapes(F) {
   let s = '';
   const blush = F.mood === 'shy' ? 'shy' : F.blush === 'off' && F.mood === 'happy' ? 'soft' : F.blush;
   const o = { soft: 0.36, rosy: 0.6, shy: 0.82 }[blush];
-  if (o) s += `<ellipse cx="31" cy="67" rx="5" ry="3.2" fill="#ff8fa0" opacity="${o}"/><ellipse cx="69" cy="67" rx="5" ry="3.2" fill="#ff8fa0" opacity="${o}"/>`;
+  const cr = 5 * PROP.cheek;
+  if (o) for (const cx of [31, 69]) s += `<ellipse cx="${cx}" cy="67" rx="${cr.toFixed(1)}" ry="${(cr * 0.68).toFixed(1)}" fill="#ff8fa0" opacity="${o}"/>`;
   if (F.freckles !== 'off') {
     const spots = F.freckles === 'lots' ? [[-3.5, -1.5], [0, 0], [3.5, -1.2], [-1.8, 2], [2, 2.2], [5, 1]] : [[-2.5, -0.5], [1, 0.8], [3.5, -1]];
     for (const [x0] of [[31], [69]]) for (const [dx, dy] of spots) s += `<circle cx="${(x0 + dx).toFixed(1)}" cy="${(64.5 + dy).toFixed(1)}" r=".75" fill="#a0643c" opacity=".55"/>`;
@@ -424,6 +456,8 @@ function cheeks(F) {
 
 function glasses(F) {
   if (F.glasses === 'none') return '';
+  // Over the eyes wherever they sit (the shapes below are drawn round y = 58.5, as the eyes were)
+  const shift = (EYE_Y - 59).toFixed(1);
   const c = F.glassesColor;
   const bridge = `<path d="M45.5 58 Q50 55.5 54.5 58" fill="none" stroke="${c}" stroke-width="1.6"/>`;
   const arms = `<path d="M31 57 L23 55.5 M69 57 L77 55.5" stroke="${c}" stroke-width="1.6" stroke-linecap="round"/>`;
@@ -436,7 +470,7 @@ function glasses(F) {
     } else if (F.glasses === 'heart') rims += `<path d="M${x} 65 C${x - 9} 59 ${x - 7.5} 52 ${x - 3.6} 52.4 C${x - 1.6} 52.6 ${x} 54.6 ${x} 54.6 C${x} 54.6 ${x + 1.6} 52.6 ${x + 3.6} 52.4 C${x + 7.5} 52 ${x + 9} 59 ${x} 65 Z" fill="${shade(c, 0.6)}" fill-opacity=".55" stroke="${c}" stroke-width="1.8" stroke-linejoin="round"/>`;
     else rims += `<circle cx="${x}" cy="58.5" r="7" fill="#fff" fill-opacity=".18" stroke="${c}" stroke-width="1.8"/>`;
   }
-  return arms + bridge + rims;
+  return `<g transform="translate(0 ${shift})">${arms}${bridge}${rims}</g>`;
 }
 
 // ---------------------------------------------------------------- accessories

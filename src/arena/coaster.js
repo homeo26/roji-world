@@ -18,8 +18,11 @@ const VALUE = { star: 1, heart: 3, gold: 5 };
 const smooth = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 const damp = (a, b, r, dt) => a + (b - a) * (1 - Math.exp(-r * dt));
 
-function carModel(k, riders) {
+// part: 'car' (the car alone) or 'riders' (the two riders of a back car alone)
+function carModel(k, part) {
   const g = new THREE.Group();
+  const riders = part === 'riders';
+  if (riders) return ridersOf(k, g);
   g.add(k.at(k.rbox(1.3, 0.55, 1.85, '#ffffff', 0.2), 0, 0.42, 0));
   g.add(k.at(k.rbox(1.06, 0.3, 1.2, '#3b2b3f', 0.08), 0, 0.62, -0.12));
   g.add(k.at(k.rbox(1.1, 0.5, 0.16, '#ffffff', 0.06), 0, 0.85, -0.72));
@@ -34,7 +37,11 @@ function carModel(k, riders) {
   bar.rotation.z = Math.PI / 2;
   bar.position.set(0, 0.95, 0.3);
   g.add(bar);
-  if (riders) {
+  return g;
+}
+
+function ridersOf(k, g) {
+  {
     for (const [x, shirt, hair] of [[-0.28, '#7fd8bf', '#4a2c1a'], [0.28, '#ffd166', '#141010']]) {
       g.add(k.at(k.cyl(0.15, 0.17, 0.36, shirt, 8), x, 0.95, -0.15));
       g.add(k.at(k.sph(0.17, '#f2cdb4', undefined, 10), x, 1.3, -0.15));
@@ -56,7 +63,7 @@ export default {
   tagline: 'Lean to catch the stars',
   how: 'Lean the car left and right to catch the stars and hearts along the track.',
   keys: 'A and D or the arrows lean, Space puts your hands up',
-  touch: 'Hold the left or right side of the screen to lean',
+  touch: 'Hold the left or right side of the screen to lean. Hold Hands up for the ones up high',
   goal: 'Catch 85% for three stars, 62% for two',
 
   async start(ctx) {
@@ -210,14 +217,17 @@ function setupRide(ctx, ti, prog, flow, coop = null) {
       env.sun.color.set('#ffb27a');
       env.hemi.color.set('#ffd6c0');
     }
+    // The camera rides behind the two, where their cheeks only get the light from below: with the usual
+    // grass green there Homama's face looked green all the way round the track.
+    if (T.time !== 'night') env.hemi.groundColor.set(T.time === 'sunset' ? '#b79c88' : '#c2bfa2');
     const world = buildWorld(ctx, track, T.time);
     const fireworks = T.time === 'night' ? new Fireworks(scene, { area: { x: world.centre.x, z: world.centre.z - 30, w: 40, h0: 26, h1: 40, depth: 10, ground: 4 }, size: 0.9, sound, listener: () => 0.7 }) : null;
 
     // ------------------------------------------------ the train, with Roji and Homama in front
     const CARS = 3;
     const GAP = 2.15;
-    const geoOf = (riders) => {
-      const grp = carModel(k, riders);
+    const geoOf = (part) => {
+      const grp = carModel(k, part);
       grp.updateMatrixWorld(true);
       const list = [];
       grp.traverse((o) => {
@@ -237,13 +247,21 @@ function setupRide(ctx, ti, prog, flow, coop = null) {
     const carMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45 });
     const cars = [];
     for (let i = 0; i < CARS; i++) {
-      const m = new THREE.Mesh(geoOf(i === 2), carMat.clone());
+      const m = new THREE.Mesh(geoOf('car'), carMat.clone());
       m.material.color.set(['#ff9eb5', '#ffd166', '#8fd3ff'][i]);
       m.castShadow = true;
       m.matrixAutoUpdate = false;
       scene.add(m);
       cars.push(m);
     }
+    // The two riders of the last car are for the ride photo. The camera follows the front car from just
+    // above the last one, and at speed it drops back past it, so from there their heads filled the
+    // screen at the top of every drop: they show for the photo only.
+    const backRiders = new THREE.Mesh(geoOf('riders'), cars[CARS - 1].material);
+    backRiders.castShadow = true;
+    backRiders.matrixAutoUpdate = false;
+    backRiders.visible = false;
+    scene.add(backRiders);
     const nose = k.star(0.45, 0.2, 0.12, '#ffd166', { emissive: '#ffb347', ei: 0.5 });
     nose.position.set(0, 0.7, 1.05);
     const front = new THREE.Group();
@@ -378,7 +396,8 @@ function setupRide(ctx, ti, prog, flow, coop = null) {
     const setRole = () => {
       if (!C || C.mine === 'lean') {
         hud.hint(C ? `A and D (or the arrows) to lean. ${nameOf(C.catcher)} catches.` : 'A and D (or the arrows) to lean, Space for hands up');
-        hud.buttons(C ? { action: null, jump: null } : { action: 'Hands up', jump: null });
+        // (no stick: a thumb held on it without sliding leaned nowhere, and the card says to hold a side of the screen)
+        hud.buttons(C ? { action: null, jump: null, stick: false } : { action: 'Hands up', jump: null, stick: false });
       } else {
         hud.hint(`Space (or a tap) to catch each one as it reaches you. ${nameOf(C.leaner)} leans.`);
         hud.buttons({ action: 'Catch', jump: null, stick: false });
@@ -399,15 +418,20 @@ function setupRide(ctx, ti, prog, flow, coop = null) {
       return out;
     };
 
+    const tiltM = new THREE.Matrix4();
     const placeTrain = (t) => {
       for (let i = 0; i < CARS; i++) {
         track.matrix(st.d - i * GAP, m4);
         if (i === 0) {
           // the front car tilts a little with the lean
-          m4.multiply(new THREE.Matrix4().makeRotationZ(st.lean * 0.08));
+          m4.multiply(tiltM.makeRotationZ(st.lean * 0.08));
         }
         cars[i].matrix.copy(m4);
         cars[i].matrixWorldNeedsUpdate = true;
+        if (i === CARS - 1) {
+          backRiders.matrix.copy(m4);
+          backRiders.matrixWorldNeedsUpdate = true;
+        }
         if (i === 0) {
           m4.decompose(front.position, front.quaternion, sc);
         }
@@ -425,6 +449,7 @@ function setupRide(ctx, ti, prog, flow, coop = null) {
       pc.up.copy(fr.u);
       pc.lookAt(v.copy(fr.p).addScaledVector(fr.u, 1.15).addScaledVector(fr.f, -0.2));
       nose.visible = false;
+      backRiders.visible = true;
       const buf = new Uint8Array(W * H * 4);
       const prev = renderer.getRenderTarget();
       ring.visible = false;
@@ -443,6 +468,7 @@ function setupRide(ctx, ti, prog, flow, coop = null) {
       env.hemi.groundColor.copy(hg);
       env.hemi.color.copy(hs);
       ring.visible = true;
+      backRiders.visible = false;
       nose.visible = true;
       rt.dispose();
       // a render target holds linear colour: turn it into sRGB for the picture
@@ -561,7 +587,7 @@ function setupRide(ctx, ti, prog, flow, coop = null) {
       const nextOpen = stars >= 1 && old.stars < 1 && ti < TRACKS.length - 1 ? `<br><b>${TRACKS[ti + 1].name}</b> is open now.` : '';
       // together the card also holds both results, so the photo is smaller (it still fits on a phone)
       const photo = st.photo ? `<img src="${st.photo}" alt="Ride photo of Roji and Homama" style="${C ? 'max-width:100%;max-height:21vh;margin:0 auto 8px' : 'width:100%;margin:0 0 10px'};border-radius:12px;display:block">` : '';
-      const line = stars === 3 ? 'Homama says it was the best ride of his life. Roji wants to go again.' : stars === 2 ? 'Roji is still laughing. Homama is still holding her hand.' : good ? 'Roji screamed the whole way down. Homama loved every second.' : 'You caught a few. One more go?';
+      const line = stars === 3 ? 'Homama says it was the best ride of his life. Roji wants to go again.' : stars === 2 ? 'Roji is still laughing. Homama is still holding her hand.' : good ? 'Roji screamed the whole way down. Homama loved every second.' : st.got ? 'You caught a few. One more go?' : 'Lean toward the stars to catch them. One more go?';
       if (fireworks) fireworks.show(true);
       await new Promise((r) => setTimeout(r, fireworks ? 1800 : 600));
       if (flow.disposed) return;
@@ -710,6 +736,8 @@ function setupRide(ctx, ti, prog, flow, coop = null) {
     };
 
     const tmpP = new THREE.Vector3();
+    const spinQ = new THREE.Quaternion();
+    const Z = new THREE.Vector3(0, 0, 1);
     return {
       update(dt, t) {
         st.t += dt;
@@ -853,14 +881,12 @@ function setupRide(ctx, ti, prog, flow, coop = null) {
             }
           }
           if (C?.owner) judge();
-          // a tip for the first few stars on the first ride
-          for (const p of picks) {
-            if (!p.tut || p.told || p.got || p.missed) continue;
-            const ahead = p.d - st.d;
-            if (ahead < 26 && ahead > 0) {
-              p.told = true;
-              hud.message(C?.mine === 'catch' ? (p.lane === 0 ? 'Catch it up high!' : 'Catch it as it reaches you!') : p.lane === -1 ? 'Lean left!' : p.lane === 1 ? 'Lean right!' : C ? 'Stay in the middle!' : 'Hands up!', 1300);
-            }
+          // a tip for the first few stars on the first ride: only for the one that comes next, so "Lean
+          // right!" for the star after it never covers "Lean left!" while the left one is still arriving
+          const p = nx;
+          if (p && p.tut && !p.told && p.d - st.d < 26 && p.d - st.d > 0) {
+            p.told = true;
+            hud.message(C?.mine === 'catch' ? (p.lane === 0 ? 'Catch it up high!' : 'Catch it as it reaches you!') : p.lane === -1 ? 'Lean left!' : p.lane === 1 ? 'Lean right!' : C ? 'Stay in the middle!' : 'Hands up!', 1300);
           }
         }
         if (fireworks) fireworks.update(dt);
@@ -874,8 +900,7 @@ function setupRide(ctx, ti, prog, flow, coop = null) {
           }
           pickPos(p, v, t);
           q.setFromUnitVectors(Y, fr.u);
-          const spin = new THREE.Quaternion().setFromAxisAngle(Y, t * 2.4 + p.ph);
-          q.multiply(spin);
+          q.multiply(spinQ.setFromAxisAngle(Y, t * 2.4 + p.ph));
           const s = p.missed ? 0.6 : 1 + Math.sin(t * 5 + p.ph) * 0.06;
           v.addScaledVector(fr.u, Math.sin(t * 3 + p.ph) * 0.08);
           m.setMatrixAt(p.slot, m4.compose(v, q, sc.setScalar(s)));
@@ -887,7 +912,7 @@ function setupRide(ctx, ti, prog, flow, coop = null) {
         pose(dt, t, tag);
         track.at(st.d, fr);
         ring.position.copy(fr.p).addScaledVector(fr.l, -st.lean * 1.05).addScaledVector(fr.u, st.hands ? 2.45 : 1.5);
-        ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), fr.f);
+        ring.quaternion.setFromUnitVectors(Z, fr.f);
         ring.visible = st.phase === 'ride';
         const upB = v2.copy(fr.u).multiplyScalar(0.75).addScaledVector(Y, 0.25).normalize();
         const back = st.phase === 'ready' ? 4.4 : 3.3;

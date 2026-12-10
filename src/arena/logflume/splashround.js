@@ -351,7 +351,7 @@ export function runSplashRound(ctx, { prog, flow, dbg, rider }) {
       score: st.score,
       stars,
       goal: '120 points in the splash round for three stars, 70 for two',
-      best: { text: `Splash round: ${st.score} points` },
+      best: { key: 'splash', value: st.score, text: `Splash round: ${st.score} points` },
       title: st.score >= 30 ? `${stars === 1 ? 'One star' : stars === 2 ? 'Two stars' : 'Three stars'}!` : 'Nice splashing!',
       text: `${photo}${st.score} ${st.score === 1 ? 'point' : 'points'}${newBest ? ' (a new best!)' : `, best ${rec.best}`}. ${st.hits} splashed, ${acc}% on target.<br>${line}`,
     });
@@ -489,7 +489,9 @@ export function runSplashRound(ctx, { prog, flow, dbg, rider }) {
         if (w !== st.wave) {
           st.wave = w;
           hud.message(`Wave ${w + 1}`, 1100);
-          setTimeout(() => !flow.disposed && st.phase === 'play' && flow.say(WAVES[w].name, 2600), 900);
+          // on a phone the keys line is hidden, so the first wave says how to aim: by a tap
+          const line = w === 0 && document.body.classList.contains('touch') ? 'Tap the frogs and buckets to splash them!' : WAVES[w].name;
+          setTimeout(() => !flow.disposed && st.phase === 'play' && flow.say(line, 2600), 900);
           st.spawnT = 0.2;
         }
         // spawn

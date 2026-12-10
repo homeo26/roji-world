@@ -84,9 +84,16 @@ export class Physics {
     // What the grid was built from, so a later check can tell whether anything moved
     this.snapRefs = list.slice();
     if (!this.snapNums || this.snapNums.length < list.length * 4) this.snapNums = new Float64Array(list.length * 4 + 256);
+    const snap = this.snapNums;
     for (let i = 0; i < list.length; i++) {
       const c = list[i];
-      this.snapNums.set([c.x, c.z, c.type === 'circle' ? c.r : c.hw, c.type === 'circle' ? c.r : c.hd], i * 4);
+      // Written one number at a time: a four-number array per collider was thousands of throw-away arrays
+      // a rebuild, and the garbage collector was the single biggest cost in a town frame
+      const j = i * 4;
+      snap[j] = c.x;
+      snap[j + 1] = c.z;
+      snap[j + 2] = c.type === 'circle' ? c.r : c.hw;
+      snap[j + 3] = c.type === 'circle' ? c.r : c.hd;
     }
     this.builtLen = list.length;
     this.dirty = false;
@@ -94,20 +101,29 @@ export class Physics {
   }
 
   // Whether a collider was replaced, moved or resized since the grid was built (the moving ones are not
-  // in the grid, so they do not count)
+  // in the grid, so they do not count).
+  // A collider found to have moved is marked as a moving one from then on, so it leaves the grid and every
+  // query checks it directly. The few things that creep around town (the zoo keeper and its tortoise, a
+  // pony) were making the whole grid be built again several times a second for the life of the game; now
+  // that happens once each. Queries return the same colliders either way, because the moving ones are
+  // always in the answer.
   moved() {
     const list = this.colliders;
     const refs = this.snapRefs;
     const s = this.snapNums;
     if (!refs || refs.length !== list.length) return true;
+    let rebuild = false;
     for (let i = 0; i < list.length; i++) {
       const c = list[i];
       if (refs[i] !== c) return true;
       if (c.dynamic) continue;
       const j = i * 4;
-      if (s[j] !== c.x || s[j + 1] !== c.z || s[j + 2] !== (c.type === 'circle' ? c.r : c.hw) || s[j + 3] !== (c.type === 'circle' ? c.r : c.hd)) return true;
+      if (s[j] !== c.x || s[j + 1] !== c.z || s[j + 2] !== (c.type === 'circle' ? c.r : c.hw) || s[j + 3] !== (c.type === 'circle' ? c.r : c.hd)) {
+        c.dynamic = true;
+        rebuild = true;
+      }
     }
-    return false;
+    return rebuild;
   }
 
   // The colliders that can touch a circle of radius rad around (x, z), in list order

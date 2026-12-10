@@ -37,7 +37,7 @@ const CSS = `
 #arena .dl-pop.on { opacity: 1; transform: translate(-50%, -50%) scale(1); }
 #arena .dl-speed { position: absolute; top: calc(max(10px, env(safe-area-inset-top)) + 58px); right: max(12px, env(safe-area-inset-right)); display: flex; align-items: center; gap: 6px; transition: opacity .3s; }
 #arena .dl-speed .dial { background: rgba(255,250,244,.93); border-radius: 16px; padding: 4px 12px; box-shadow: 0 6px 18px rgba(60,30,40,.15); font-weight: 700; font-size: 1.15rem; min-width: 62px; text-align: center; line-height: 1.05; transition: background .2s, color .2s; }
-#arena .dl-speed .dial small { display: block; font-size: .6rem; font-weight: 600; color: #8a7480; }
+#arena .dl-speed .dial small { display: block; font-size: .69rem; font-weight: 600; color: #8a7480; }
 #arena .dl-speed .dial.over { background: #ffe1e6; color: #c7404f; animation: dl-blink .5s infinite alternate; }
 #arena .dl-speed .lim { width: 40px; height: 40px; border-radius: 50%; background: #fff; box-shadow: inset 0 0 0 5px #e5484d, 0 4px 12px rgba(60,30,40,.18); display: none; place-items: center; font-weight: 700; font-size: .95rem; }
 #arena .dl-speed.limit .lim { display: grid; }
@@ -74,7 +74,7 @@ body.touch #arena .dl-say { bottom: max(12px, env(safe-area-inset-bottom)); max-
 #arena .dl-lv { position: relative; border: 0; border-radius: 18px; padding: 8px 6px 7px; background: #f6ece4; color: #3b2b3f; font: 600 .8rem var(--font, system-ui); cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 88px; justify-content: center; box-shadow: inset 0 -3px 0 rgba(60,30,40,.06); }
 #arena .dl-lv b { font-size: 1.3rem; line-height: 1; color: #21a99a; }
 #arena .dl-lv span { font-size: .76rem; line-height: 1.1; }
-#arena .dl-lv em { font-style: normal; font-size: .66rem; color: #8a7480; }
+#arena .dl-lv em { font-style: normal; font-size: .69rem; color: #8a7480; }
 #arena .dl-lv.test b { color: #ef5b6f; }
 #arena .dl-lv.next { background: #fff1c2; box-shadow: inset 0 0 0 3px #ffd166; animation: dl-glow 1.1s infinite alternate; }
 #arena .dl-lv:disabled { opacity: .6; cursor: default; }
@@ -89,7 +89,7 @@ body.touch #arena .dl-say { bottom: max(12px, env(safe-area-inset-bottom)); max-
 #arena .dl-paint.on { box-shadow: 0 0 0 3px #fffaf4, 0 0 0 5px #3b2b3f; }
 #arena .dl-paint:disabled { cursor: default; opacity: .35; }
 #arena .dl-paint::after { content: ''; position: absolute; inset: -8px; } /* a bigger area to tap than the dot */
-#arena .dl-paint small { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font-size: .6rem; font-weight: 700; color: #3b2b3f; }
+#arena .dl-paint small { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font-size: .69rem; font-weight: 700; color: #3b2b3f; }
 #arena .dl-total { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; background: #f6ece4; border-radius: 99px; padding: 3px 10px; }
 #arena .dl-tip { display: flex; gap: 12px; align-items: center; text-align: left; background: #e9f8f2; border-radius: 18px; padding: 10px 14px; margin: 4px 0 10px; }
 #arena .dl-tip img { width: 54px; height: 54px; border-radius: 50%; background: #d6f4ea; flex: none; box-shadow: 0 0 0 3px #fff; }
@@ -119,13 +119,14 @@ body.touch #arena .dl-keys { display: none; }
 @keyframes dl-in { from { transform: scale(.92); opacity: 0; } }
 @keyframes dl-star { 0% { opacity: 0; transform: scale(.3) rotate(-30deg); } 100% { opacity: 1; transform: scale(1) rotate(0); } }
 @keyframes dl-glow { to { filter: brightness(1.05); } }
+/* Nothing in this panel goes under 11 px: on a phone it had shrunk to 9 px, which cannot be read. */
 @media (max-height: 520px) {
-  #arena .dl-list { top: calc(max(8px, env(safe-area-inset-top)) + 50px); padding: 6px 10px 7px 8px; font-size: .68rem; min-width: 0; max-width: 200px; border-radius: 14px; }
+  #arena .dl-list { top: calc(max(8px, env(safe-area-inset-top)) + 50px); padding: 6px 10px 7px 8px; font-size: .69rem; min-width: 0; max-width: 200px; border-radius: 14px; }
   #arena .dl-list h4 { font-size: .72rem; margin-bottom: 3px; }
   #arena .dl-list li { padding: 1px 5px; gap: 6px; }
-  #arena .dl-list li i { width: 12px; height: 12px; font-size: 9px; }
-  #arena .dl-smooth { margin-top: 3px; padding-top: 3px; font-size: .66rem; }
-  #arena .dl-marks { font-size: .64rem; }
+  #arena .dl-list li i { width: 13px; height: 13px; font-size: 11px; }
+  #arena .dl-smooth { margin-top: 3px; padding-top: 3px; font-size: .69rem; }
+  #arena .dl-marks { font-size: .69rem; }
   #arena .dl-speed { top: calc(max(8px, env(safe-area-inset-top)) + 50px); gap: 4px; }
   #arena .dl-speed .dial { font-size: .95rem; padding: 3px 9px; min-width: 50px; border-radius: 12px; }
   #arena .dl-speed .lim { width: 32px; height: 32px; font-size: .8rem; box-shadow: inset 0 0 0 4px #e5484d; }
@@ -137,29 +138,29 @@ body.touch #arena .dl-keys { display: none; }
   #arena .dl-head { margin: 0 0 6px; gap: 8px; }
   #arena .dl-head img { width: 40px; height: 40px; }
   #arena .dl-head b { font-size: 1.05rem; }
-  #arena .dl-head small { font-size: .6rem; }
+  #arena .dl-head small { font-size: .69rem; }
   #arena .dl-head span { font-size: .7rem; }
   #arena .dl-grid { gap: 5px; }
   #arena .dl-lv { min-height: 58px; padding: 4px 4px 3px; border-radius: 13px; gap: 0; }
   #arena .dl-lv b { font-size: .95rem; }
-  #arena .dl-lv span { font-size: .64rem; }
-  #arena .dl-lv em { font-size: .56rem; }
+  #arena .dl-lv span { font-size: .69rem; }
+  #arena .dl-lv em { font-size: .69rem; }
   #arena .dl-lv svg { width: 11px; height: 11px; }
   #arena .dl-row { margin-top: 6px; gap: 6px; }
   #arena .dl-btn { font-size: .84rem; padding: .42em 1em; }
-  #arena .dl-paint { width: 26px; height: 26px; }
+  #arena .dl-paint { width: 40px; height: 40px; } /* a colour is a button: it stays thumb-sized on a phone */
   #arena .dl-paints { gap: 10px; }
   #arena .dl-tip { padding: 5px 10px; margin: 2px 0 6px; gap: 8px; }
   #arena .dl-tip img { width: 36px; height: 36px; }
   #arena .dl-tip p { font-size: .74rem; }
-  #arena .dl-steps li { font-size: .66rem; padding: 1px 8px 1px 3px; }
-  #arena .dl-steps li::before { width: 14px; height: 14px; font-size: .58rem; }
-  #arena .dl-goal { margin-top: 5px; font-size: .68rem; }
+  #arena .dl-steps li { font-size: .69rem; padding: 1px 8px 1px 3px; }
+  #arena .dl-steps li::before { width: 16px; height: 16px; font-size: .69rem; }
+  #arena .dl-goal { margin-top: 5px; font-size: .69rem; }
   #arena .dl-big svg { width: 30px; height: 30px; }
   #arena .dl-line { font-size: .74rem; line-height: 1.3; }
-  #arena .dl-stats { font-size: .66rem; margin-top: 4px; }
+  #arena .dl-stats { font-size: .69rem; margin-top: 4px; }
   #arena .dl-unlock { font-size: .7rem; margin-top: 4px; padding: 2px 10px; }
-  #arena .dl-sheetlist { font-size: .64rem; padding: 4px 10px; line-height: 1.3; }
+  #arena .dl-sheetlist { font-size: .69rem; padding: 4px 10px; line-height: 1.3; }
   #arena .dl-licbar { height: 8px; margin-top: 4px; }
   body.dl-cardopen #arena .a-title, body.dl-cardopen #arena .a-score { display: none; }
 }

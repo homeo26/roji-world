@@ -460,7 +460,8 @@ export default {
         const el = THREE.MathUtils.degToRad(lerp(38, 57, w));
         camDir.set(0, Math.sin(el), Math.cos(el));
         const touch = document.body.classList.contains('touch');
-        const top = touch ? 0.12 : clamp(64 / window.innerHeight, 0.08, 0.17);
+        // the title and score badges are 62 px tall on a phone too: keep the heads and turn badges below them
+        const top = clamp(66 / window.innerHeight, touch ? 0.12 : 0.08, 0.18);
         camGoal = frame(camera, look, camDir, fitPts(w > 0.5, over), { top, bottom: touch ? 0.12 : 0.04, side: 0.03 });
       }
       if (first) {

@@ -157,14 +157,35 @@ export function saveOwn(id, value) {
 
 // A finished round. stars: 0..3. best: { value, lower, text } (all optional). Returns what changed:
 // { rec, first: nothing was saved before, beaten: an earlier best was beaten, prev }
+// best.key: a game with several modes or booths names the one played, and each keeps its own best
+// (rec.modes[key]); the result then compares with that mode's best, never with another mode's.
 export function saveBest(id, stars, best = null) {
   const prev = readBest(id);
   const rec = { ...prev, plays: (prev.plays || 0) + 1, at: Date.now() };
+  const s = clampStars(stars); // 0: a round that earned no star (a failed level) still counts as played
+  const key = typeof best?.key === 'string' && best.key ? best.key.slice(0, 40) : null;
+  if (key) {
+    const was = (prev.modes && prev.modes[key]) || { stars: 0 };
+    const m = better(was, s, best);
+    const mode = { ...was, ...m.out };
+    rec.modes = { ...(prev.modes || {}), [key]: mode };
+    // The game's own line (the place card, the games menu, the book) follows its best-starred mode
+    if (mode.stars > 0 && mode.stars >= (prev.stars || 0)) Object.assign(rec, { stars: mode.stars, value: mode.value, lower: mode.lower, text: mode.text });
+    write(id, rec);
+    return { rec: mode, prev: was, first: m.first, beaten: m.beaten };
+  }
+  const b = better(prev, s, best);
+  Object.assign(rec, b.out);
+  write(id, rec);
+  return { rec, prev, first: b.first, beaten: b.beaten };
+}
+// What a round changes in a best: { out: the fields to keep, first, beaten }
+function better(prev, s, best) {
+  const out = { stars: prev.stars || 0 };
   const first = !(prev.stars > 0);
   let beaten = false;
-  const s = clampStars(stars); // 0: a round that earned no star (a failed level) still counts as played
-  if (s > prev.stars) {
-    rec.stars = s;
+  if (s > out.stars) {
+    out.stars = s;
     beaten = !first;
   }
   const val = typeof best?.value === 'number' && Number.isFinite(best.value) ? best.value : null;
@@ -172,14 +193,13 @@ export function saveBest(id, stars, best = null) {
     const lower = !!best.lower;
     const had = typeof prev.value === 'number';
     if (!had || (lower ? val < prev.value : val > prev.value)) {
-      rec.value = val;
-      rec.lower = lower;
-      if (best.text) rec.text = String(best.text).slice(0, 60);
+      out.value = val;
+      out.lower = lower;
+      if (best.text) out.text = String(best.text).slice(0, 60);
       if (had) beaten = true;
     }
-  } else if (best?.text && typeof prev.value !== 'number' && s > 0 && s >= prev.stars) rec.text = String(best.text).slice(0, 60);
-  write(id, rec);
-  return { rec, prev, first, beaten };
+  } else if (best?.text && typeof prev.value !== 'number' && s > 0 && s >= (prev.stars || 0)) out.text = String(best.text).slice(0, 60);
+  return { out, first, beaten };
 }
 
 export const starsOf = (gameId) => clampStars(readBest(gameId).stars);

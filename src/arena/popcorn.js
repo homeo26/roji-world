@@ -311,6 +311,17 @@ export default {
     const hit = new THREE.Vector3();
     const camPos = new THREE.Vector3(0, 3.3, 8.4);
     const look = new THREE.Vector3(0, 1.75, -0.6);
+    // On a wide screen (a phone held sideways) the camera comes in as far as the walk and the height of
+    // the popcorn's arc allow: from the old spot a kernel was about 15 px there and a third of the
+    // picture was curtain to the left and right of where the kid can walk.
+    const camDir = camPos.clone().sub(look);
+    const frameCam = () => {
+      const a = camera.aspect || 1.6;
+      const k = clamp(Math.max(5.0 / (0.414 * a), 6.5) / 8.5, 0.7, 1);
+      camPos.copy(look).addScaledVector(camDir, k);
+      look.y = 1.75 + (1 - k) * 1.1; // closer in, look a little higher so the top of the arc stays in view
+    };
+    frameCam();
 
     // Headless test hook (only with ?gdebug in the URL): walk under the next good kernel
     const debug = location.search.includes('gdebug');
@@ -319,7 +330,9 @@ export default {
       for (const f of flying) if (!f.landed && f.kind !== 'burnt' && f.v.y < 0 && (!pick || f.p.y < pick.p.y)) pick = f;
       return pick ? clamp((pick.p.x + pick.v.x * Math.max(0, (pick.p.y - 0.8) / Math.max(0.5, -pick.v.y)) - x) * 2, -1, 1) : 0;
     };
-    if (debug) window.__popcorn = { state: () => ({ phase, score, timeLeft: +timeLeft.toFixed(1), flying: flying.length, combo }), end: () => (timeLeft = Math.min(timeLeft, 0.3)) };
+    // Test hook (gdebug in the address also plays by itself)
+    const dbg = { state: () => ({ phase, score, timeLeft: +timeLeft.toFixed(1), flying: flying.length, combo, x }), end: () => (timeLeft = Math.min(timeLeft, 0.3)), flying };
+    window.__popcorn = dbg;
 
     const showScore = () => {
       const mult = combo >= 15 ? 3 : combo >= 6 ? 2 : 1;
@@ -563,12 +576,13 @@ export default {
           bulbs.instanceColor.needsUpdate = true;
         }
         // Camera follows a little
+        frameCam();
         camera.position.set(camPos.x + x * 0.28, camPos.y, camPos.z);
         camera.lookAt(look.x + x * 0.3, look.y, look.z);
       },
       dispose() {
         phase = 'done';
-        if (debug) delete window.__popcorn;
+        if (window.__popcorn === dbg) delete window.__popcorn;
       },
     };
   },

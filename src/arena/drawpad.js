@@ -119,8 +119,8 @@ const CSS = `
 .dp-b { width: var(--b); height: var(--b); border: 0; border-radius: 14px; background: #fffaf3; box-shadow: 0 2px 6px rgba(52,40,70,.12), inset 0 -3px 0 rgba(0,0,0,.06); display: grid; place-items: center; padding: 0; color: #3b2b3f; position: relative; cursor: pointer; transition: transform .12s; flex: none; }
 .dp-b:active { transform: scale(.94); }
 .dp-b[aria-pressed="true"] { box-shadow: 0 0 0 3px ${C}, 0 4px 10px rgba(236,95,158,.3); }
-.dp-b small { position: absolute; bottom: 2px; left: 0; right: 0; font-size: .6rem; font-weight: 600; color: #6f5f73; line-height: 1; text-align: center; }
-.dp-b.cap svg { margin-bottom: 9px; }
+.dp-b small { position: absolute; bottom: 2px; left: 0; right: 0; font-size: .7rem; font-weight: 600; color: #6f5f73; line-height: 1; text-align: center; }
+.dp-b.cap svg { margin-bottom: 11px; } /* room for the caption, which stays at 11 px so it can be read on a phone */
 .dp-b.primary { background: ${C}; color: #fff; }
 .dp-b.primary small { color: #fff; }
 .dp-sw { border-radius: 50%; border: 3px solid #fff; box-shadow: 0 2px 6px rgba(52,40,70,.2), inset 0 -5px 7px rgba(0,0,0,.12), inset 0 5px 7px rgba(255,255,255,.35); }
@@ -133,7 +133,8 @@ const CSS = `
   .dp-tools { left: auto; right: max(10px, env(safe-area-inset-right)); }
   .dp-sep { display: none; }
   .dp-b { border-radius: 12px; }
-  .dp-b small { font-size: .55rem; }
+  .dp-ui { --b: clamp(38px, calc((100vh - 84px - 6 * 4px) / 7), 46px); }
+  .dp-b small { font-size: .7rem; }
 }
 .dp-modal { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(59,43,63,.35); pointer-events: auto; padding: 10px; }
 .dp-modal.hidden { display: none; }

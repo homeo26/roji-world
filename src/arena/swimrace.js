@@ -67,6 +67,19 @@ export default {
     const link = raceLink(ctx, {});
     dbg.link = link;
     const G = {
+      // Take something out of the scene for good. The host frees what is still in the scene when the game
+      // closes; what an event removed earlier (towels, the dive rings, the judges' table) is freed here
+      drop(o) {
+        if (!o) return;
+        o.removeFromParent();
+        o.traverse((x) => {
+          x.geometry?.dispose();
+          for (const m of Array.isArray(x.material) ? x.material : x.material ? [x.material] : []) {
+            for (const v of Object.values(m)) if (v?.isTexture) v.dispose();
+            m.dispose();
+          }
+        });
+      },
       ctx,
       pool,
       ui,
@@ -191,7 +204,7 @@ export default {
           s.cheer = 0;
           s.kid.cancelEmote();
         }
-        G.drape?.removeFromParent();
+        G.drop(G.drape);
         G.drape = null;
         setTimeout(() => !disposed && ui.wipe(false), 120);
         let res;

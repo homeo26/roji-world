@@ -693,6 +693,7 @@ export function buildOutside(st) {
   const nightOf = () => Math.min(1, Math.max(0, (glow.emissiveIntensity / 0.5 - 1) / 1.8));
   let spin = 0;
   let watch = 0;
+  let potStep = 0;
 
   return {
     badgeY: 7.7,
@@ -707,7 +708,12 @@ export function buildOutside(st) {
       const u = (t % 16) / 16;
       const k = u < 0.12 ? 0 : u < 0.75 ? (u - 0.12) / 0.63 : 1;
       const kk = k * k * (3 - 2 * k);
-      throwPot.shape(kk, t * 6);
+      // Reshaping the lump moves every one of its points and works out its normals again, which was the
+      // biggest maker of rubbish left in a town frame (about 160 KB a frame, and the garbage collector is
+      // the single biggest cost in one). The vase takes 16 seconds to rise, so from more than 12 m away,
+      // where the 20 cm pot is a few pixels wide, every third frame draws the same thing.
+      potStep++;
+      if (far < 12 || potStep % 3 === 0) throwPot.shape(kk, t * 6);
       throwPot.mesh.scale.setScalar(u > 0.95 ? Math.max(0.05, 1 - (u - 0.95) * 20) : u < 0.03 ? Math.max(0.05, u / 0.03) : 1);
       const near = far < 4.5 ? 1 : 0;
       watch += (near - watch) * Math.min(1, dt * 2.5);

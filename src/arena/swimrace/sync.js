@@ -377,8 +377,7 @@ export async function runSync(G, cfg) {
   ui.say(false);
   me.yaw = pal.yaw = 0;
   pool.ropes.visible = true;
-  deck.removeFromParent();
-  deck.traverse((o) => o.geometry?.dispose());
+  G.drop(deck);
   const stars = ratio >= 0.75 ? 3 : ratio >= 0.5 ? 2 : 1;
   return { stars, text: `${score} of ${maxScore} points, judges ${marks.join(' / ')}`, short: `${score} pts, ${marks.join(' / ')}`, score };
 }

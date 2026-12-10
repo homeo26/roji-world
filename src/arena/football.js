@@ -839,6 +839,9 @@ export default {
     }
 
     // Once a frame: the stick moves the kid you run, the buttons kick, tackle, pass, call and switch
+    // Seconds the player has had a hand on the controls. The partner and the keeper can win a match on
+    // their own, and a match nobody played should not earn the stars of one that was
+    let joinedT = 0;
     function humanFrame(dt) {
       const p = ctl;
       const b = playBall();
@@ -851,6 +854,7 @@ export default {
         dz = -ax.y / mag;
       }
       const has = owns(p);
+      if (mag > 0.08 || input.held('action') || input.held('jump') || input.held('sprint')) joinedT += dt;
       p.sprinting = (input.held('sprint') || input.held('shift')) && mag > 0.5;
       const spd = p.top * (p.sprinting ? SPRINT : 1) * (has ? 0.95 : 1) * (p.hold > 0 ? 0.8 : 1);
       p.want.set(dx * spd * mag, 0, dz * spd * mag);
@@ -1358,8 +1362,10 @@ export default {
           text = `Homama wins ${hs} - ${rs}. <b>Roji:</b> Lucky shot. Rematch, please!`;
         }
       }
+      const joined = net || joinedT >= 6;
+      if (!joined && win !== false) text += ` ${meId === 'roji' ? 'Homama' : 'Roji'} and the keeper played this one for you: run to the ball and join in for the stars.`;
       // the computer gets better each time you beat it (and eases off after a loss)
-      if (!(net && mode === 'duel')) {
+      if (joined && !(net && mode === 'duel')) {
         if (win) level = Math.min(8, level + 1);
         else if (win === false) level = Math.max(0, level - 1);
         ctx.save('level', level);
@@ -1372,7 +1378,7 @@ export default {
         text,
         score: a,
         opp: b,
-        stars: win ? (a - b >= 2 ? 3 : 2) : win === null ? 2 : 1,
+        stars: !joined ? 1 : win ? (a - b >= 2 ? 3 : 2) : win === null ? 2 : 1,
         best: { value: a - b, text: `${win ? 'Won' : win === null ? 'Drew' : 'Lost'} ${a} - ${b}` },
         ...(net && mode === 'team' ? { team: true } : {}),
       });
@@ -1686,6 +1692,7 @@ export default {
       if (guest()) applySnap();
       else if (net) remoteSample();
       if (phase === 'play' && !dbg.auto) humanFrame(dt);
+      else if (phase === 'play') joinedT += dt; // the test bot plays
       else if (phase === 'replay' && !net && (input.pressed('action') || input.pressed('jump') || mouse.justDown || input.taps().length)) rpT = rpEnd;
       mouse.justDown = false;
       acc += dt;

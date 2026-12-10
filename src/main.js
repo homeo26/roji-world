@@ -487,7 +487,7 @@ let holding = false;
 let holdSign = 0;
 let holdGrip = false;
 let holdBlocked = 0;
-const HOLD_GAP = 0.64;
+const HOLD_GAP = 0.72;
 const follow = makeFollow(); // the partner keeping company when not hand in hand (src/feel/follow.js)
 let mount = null; // { type: 'car' } or { type: 'pony', ctl, walker }
 let scooting = false; // both kids on their kick scooters (not a mount: they still walk the same paths, faster)
@@ -1400,7 +1400,7 @@ function mountPony() {
   const walker = { pos: ctl.pony.root.position, vel: new THREE.Vector3(), y: 0, ground: 0, vy: 0, jumps: 0, flipT: -1, mode: 'walk', surface: null, speed: 0 };
   mount = { type: 'pony', ctl, walker };
   fx.poof(p.pos);
-  hopSeat(p, ctl.pony.root, new THREE.Vector3(0, 1.1, -0.02), 'ride', 0.36);
+  hopSeat(p, ctl.pony.root, new THREE.Vector3(0, 1.42, -0.02), 'ride', 0.36);
   sound.arrive();
   toast('Giddy up! Space to hop, E to get off.', 2600);
 }

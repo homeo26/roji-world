@@ -883,7 +883,7 @@ async function towelMoment(G, player, towelHeld, place, swap = false) {
   pal.place('stand', tx + 0.3, DECK, tz, -PI / 2 + 0.55);
   me.walk = pal.walk = 0;
   pal.pose2 = null;
-  towelHeld?.removeFromParent();
+  G.drop(towelHeld);
   const drape = towelDrape(G.palIsHomama ? '#7fb8ff' : '#ff8fb1');
   me.kid.body.add(drape);
   G.drape = drape;

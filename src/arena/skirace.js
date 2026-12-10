@@ -231,7 +231,7 @@ export default {
       for (const su of [-1, 1]) {
         const x = cx(gt.s) + gt.u + su * GATE_HALF;
         const y = groundY(x, -gt.s);
-        poleItems.push({ x, y: y + 0.95, z: -gt.s, color: '#ffffff' });
+        poleItems.push({ x, y: y + 0.95, z: -gt.s, color: gt.color }); // white poles were lost against the snow
         flagItems.push({ x: x - su * 0.42, y: y + 1.45, z: -gt.s, color: gt.color });
       }
       const xm = cx(gt.s) + gt.u;
@@ -240,10 +240,17 @@ export default {
     const poles = instances(new THREE.CylinderGeometry(0.045, 0.05, 1.9, 6), mat('#ffffff', { rough: 0.5 }), poleItems);
     const flagGeo = new THREE.BoxGeometry(0.8, 0.55, 0.04);
     const flags = instances(flagGeo, mat('#ffffff', { rough: 0.7 }), flagItems);
-    const lines = instances(new THREE.BoxGeometry(GATE_HALF * 2 - 0.3, 0.03, 0.22), mat('#ffffff', { rough: 0.9, emissive: '#ffffff', ei: 0.15 }), lineItems, { cast: false });
+    const lines = instances(new THREE.BoxGeometry(GATE_HALF * 2 - 0.3, 0.03, 0.42), mat('#ffffff', { rough: 0.9, emissive: '#ffffff', ei: 0.15 }), lineItems, { cast: false });
     lines.material.transparent = true;
-    lines.material.opacity = 0.55;
+    lines.material.opacity = 0.75;
     scene.add(poles, flags, lines);
+    // The gate to ski through next: an arrow bobbing over its middle, in the gate's colour, so a new
+    // player can tell from far up the slope where to aim
+    const nextMark = new THREE.Mesh(new THREE.ConeGeometry(0.62, 1.15, 4), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.92 }));
+    nextMark.rotation.x = Math.PI;
+    nextMark.visible = false;
+    scene.add(nextMark);
+    let nextMarkGate = null;
 
     const obstacles = [];
     for (let i = 0; i < gates.length - 1; i++) {
@@ -987,6 +994,15 @@ export default {
         }
       }
       flags.instanceMatrix.needsUpdate = true;
+      const ng = P.finish === null ? gates[P.gate] : null;
+      nextMark.visible = !!ng;
+      if (ng) {
+        if (ng !== nextMarkGate) nextMark.material.color.set(ng.color);
+        const gx = cx(ng.s) + ng.u;
+        nextMark.position.set(gx, groundY(gx, -ng.s) + 3.5 + Math.sin(t * 5) * 0.18, -ng.s);
+        nextMark.rotation.y = t * 1.6;
+      }
+      nextMarkGate = ng;
       // Spray particles
       for (let i = 0; i < SPRAY; i++) {
         const p = sp[i];

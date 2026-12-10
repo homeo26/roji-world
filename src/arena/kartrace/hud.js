@@ -55,7 +55,7 @@ const CSS = `${K.BASE_CSS}
 .kr-flash.on { opacity: .55; transition: none; }
 .kr-look { position: absolute; top: 34%; left: 50%; transform: translateX(-50%); font-weight: 700; color: #fff; text-shadow: 0 2px 6px rgba(0,0,0,.35); display: none; }
 .kr-look.on { display: block; }
-.kr-help { position: absolute; left: 50%; bottom: max(110px, calc(env(safe-area-inset-bottom) + 100px)); transform: translateX(-50%); background: rgba(255,250,244,.94); border-radius: 16px; padding: 6px 14px; font-size: .82rem; box-shadow: 0 6px 18px rgba(60,30,40,.15); white-space: nowrap; opacity: 0; transition: opacity .4s; }
+.kr-help { position: absolute; left: calc(50% - 42px); bottom: max(8px, calc(env(safe-area-inset-bottom) + 4px)); transform: translateX(-50%); max-width: calc(100vw - 440px); min-width: 190px; text-align: center; line-height: 1.25; background: rgba(255,250,244,.94); border-radius: 16px; padding: 6px 14px; font-size: .82rem; box-shadow: 0 6px 18px rgba(60,30,40,.15); white-space: normal; opacity: 0; transition: opacity .4s; }
 .kr-help.on { opacity: 1; }
 body:not(.touch) .kr-help { display: none; }
 body.touch #arena .a-btn[data-b="jump"] { width: 86px; height: 86px; order: 3; background: #5b9cf5; color: #fff; font-size: .92rem; }

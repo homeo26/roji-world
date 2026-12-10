@@ -108,8 +108,9 @@ export function ghostMat({ decoy = false } = {}) {
 }
 
 // ------------------------------------------------------------------ the ride car
-// Car local frame: +Z forward. Roji sits at x = +0.3, Homama at x = -0.3; seat top at y = 0.62.
-export const SEAT = { y: 0.27, x: 0.3, z: -0.12 };
+// Car local frame: +Z forward. Roji sits at x = +0.36, Homama at x = -0.36; seat top at y = 0.62.
+// (0.3 was right for the first, smaller heads; the big round ones ran into each other there.)
+export const SEAT = { y: 0.27, x: 0.36, z: -0.12 };
 
 export function buildCar() {
   const k = kit();

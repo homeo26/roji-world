@@ -116,7 +116,7 @@ body.touch .drs-card .k { display: none; }
 .drs-meter .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #7fd8bf, #3fbf9f); border-radius: 10px; transition: width .1s; }
 .drs-word { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); font-weight: 700; font-size: 1.5rem; color: #fff; white-space: nowrap; text-shadow: 0 2px 0 var(--c, #2a9479), 0 0 3px var(--c, #2a9479), 0 6px 16px rgba(40,20,30,.3); animation: drs-word 1.2s ease-out forwards; }
 .drs-word.small { font-size: 1.05rem; }
-.drs-banner { position: absolute; left: 50%; top: calc(max(10px, env(safe-area-inset-top)) + 58px); transform: translate(-50%, -12px); background: #3fbf9f; color: #fff; font-weight: 700; font-size: 1.05rem; border-radius: 99px; padding: 6px 18px 7px; box-shadow: 0 6px 18px rgba(30,80,60,.3); opacity: 0; transition: opacity .25s, transform .3s cubic-bezier(.2,1.4,.4,1); white-space: nowrap; display: flex; align-items: center; gap: 8px; }
+.drs-banner { position: absolute; left: 50%; top: calc(max(10px, env(safe-area-inset-top)) + 58px); transform: translate(-50%, -12px); background: #3fbf9f; color: #fff; font-weight: 700; font-size: 1.05rem; border-radius: 99px; padding: 6px 18px 7px; box-shadow: 0 6px 18px rgba(30,80,60,.3); max-width: min(86vw, 560px); text-align: center; opacity: 0; transition: opacity .25s, transform .3s cubic-bezier(.2,1.4,.4,1); white-space: nowrap; display: flex; align-items: center; gap: 8px; }
 .drs-banner.on { opacity: 1; transform: translate(-50%, 0); }
 .drs-banner.red { background: #ef5b6f; animation: drs-flash .6s infinite alternate; }
 .drs-banner.love { background: #ff8fb1; }
@@ -163,7 +163,8 @@ body.touch .drs-card .k { display: none; }
   .drs-slider .th { top: 6px; }
   .drs-meter { width: min(240px, 36vw); font-size: .7rem; bottom: max(8px, env(safe-area-inset-bottom)); }
   .drs-meter.up { bottom: calc(max(8px, env(safe-area-inset-bottom)) + 100px); }
-  .drs-banner { top: calc(max(10px, env(safe-area-inset-top)) + 50px); font-size: .9rem; padding: 4px 14px 5px; }
+  /* a long line used to run off both edges of a phone, so it wraps instead */
+  .drs-banner { top: calc(max(10px, env(safe-area-inset-top)) + 50px); font-size: .9rem; padding: 4px 14px 5px; white-space: normal; line-height: 1.25; }
   .drs-word { font-size: 1.2rem; }
   .drs-case { padding: 10px 16px 12px; width: min(290px, 38vw); top: 56%; }
   .drs-case h3 { font-size: 1.05rem; }

@@ -483,6 +483,7 @@ export default {
     // ---------------------------------------------------------------- waits and steps
     const waits = [];
     const wait = (s) => new Promise((res) => waits.push({ t: s, res }));
+    let notePop = 1; // 0 to 1 while Homama's note on the locker grows into view
     let step = null;
     let stepTitle = '';
     let stepRes = null;
@@ -494,7 +495,7 @@ export default {
       stepTitle = st.title;
       const doc = nurse && !NURSE_STEPS.has(type);
       hud.title(doc ? `Dr. Roji: ${st.title.charAt(0).toLowerCase()}${st.title.slice(1)}` : st.title, doc ? 'Nurse Homama watches and helps' : st.hint);
-      hud.hint(doc ? '' : st.keys || '');
+      hud.hint(doc ? '' : st.keys || '', doc ? '' : st.hint || ''); // a phone reads the step under the title
       G.autoStep = doc;
       ctx.online.progress(STEP_LINE[type] || st.title);
       st.enter();
@@ -868,19 +869,42 @@ export default {
 
     // ---------------------------------------------------------------- love: a note, a coffee
     let sceneName = 'start';
+    // The shift opens on what Homama left her: Roji at her locker, the note close enough to read, and
+    // her face when she reads it. (It used to look at the back of her head with the note a yellow speck.)
     async function lockerNote() {
       sceneName = 'note';
       const s = rooms.reception.spots;
-      place(roji, s.locker.clone().setY(0).add(new THREE.Vector3(-0.7, 0, -0.62)), 0.85, 'reception');
-      cam.set(s.locker.clone().add(new THREE.Vector3(-0.3, -0.1, 0.3)), 1.7, 2.4, new THREE.Vector3(-1, 0.3, 0.32));
+      // the note's own place on the locker door, and the way the door faces, so the shot is framed on
+      // the thing it is about whichever way the room is turned
+      rooms.reception.group.updateMatrixWorld(true);
+      const nt = rooms.reception.note;
+      const note = nt.getWorldPosition(new THREE.Vector3());
+      const out = new THREE.Vector3(0, 0, 1).applyQuaternion(nt.getWorldQuaternion(new THREE.Quaternion())).setY(0).normalize();
+      const side = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), out);
+      // she stands at the door, far enough to one side that the first shot is the note alone
+      const stand = note.clone().setY(0).addScaledVector(out, 0.42).addScaledVector(side, 1.5);
+      place(roji, stand, Math.atan2(note.x - stand.x, note.z - stand.z), 'reception');
+      // first the note, close and readable
+      cam.set(note, 0.95, 1.7, out.clone().add(new THREE.Vector3(0, 0.14, 0)));
       cam.snap();
-      ui.banner('A sticky note on your locker: "My favourite doctor"', 'love', 3000);
-      await wait(1.2);
+      rooms.reception.note.scale.setScalar(0.4);
+      notePop = 0; // it pops on, so the eye goes to it
+      await wait(0.5);
+      sound?.ui('coin');
+      G.say('roji', 'Homama left me a note...');
+      await wait(1.5);
+      ui.banner('A sticky note from Homama: "My favourite doctor"', 'love', 3200);
+      await wait(1.3);
+      // then her face as she reads it: the camera swings round to her, the locker behind her shoulder
+      const SIDE = out.clone().addScaledVector(side, 0.55).add(new THREE.Vector3(0, 0.16, 0));
+      actor(roji, 'reception').yaw = Math.atan2(SIDE.x, SIDE.z);
+      cam.set(roji.head.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, -0.12, 0)), 1.25, 2.2, SIDE);
       roji.emote('heart');
-      fx.heartsAt(s.locker.clone().add(new THREE.Vector3(0, 0.2, 0.2)), 4);
+      fx.heartsAt(note.clone().add(new THREE.Vector3(0, 0.2, 0.15)), 5);
       G.say('roji', 'Homama... I love you too.');
-      await wait(2.0);
+      await wait(2.4);
     }
+
     async function coffee() {
       sceneName = 'coffee';
       const s = rooms.reception.spots;
@@ -1133,6 +1157,11 @@ export default {
           }
         }
         cursor.update(dt);
+        if (notePop < 1) {
+          notePop = Math.min(1, notePop + dt * 2.2);
+          const b = 1 + Math.sin(Math.min(1, notePop) * Math.PI) * 0.22; // a little overshoot
+          rooms.reception.note.scale.setScalar(0.4 + 0.6 * notePop * b);
+        }
         if (step) {
           if (G.auto && !step.done) step.auto(dt);
           step.update(dt);

@@ -43,6 +43,7 @@ function numbers() {
     }
   });
   numberMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6 });
+  numberMat.userData.shared = true; // on the town's karts and in every kart race: a race that ends must not dispose it
   return numberMat;
 }
 export function plate(n, r) {

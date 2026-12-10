@@ -858,11 +858,13 @@ export default {
 
     // ---------------------------------------------------------- camera
     const camPos = new THREE.Vector3();
+    let camLift = 0;
     const camLook = new THREE.Vector3();
     const tmp = new THREE.Vector3();
     let camYaw = roadYaw(0);
     const placeCam = (dt, snap = false) => {
       if (finished) {
+        for (const rc of racers) rc.rig.visible = true;
         const mx = order.slice(0, 4).reduce((a, o) => a + o.x, 0) / 4;
         const mz = Math.max(...racers.map((o) => o.z));
         const my = groundY(mx, mz);
@@ -880,8 +882,18 @@ export default {
         d = Math.atan2(Math.sin(d), Math.cos(d));
         camYaw += d * (snap ? 1 : 1 - Math.exp(-2.5 * dt));
         const back = 6.6;
+        // A rider just behind would fill the bottom of the view: the camera rises to look over them, and
+        // one all but touching the lens is not drawn
+        let crowd = 0;
+        for (const rc of racers) {
+          if (rc === F) continue;
+          const dc = Math.hypot(rc.x - camPos.x, rc.z - camPos.z);
+          crowd = Math.max(crowd, clamp((4.6 - dc) / 2.2, 0, 1));
+          rc.rig.visible = dc > (rc.rig.visible ? 1.3 : 1.7);
+        }
+        camLift += (crowd - camLift) * (1 - Math.exp(-3 * dt));
         tmp.set(F.x - Math.sin(camYaw) * back, 0, F.z - Math.cos(camYaw) * back);
-        tmp.y = Math.max(F.y + 3.3, groundY(tmp.x, tmp.z) + 2.0);
+        tmp.y = Math.max(F.y + 3.3 + camLift * 1.5, groundY(tmp.x, tmp.z) + 2.0);
         if (snap) camPos.copy(tmp);
         else camPos.lerp(tmp, 1 - Math.exp(-7 * dt));
         tmp.set(F.x + Math.sin(camYaw) * 5.5, 0, F.z + Math.cos(camYaw) * 5.5);

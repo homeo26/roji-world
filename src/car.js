@@ -50,8 +50,9 @@ export class Car {
     frame.rotation.x = -0.35;
     this.body.add(glass, frame);
     // Steering wheel
-    this.wheelSteer = mesh(new THREE.TorusGeometry(0.15, 0.025, 6, 16), dark);
-    this.wheelSteer.position.set(0.33, 1.12, 0.18);
+    this.wheelSteer = mesh(new THREE.TorusGeometry(0.17, 0.025, 6, 16), dark);
+    // Back and up to where the driver's short arms and big mittens actually sit
+    this.wheelSteer.position.set(0.33, 1.25, 0.02);
     this.wheelSteer.rotation.x = -0.9;
     this.body.add(this.wheelSteer);
     // Lights and bumpers

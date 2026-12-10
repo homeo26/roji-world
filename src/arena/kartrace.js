@@ -10,6 +10,7 @@ import { raceLink } from './races/together.js';
 import * as K from './riding/kit.js';
 import { TRACKS, CUPS, POINTS, trackById, cupById, unlocked } from './kartrace/tracks.js';
 import { createRace, KINDS, RIVALS, KART_OF } from './kartrace/race.js';
+import { buildWorld } from './kartrace/world.js';
 import { KartHud, fmt } from './kartrace/hud.js';
 import { makeSfx } from './kartrace/sfx.js';
 import { ITEMS } from './kartrace/items.js';
@@ -230,7 +231,12 @@ export default {
       if (url && /^(gp|race|trial):[a-z]+$/.test(url)) pick = url;
       else if (on.inRoom && !on.isHost) pick = (await joinerPick()) || ctx.opts.kartPick || null;
       else if (on.inRoom && ctx.opts.kartPick) pick = ctx.opts.kartPick; // a rematch: the same race again
-      if (!pick) pick = await choosePick();
+      if (!pick) {
+        showBackdrop();
+        pick = await choosePick();
+      }
+      backdrop?.dispose();
+      backdrop = null;
       if (dead || !pick) return;
       // Both opened it at once and the other's session won: play what they picked
       if (on.inRoom && !on.isHost && !url) pick = (await joinerPick()) || pick;
@@ -372,8 +378,41 @@ export default {
       ctx.finish({ win: place === 1, title: place === 1 ? `${meName} wins the Kart Race!` : `${K.ord(place)} place`, text, place, time: me.time, stars: place === 1 ? 3 : place <= 3 ? 2 : 1, best: { text: `${K.ord(place)} on ${trackById(trackIds[0]).name}` } });
     }
 
+    // Until a race is picked there is no track yet, and the start card and the menu would sit on an empty
+    // sky: show the home track's start line, with the camera drifting along the grid
+    let backdrop = null;
+    function showBackdrop() {
+      const { THREE, scene, camera } = ctx;
+      const def = TRACKS[0];
+      const W = buildWorld(ctx, def);
+      scene.add(W.group);
+      const E = W.theme.env || {};
+      scene.background = new THREE.Color(E.sky || def.sky);
+      scene.fog = new THREE.Fog(E.sky || def.sky, ...(E.fog || def.fog || [90, 260]));
+      const from = new THREE.Vector3();
+      const to = new THREE.Vector3();
+      let bt = 0;
+      backdrop = {
+        update(dt) {
+          bt += dt;
+          const k = Math.sin(bt * 0.22);
+          W.T.at(W.S(7 + k * 4), -2.6 + k * 0.8, from).setY(2.5);
+          W.T.at(W.S(-10), 0, to).setY(1);
+          camera.position.copy(from);
+          camera.lookAt(to);
+          env.follow(to);
+        },
+        dispose() {
+          W.dispose();
+        },
+      };
+      backdrop.update(0);
+    }
+
     function cleanup() {
       dead = true;
+      backdrop?.dispose();
+      backdrop = null;
       race?.dispose();
       race = null;
       link.dispose();
@@ -388,7 +427,7 @@ export default {
       update(dt, t) {
         link.update();
         if (panelOpen && (input.pressed('action') || input.pressed('enter'))) panelNext?.();
-        if (!race) return;
+        if (!race) return void backdrop?.update(dt);
         const n = Math.max(1, Math.min(8, Math.round(dbg.fast) || 1));
         race.update(dt, t, n);
       },

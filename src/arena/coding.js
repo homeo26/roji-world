@@ -539,7 +539,10 @@ export default {
     }
 
     // ---------------------------------------------------------------- start: countdown while the scene runs
-    hud.buttons({ action: 'Squash', jump: null });
+    // On a phone a tap squashes wherever it lands, so the thumbstick and the Squash button would only
+    // cover the two ends of the desk the bugs crawl along.
+    const phone = document.body.classList.contains('touch');
+    hud.buttons(phone ? { action: null, jump: null, stick: false } : { action: 'Squash', jump: null });
     hud.hint('Click or tap a bug. Or steer the duck with WASD or arrows and press Space');
     updateHud();
     feature.redraw(0, false, 0);
@@ -554,11 +557,15 @@ export default {
     })();
 
     // ---------------------------------------------------------------- camera
-    const camTarget = V(0.25, 0.98, -0.05);
-    const camDir = V(0.1, 0.8, 0.62).normalize();
+    // From behind Homama's right shoulder and well back, lower than before: the old view looked almost straight
+    // down from just above him, so his big round head and hair filled a quarter of a phone screen and hid the
+    // keyboard and the left monitor. From here he is whole in his chair on the left, typing, the three monitors
+    // and the desk are clear of him, and Roji stands whole on the right.
+    const camTarget = V(0.2, 0.9, 0.05);
+    const camDir = V(0.25, 0.65, 0.8).normalize();
     function placeCamera(dt) {
       const a = camera.aspect;
-      const dist = Math.max(5.0 / a, 2.25) + 0.3;
+      const dist = Math.max(6.4 / a, 2.95);
       camera.position.copy(camTarget).addScaledVector(camDir, dist);
       if (st.shake > 0) {
         st.shake -= dt;

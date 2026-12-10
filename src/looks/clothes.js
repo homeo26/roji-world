@@ -12,6 +12,8 @@ import * as TX from './textures.js';
 // (kid.skirts): Kid.update flares and lifts them as the legs swing or sit, so legs never poke through,
 // and long robes ride up to the knee when seated.
 
+import { PROP } from './proportions.js';
+
 const WHITE = '#fffaf4';
 const GOLD = '#f4c24f';
 const TILE = 0.09; // metres per print tile
@@ -37,9 +39,11 @@ let bodyK = () => 1;
 let bodyLite = false;
 const hump = (y, a, b) => (y <= a || y >= b ? 0 : Math.sin((Math.PI * (y - a)) / (b - a)));
 function bodyShape(girl) {
-  const waist = girl ? 0.1 : 0.05;
-  const shoulders = girl ? 0.015 : 0.045;
-  return (y) => 1 - waist * hump(y, 0.37, 0.67) + shoulders * hump(y, 0.63, 0.79);
+  // A toy's body: only a hint of a waist and of shoulders, and a soft round tummy (see PROP)
+  const waist = (girl ? 0.1 : 0.05) * PROP.waist;
+  const shoulders = (girl ? 0.015 : 0.045) * PROP.waist;
+  const tummy = PROP.tummy;
+  return (y) => 1 - waist * hump(y, 0.37, 0.67) + shoulders * hump(y, 0.63, 0.79) + tummy * hump(y, 0.3, 0.62);
 }
 // A profile with the body's shape applied, with points added where the shape curves
 function fitPts(points) {
@@ -81,16 +85,26 @@ const LONG = [[0.15, 0.325], [0.206, 0.33], [0.21, 0.42], [0.197, 0.6], ...SHOUL
 // A thigh runs from the hip to the knee and a shin from the knee to the ankle. Grown-ups have long legs;
 // a child keeps the short ones the game began with (LEG0). `extra` is the length added in all.
 export const LEG0 = { T: 0.13, S: 0.115 };
-export const LEG_EXTRA = 0.3; // 0.42 read as lanky next to the big head; 0.3 is about 2.6 heads tall
+// How much longer than a child's a grown-up's legs are is PROP.legExtra (src/looks/proportions.js)
 export const HIP_Y = 0.33; // the hip joint, in the body's space
 export const ANKLE_UP = 0.085; // the ankle above the ground when standing (the shoe is below it)
-export function legSpec(extra = LEG_EXTRA) {
+export function legSpec(extra = PROP.legExtra) {
   const ext = Math.max(0, extra);
   const T = LEG0.T + ext * 0.4;
   const S = LEG0.S + ext * 0.6;
   // Longer legs are a little fuller, so they stay toy legs and not stilts
   return { T, S, ext, len: T + S, girth: 1 + ext * 0.42 };
 }
+// A limb's radii [top, joint, bottom] made chubby: thicker all along, and wider toward the hand or the
+// foot (flare 0 keeps the slim end, 1 makes it as thick as the top)
+function chub(r, thick, flare) {
+  const [t, j, b] = r;
+  const b2 = b + (t - b) * flare;
+  const j2 = j + ((t + b2) / 2 - j) * Math.min(1, flare);
+  return [t * thick, j2 * thick, b2 * thick];
+}
+const legR = (r, g) => chub(r, g * PROP.legThick, PROP.legFlare);
+const armR = (r) => chub(r, PROP.armThick, PROP.armFlare);
 // How long a skirt is on these legs. hemOld: where its hem was on the short legs (a height in the body's
 // space). A long robe keeps its hem at the same height off the ground; a short skirt ends at the knee.
 function hemFor(leg, hemOld, long) {
@@ -349,8 +363,20 @@ function soleGeo(k = 1) {
 // A shoe on the ankle a: a sole, a toe box and a heel, with a strap (girls' dress shoes) or laces and a
 // toe bumper (trainers). The player characters get the small details.
 function shoe(c, a, side, kind, oy = 0) {
+  const first = a.children.length;
+  shoeParts(c, a, side, kind, oy);
+  // Big toy shoes: every piece grows about the spot under the ankle on the ground, so the sole stays
+  // on the floor and the foot plants where it did
+  const k = PROP.foot;
+  const gy = oy + SOLE_Y;
+  for (const o of a.children.slice(first)) {
+    o.position.set(o.position.x * k, gy + (o.position.y - gy) * k, o.position.z * k);
+    o.scale.multiplyScalar(k);
+  }
+}
+function shoeParts(c, a, side, kind, oy) {
   const hi = c.kid.hi;
-  const seg = hi ? [14, 10] : [10, 7];
+  const seg = hi ? [12, 8] : [10, 7];
   const light = new THREE.Color(c.L.shoes).getHSL({}).l > 0.7;
   const jane = kind === 'jane';
   const soleM = jane ? mat(shade(c.L.shoes, 0.55), { rough: 0.5 }) : mat(light ? '#d9d2c7' : WHITE, { rough: 0.6 });
@@ -386,11 +412,11 @@ function shoe(c, a, side, kind, oy = 0) {
     }
   } else {
     // The padded collar round the ankle, a rubber bumper over the toes and laces
-    const collar = mesh(new THREE.TorusGeometry(0.043, 0.013, 6, hi ? 14 : 8), mat(shade(c.L.shoes, light ? 0.86 : 1.25), { rough: 0.6 }));
+    const collar = mesh(new THREE.TorusGeometry(0.043, 0.013, 5, hi ? 10 : 8), mat(shade(c.L.shoes, light ? 0.86 : 1.25), { rough: 0.6 }));
     collar.rotation.x = Math.PI / 2 - 0.12;
     collar.position.set(0, 0.012, -0.004);
     a.add(collar);
-    const cap = mesh(new THREE.SphereGeometry(0.036, hi ? 10 : 8, hi ? 8 : 6), soleM);
+    const cap = mesh(new THREE.SphereGeometry(0.036, 8, 6), soleM);
     cap.scale.set(1.36, 0.62, 0.9);
     cap.position.set(0, -0.052, 0.094);
     a.add(cap);
@@ -453,17 +479,19 @@ function legParts(c, { kind, m = c.bottom, cuff = null, stripe = null }, pivot, 
   if (hi) kid.ankles.push(ankle);
   if (kind === 'long') {
     // Trouser legs: fuller at the thigh, narrowing to the hem that sits on the shoe
-    splitCapsule(pivot, knee, [0.071 * g, 0.062 * g, 0.055 * g], 0.036, foot - 0.011, m, { radial: rad, tile: m.map ? [4, 3 * (leg.len / 0.245)] : null, lite: !hi });
+    const r = legR([0.071, 0.062, 0.055], g);
+    splitCapsule(pivot, knee, r, 0.036, foot - 0.011, m, { radial: rad, tile: m.map ? [4, 3 * (leg.len / 0.245)] : null, lite: !hi });
     if (cuff) {
-      const t = mesh(new THREE.TorusGeometry(0.057 * g, 0.014, 6, hi ? 18 : 10), cuff);
+      const t = mesh(new THREE.TorusGeometry(r[2] + 0.002, 0.014, 6, hi ? 14 : 10), cuff);
       t.rotation.x = Math.PI / 2;
       t.position.y = foot + 0.035;
       pivot.add(t);
     }
-    if (stripe) for (const dz of [-0.013, 0.013]) splitBox(pivot, knee, 0.008, 0.009, 0.015, foot + 0.05, 0.064 * g * side, dz, stripe);
+    if (stripe) for (const dz of [-0.013, 0.013]) splitBox(pivot, knee, 0.008, 0.009, 0.015, foot + 0.05, (Math.min(r[0], r[1], r[2]) + 0.002) * side, dz, stripe);
   } else {
     // Bare legs: a thigh, a knee, a calf and a slim ankle
-    splitCapsule(pivot, knee, [0.058 * g, 0.05 * g, 0.04 * g], 0.02, foot - 0.005, c.skin, { radial: rad, belly: 0.07, lite: !hi });
+    const r = legR([0.058, 0.05, 0.04], g);
+    splitCapsule(pivot, knee, r, 0.02, foot - 0.005, c.skin, { radial: rad, belly: 0.03, lite: !hi });
     if (kind === 'shorts') {
       // Shorts legs: rounded over the hip, a little wider at the hem, closed underneath round the leg.
       // On long legs they end above the knee.
@@ -480,11 +508,11 @@ function legParts(c, { kind, m = c.bottom, cuff = null, stripe = null }, pivot, 
       }
     }
     // A short sock with a folded top
-    const sock = mesh(new THREE.CylinderGeometry(0.046, 0.044, 0.06, hi ? 12 : 8), c.white);
+    const sock = mesh(new THREE.CylinderGeometry(r[2] + 0.006, r[2] + 0.004, 0.06, hi ? 12 : 8), c.white);
     sock.position.y = oy + 0.036;
     ankle.add(sock);
     if (hi) {
-      const fold = mesh(new THREE.TorusGeometry(0.045, 0.009, 5, 12), c.white);
+      const fold = mesh(new THREE.TorusGeometry(r[2] + 0.005, 0.009, 5, 12), c.white);
       fold.rotation.x = Math.PI / 2;
       fold.position.y = 0.062;
       ankle.add(fold);
@@ -496,42 +524,43 @@ function legParts(c, { kind, m = c.bottom, cuff = null, stripe = null }, pivot, 
   for (const o of pivot.children) if (!theirs.has(o)) o.traverse((q) => (q.userData.own = true));
 }
 
-// A hand at the end of an arm: a palm, a mitten of fingers that curl in a little and a thumb in front.
-// At rest the palm faces the body; Kid.update turns the forearm to show it (a wave, a high five).
+// A hand at the end of an arm: a big rounded mitten (a palm, the fingers as one soft pad that curls in a
+// little) with a thumb in front. It is far bigger than a real hand, so it still reads when the whole
+// character is 70 px tall. At rest the palm faces the body; Kid.update turns the forearm to show it (a
+// wave, a high five). PROP.hand sizes it about the spot a held thing sits on (0.28 down the arm).
+const HAND_Y = -0.284;
 function hand(c, pivot, side) {
   const hi = c.kid.hi;
   const skin = c.skin;
+  const K = PROP.hand;
   if (hi) {
-    const palm = mesh(new THREE.SphereGeometry(0.04, 12, 8), skin);
-    palm.scale.set(0.66, 0.98, 0.94);
-    palm.position.set(0, -0.278, 0.002);
+    const palm = mesh(new THREE.SphereGeometry(0.058 * K, 12, 8), skin);
+    palm.scale.set(0.74, 1, 1);
+    palm.position.set(0, HAND_Y + 0.012 * K, 0.002);
     pivot.add(palm);
-    const len = [0.024, 0.031, 0.029, 0.02];
-    for (let i = 0; i < 4; i++) {
-      const f = mesh(new THREE.CapsuleGeometry(0.0108, len[i], 2, 6), skin);
-      f.position.set(-0.007 * side, -0.309 - len[i] * 0.4, 0.029 - i * 0.0188);
-      f.rotation.z = -0.32 * side;
-      pivot.add(f);
-    }
-  } else {
-    // The light build: the palm, a mitten and the thumb as one piece
-    const q = new THREE.Quaternion();
-    const E = new THREE.Euler();
-    const part = (g, pos, rot, scale) => ({ geometry: g, matrix: new THREE.Matrix4().compose(new THREE.Vector3(...pos), q.setFromEuler(E.set(...rot)).clone(), new THREE.Vector3(...scale)) });
-    const list = [
-      part(new THREE.SphereGeometry(0.04, 8, 5), [0, -0.288, 0.002], [0, 0, -0.12 * side], [0.66, 1.24, 0.94]),
-      part(new THREE.CapsuleGeometry(0.0125, 0.024, 1, 5), [-0.006 * side, -0.287, 0.04], [-0.7, 0, -0.2 * side], [1, 1, 1]),
-    ];
-    const m = mesh(merge(list), skin);
-    for (const it of list) it.geometry.dispose();
-    pivot.add(m);
-    // The palm sat at the end of the arm before the hand was one piece: settleLimbs places it by its middle
+    const pad = mesh(new THREE.SphereGeometry(0.055 * K, 10, 7), skin);
+    pad.scale.set(0.7, 1.02, 1.04);
+    pad.position.set(-0.009 * K * side, HAND_Y - 0.026 * K, 0);
+    pad.rotation.z = -0.26 * side;
+    pivot.add(pad);
+    const thumb = mesh(new THREE.CapsuleGeometry(0.0215 * K, 0.026 * K, 2, 6), skin);
+    thumb.position.set(-0.006 * K * side, HAND_Y + 0.004 * K, 0.052 * K);
+    thumb.rotation.set(-0.62, 0, -0.2 * side);
+    pivot.add(thumb);
     return;
   }
-  const thumb = mesh(new THREE.CapsuleGeometry(0.0125, 0.024, 2, 6), skin);
-  thumb.position.set(-0.006 * side, -0.287, 0.04);
-  thumb.rotation.set(-0.7, 0, -0.2 * side);
-  pivot.add(thumb);
+  // The light build: the palm, the pad and the thumb as one piece
+  const q = new THREE.Quaternion();
+  const E = new THREE.Euler();
+  const part = (g, pos, rot, scale) => ({ geometry: g, matrix: new THREE.Matrix4().compose(new THREE.Vector3(...pos), q.setFromEuler(E.set(...rot)).clone(), new THREE.Vector3(...scale)) });
+  const list = [
+    part(new THREE.SphereGeometry(0.058 * K, 8, 6), [-0.003 * K * side, HAND_Y - 0.006 * K, 0.002], [0, 0, -0.12 * side], [0.74, 1.3, 1.02]),
+    part(new THREE.CapsuleGeometry(0.0215 * K, 0.026 * K, 1, 5), [-0.006 * K * side, HAND_Y + 0.004 * K, 0.052 * K], [-0.62, 0, -0.2 * side], [1, 1, 1]),
+  ];
+  const m = mesh(merge(list), skin);
+  for (const it of list) it.geometry.dispose();
+  pivot.add(m);
+  // The palm sat at the end of the arm before the hand was one piece: settleLimbs places it by its middle
 }
 
 // Gathered puff: a ball with soft pleats running down it
@@ -562,6 +591,10 @@ function arms(c, { sleeve, m = c.top, cuff = null, stripe = null, extra = null }
     pivot.position.set(0.19 * side, 0.69, 0);
     pivot.rotation.z = kid.armRest * side;
     const elbow = joint(pivot, ELBOW_Y);
+    // The sleeve and the bare arm, chubby and wide at the wrist; cuffs follow the sleeve's end
+    const rHood = armR([0.064, 0.056, 0.05]);
+    const rLong = armR([0.063, 0.054, 0.048]);
+    const rSkin = armR([0.052, 0.043, 0.034]);
     kid.elbows.push(elbow);
     let skinArm = true;
     let skinTop = -0.018;
@@ -571,8 +604,8 @@ function arms(c, { sleeve, m = c.top, cuff = null, stripe = null, extra = null }
       s.position.y = -0.008;
       pivot.add(s);
     } else if (sleeve === 'hoodiePlain') {
-      splitCapsule(pivot, elbow, [0.064, 0.056, 0.05], 0.045, -0.262, m, { radial: rad, belly: 0.04, lite: !hi });
-      const t = mesh(new THREE.CylinderGeometry(0.052, 0.049, 0.036, hi ? 14 : 8), mat(shade(c.L.top, 0.88), { rough: 0.8 }));
+      splitCapsule(pivot, elbow, rHood, 0.045, -0.262, m, { radial: rad, lite: !hi });
+      const t = mesh(new THREE.CylinderGeometry(rHood[2] + 0.003, rHood[2] + 0.001, 0.036, hi ? 14 : 8), mat(shade(c.L.top, 0.88), { rough: 0.8 }));
       t.position.y = -0.244;
       pivot.add(t);
       skinArm = false;
@@ -598,8 +631,8 @@ function arms(c, { sleeve, m = c.top, cuff = null, stripe = null, extra = null }
       t.position.y = -0.098;
       pivot.add(t);
     } else if (sleeve === 'long') {
-      splitCapsule(pivot, elbow, [0.063, 0.054, 0.048], 0.045, -0.24, m, { radial: rad, tile: m.map ? [4, 3] : null, lite: !hi });
-      const t = mesh(new THREE.CylinderGeometry(0.051, 0.05, 0.04, hi ? 14 : 8), cuff || m);
+      splitCapsule(pivot, elbow, rLong, 0.045, -0.24, m, { radial: rad, tile: m.map ? [4, 3] : null, lite: !hi });
+      const t = mesh(new THREE.CylinderGeometry(rLong[2] + 0.003, rLong[2] + 0.002, 0.04, hi ? 14 : 8), cuff || m);
       t.position.y = -0.226;
       pivot.add(t);
       skinArm = false;
@@ -614,15 +647,12 @@ function arms(c, { sleeve, m = c.top, cuff = null, stripe = null, extra = null }
       if (cuff) pivot.add(mesh(tileUV(revolve([[0.077, -0.258], [0.074, -0.215]], { segs: 18, smooth: false }), 8, 1), cuff, { cast: false }));
       skinArm = false;
     } else if (sleeve === 'none') skinTop = 0.046;
-    if (stripe && (sleeve === 'long' || sleeve === 'hoodiePlain')) for (const dz of [-0.013, 0.013]) splitBox(pivot, elbow, 0.008, 0.009, 0, -0.2, 0.058 * side, dz, stripe);
-    // The arm itself: a rounded upper arm, a fuller forearm and a slim wrist. Under a long sleeve only
-    // the wrist shows.
-    if (skinArm) splitCapsule(pivot, elbow, [0.052, 0.043, 0.034], skinTop, -0.268, c.skin, { radial: rad, belly: 0.05, lite: !hi });
-    else if (hi) {
-      const wrist = mesh(new THREE.CylinderGeometry(0.036, 0.033, 0.04, 8), c.skin);
-      wrist.position.y = -0.252;
-      pivot.add(wrist);
-    }
+    if (stripe && (sleeve === 'long' || sleeve === 'hoodiePlain')) for (const dz of [-0.013, 0.013]) splitBox(pivot, elbow, 0.008, 0.009, 0, -0.2, (rLong[1] + 0.002) * side, dz, stripe);
+    // The arm itself: short and chubby, as wide at the wrist as at the shoulder
+    // (under a long sleeve the big hand covers the wrist, so there is none to draw)
+    if (skinArm) splitCapsule(pivot, elbow, rSkin, skinTop, -0.262, c.skin, { radial: rad, lite: !hi });
+    // How thick the arm is just above the hand, for what is worn there (a watch)
+    kid.wristR = skinArm ? rSkin[2] : sleeve === 'hoodiePlain' ? rHood[2] : sleeve === 'bell' ? 0.072 : rLong[2];
     extra?.(pivot, side);
     hand(c, pivot, side);
     c.B.add(pivot);
@@ -926,10 +956,9 @@ const DESIGN_BUILD = {
     c.skirt(0.455, (p) => {
       const pts = [[0.31, -0.165], [0.255, -0.09], [0.217, -0.025], [0.214, 0.0]];
       p.add(mesh(pleats(pts, { count: 18, depth: 0.02, tile: TILE }), c.fab('bottom', { side: DS, flat: true })));
-      const band = mesh(new THREE.TorusGeometry(0.214, 0.015, 6, 36), mat(shade(L.bottom, 0.85), { rough: 0.7 }), { cast: false });
-      band.rotation.x = Math.PI / 2;
-      p.add(band);
     }, { hem: -0.165, rise: 0.05 });
+    // The waistband sits on the body, not on the swinging skirt, so it draws with the body's pieces
+    c.ring(0.214, 0.015, 0.455, mat(shade(L.bottom, 0.85), { rough: 0.7 }));
     arms(c, { sleeve: 'long', m: texMat(knitM.map, { rough: 0.85 }), cuff: rib });
   },
 

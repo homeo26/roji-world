@@ -16,7 +16,7 @@ export const WEATHER = {
   breezy: { label: 'A breezy afternoon', top: '#7fb5df', mid: '#c2dced', hor: '#f0f2ee', water: '#4aa9c0', fog: '#dde9ee', sun: '#fff2dc', sunI: 2.2, hemi: 1.3, sunEl: 0.6, sunAz: 0.6, wave: 0.16, rain: 0, clouds: 0.8, cloud: '#f7f9fb', night: 0, disc: '#fff6dc' },
   drizzle: { label: 'A soft drizzle', top: '#8e9db3', mid: '#b4c0cf', hor: '#d9dfe6', water: '#5f97a8', fog: '#c9d2dc', sun: '#e8eef6', sunI: 1.2, hemi: 1.45, sunEl: 0.7, sunAz: 0.1, wave: 0.1, rain: 1, clouds: 1, cloud: '#cfd6df', night: 0.15, disc: '#e6ecf2' },
   sunset: { label: 'Sunset', top: '#6a6fc9', mid: '#e98fa6', hor: '#ffc27a', water: '#8a8fc2', fog: '#f2b99a', sun: '#ffc48a', sunI: 1.9, hemi: 1.05, sunEl: 0.07, sunAz: -0.25, wave: 0.07, rain: 0, clouds: 0.5, cloud: '#ffc2b0', night: 0.2, disc: '#ffb25c' },
-  night: { label: 'A starry night', top: '#141a44', mid: '#2a3170', hor: '#4b4f8f', water: '#22406a', fog: '#2b3366', sun: '#b9c8ff', sunI: 0.75, hemi: 0.55, sunEl: 0.13, sunAz: 0.4, wave: 0.06, rain: 0, clouds: 0.3, cloud: '#5d6396', night: 1, disc: '#fff8e6' },
+  night: { label: 'A starry night', top: '#141a44', mid: '#2a3170', hor: '#4b4f8f', water: '#22406a', fog: '#2b3366', sun: '#b9c8ff', sunI: 0.75, hemi: 0.85, sunEl: 0.13, sunAz: 0.4, wave: 0.06, rain: 0, clouds: 0.3, cloud: '#5d6396', night: 1, disc: '#fff8e6' },
 };
 
 const C1 = new THREE.Color();
@@ -260,7 +260,8 @@ export function buildScene(ctx, env) {
     env.sun.intensity = w.sunI;
     env.hemi.intensity = w.hemi;
     env.hemi.color.set(w.night > 0.5 ? '#9fb0ff' : '#fff6ea');
-    env.hemi.groundColor.set(w.night > 0.5 ? '#2c3a5a' : '#d9c3a6');
+    // (the kids are seen from behind, facing the moon: at night the light from the pier is what shows them)
+    env.hemi.groundColor.set(w.night > 0.5 ? '#46558a' : '#d9c3a6');
     amp = w.wave;
     cloudMat.color.set(w.cloud);
     cloudMat.emissive.set(w.cloud);

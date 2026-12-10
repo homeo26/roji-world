@@ -479,14 +479,16 @@ export function note(k, lines, { w = 0.22, h = 0.22, color = '#fff3a8', ink = C.
     c.fillStyle = ink;
     c.textAlign = 'center';
     c.textBaseline = 'middle';
+    const step = lines.length > 2 ? 0.17 : 0.2;
+    const top = lines.length > 2 ? 0.3 : 0.36;
     lines.forEach((ln, i) => {
       c.font = `600 ${Math.round(H * (i === 0 ? 0.15 : 0.13))}px ${FONT}`;
-      c.fillText(ln, W / 2, H * (0.36 + i * 0.2), W * 0.9);
+      c.fillText(ln, W / 2, H * (top + i * step), W * 0.9);
     });
     c.fillStyle = C.rose;
     c.save();
-    c.translate(W * 0.5, H * 0.82);
-    c.scale(H * 0.0016, H * 0.0016);
+    c.translate(W * 0.5, H * (lines.length > 2 ? 0.87 : 0.82));
+    c.scale(H * (lines.length > 2 ? 0.0012 : 0.0016), H * (lines.length > 2 ? 0.0012 : 0.0016));
     heartPath(c);
     c.fill();
     c.restore();
