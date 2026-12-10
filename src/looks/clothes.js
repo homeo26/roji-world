@@ -43,7 +43,8 @@ function bodyShape(girl) {
   const waist = (girl ? 0.1 : 0.05) * PROP.waist;
   const shoulders = (girl ? 0.015 : 0.045) * PROP.waist;
   const tummy = PROP.tummy;
-  return (y) => 1 - waist * hump(y, 0.37, 0.67) + shoulders * hump(y, 0.63, 0.79) + tummy * hump(y, 0.3, 0.62);
+  const wide = PROP.torso; // the whole trunk's width, so it can be balanced against the head and the limbs
+  return (y) => wide * (1 - waist * hump(y, 0.37, 0.67) + shoulders * hump(y, 0.63, 0.79) + tummy * hump(y, 0.3, 0.62));
 }
 // A profile with the body's shape applied, with points added where the shape curves
 function fitPts(points) {

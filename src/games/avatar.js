@@ -276,9 +276,14 @@ const EYE_SHAPE = { classic: [4.9, 6.2, 6.2, 0.82, 0], sparkle: [5.4, 6.9, 6.9, 
 // id: unique per portrait (each eye clips its iris to its own outline); wings: lash wings at the outer corners
 function eyes(F, girl, id, wings) {
   const colored = F.eyeColor !== '#1d130f';
-  const iris = mixHex(colored ? F.eyeColor : '#5a3524', '#120b08', PROP.eyeColorDim);
-  const glow = shade(iris, 1.45);
-  const dark = '#1d130f';
+  // As on the 3D face (src/looks/face.js): the eye's body is its colour deepened toward black, and the
+  // colour itself shows as a crescent along the bottom with a softer band above it
+  const base = colored ? F.eyeColor : '#5a3524';
+  const iris = mixHex(base, '#120b08', PROP.eyeColorDim);
+  const deep = mixHex(base, '#120b08', PROP.eyeDeep);
+  const mid = mixHex(iris, deep, 0.52);
+  const glow = mixHex(base, '#ffd9a8', 0.4);
+  const dark = '#2a1911'; // lash lines and closed eyes
   let s = '';
   const mood = F.mood || 'smile';
   const S = ({ small: 0.8, normal: 1, big: 1.2 }[F.eyeSize] || 1) * (mood === 'surprised' ? 1.1 : 1) * PROP.eye;
@@ -291,7 +296,7 @@ function eyes(F, girl, id, wings) {
     const E = EYE_SHAPE[shape] || EYE_SHAPE.classic;
     const a = E[0] * S * PROP.eyeNarrow;
     const bt = E[1] * S;
-    const bb = E[2] * S;
+    const bb = E[2] * S * (shape === 'happy' ? 1 : 1 - PROP.eyeSmile);
     if (shape === 'happy') {
       s += `<path d="M${n(x - a)} ${n(y + 1.2)} Q${x} ${n(y - bt * 0.95)} ${n(x + a)} ${n(y + 1.2)}" fill="none" stroke="${dark}" stroke-width="${F.lashes ? 2.2 : 1.9}" stroke-linecap="round"/>`;
       continue;
@@ -300,15 +305,22 @@ function eyes(F, girl, id, wings) {
     const hr = (shape === 'dot' ? 0.3 : PROP.eyeShine) * a * (shape === 'sparkle' ? 1.18 : 1);
     s += `<g${E[4] ? ` transform="rotate(${-E[4] * side} ${x} ${y})"` : ''}>`;
     if (shape === 'dot') {
-      s += `<path d="${outline}" fill="${dark}"/>${colored ? `<ellipse cx="${x}" cy="${n(y + 0.2)}" rx="${n(a * 0.62)}" ry="${n(bt * 0.62)}" fill="${iris}"/>` : ''}`;
+      s += `<path d="${outline}" fill="${deep}"/>${colored ? `<ellipse cx="${x}" cy="${n(y + 0.2)}" rx="${n(a * 0.62)}" ry="${n(bt * 0.62)}" fill="${iris}"/>` : ''}`;
     } else {
-      // A dark glossy bead with the eye colour as a crescent along the bottom, as on the 3D face
-      const t = PROP.eyeColor * 0.5 * bb;
-      const rc = bb * 0.56;
-      const cc = y + bb * 0.9 - rc;
-      const rp = ((bt + bb) / 2) * 0.66;
+      const t = PROP.eyeColor * bb; // how tall the crescent is at its middle
       const clip = `${id}e${i}`;
-      s += `<clipPath id="${clip}"><path d="${outline}"/></clipPath><path d="${outline}" fill="${dark}"/><g clip-path="url(#${clip})">${t > 0 ? `<ellipse cx="${x}" cy="${n(cc)}" rx="${n(a * 0.86)}" ry="${n(rc)}" fill="${iris}"/>` : ''}${t > 0 && PROP.eyeGlow > 0 ? `<ellipse cx="${x}" cy="${n(y + bb * 0.9 - t * 0.56)}" rx="${n(a * 0.5)}" ry="${n(t * 0.62)}" fill="${glow}"/>` : ''}<ellipse cx="${x}" cy="${n(y + bb * 0.9 - t - rp)}" rx="${n(a * 0.8)}" ry="${n(rp)}" fill="${dark}"/></g>`;
+      let inner = '';
+      if (t > 0) {
+        const low = y + bb * 0.965;
+        const ry = (bt + bb) * 0.75;
+        // Everything above h (at the middle of the eye) in one colour; wider than the eye, so no ring
+        const cover = (h, col) => `<ellipse cx="${x}" cy="${n(low - h - ry)}" rx="${n(a * 1.25)}" ry="${n(ry)}" fill="${col}"/>`;
+        inner = `<path d="${outline}" fill="${iris}" transform="translate(${x} ${y}) scale(0.965) translate(${-x} ${-y})"/>`;
+        if (PROP.eyeGlow > 0) inner += `<ellipse cx="${x}" cy="${n(low - t * 0.5)}" rx="${n(a * 0.5)}" ry="${n(t * 0.55)}" fill="${glow}"/>`;
+        if (PROP.eyeBand > 0) inner += cover(t, mid);
+        inner += cover(PROP.eyeBand > 0 ? t * (1 + PROP.eyeBand) : t, deep);
+      }
+      s += `<clipPath id="${clip}"><path d="${outline}"/></clipPath><path d="${outline}" fill="${deep}"/><g clip-path="url(#${clip})">${inner}</g>`;
     }
     // Highlights on the same side in both eyes (one light): a big one high in the eye, a small one low
     const hy = shape === 'dot' ? y - bt * 0.3 : y - Math.min(bt * 0.44, bt - hr * 1.05);
@@ -353,7 +365,7 @@ function eyeLid(cx, cy, side, [rx0, ry0], lid, skin, lashes) {
   }
   const f = ([x, y]) => `${x.toFixed(2)} ${y.toFixed(2)}`;
   let s = `<path d="M${top.map(f).join(' L')} L${edge.slice().reverse().map(f).join(' L')} Z" fill="${skin}"/>`;
-  s += `<path d="M${edge.slice(1, -1).map(f).join(' L')}" fill="none" stroke="#1d130f" stroke-width="${lid.rim ? (lashes ? 1.25 : 0.9) : 0.6}" stroke-linecap="round" stroke-linejoin="round"/>`;
+  s += `<path d="M${edge.slice(1, -1).map(f).join(' L')}" fill="none" stroke="#2a1911" stroke-width="${lid.rim ? (lashes ? 1.25 : 0.9) : 0.6}" stroke-linecap="round" stroke-linejoin="round"/>`;
   return s;
 }
 
@@ -375,15 +387,15 @@ function brows(F, hair) {
   for (const [i, x] of EYE_X.entries()) {
     const side = i ? 1 : -1;
     const E = EYE_SHAPE[F.eyes] || EYE_SHAPE.classic;
-    const y = EYE_Y - Math.max(E[1], 5) * S * PROP.eye - 2.4 + my - dy;
-    const slope = tilt + mt;
+    const y = EYE_Y - Math.max(E[1], 5) * S * PROP.eye - (2.4 - (0.021 - PROP.browGap) * 100) + my - dy;
+    const slope = tilt + mt + PROP.browKind;
     const top = [];
     const bot = [];
     for (let k = 0; k <= 8; k++) {
       const t = -1 + k / 4;
       const px = x + len * t * side;
       const py = y - (arch * (1 - t * t) + slope * len * t);
-      const h = (t0 + ((t1 - t0) * (t + 1)) / 2) * (1 - 0.5 * Math.max(0, Math.abs(t) - 0.75) * 4) * 1.25;
+      const h = (t0 + ((t1 - t0) * (t + 1)) / 2) * (1 - 0.5 * Math.max(0, Math.abs(t) - 0.75) * 4) * 1.25 * PROP.browBold;
       top.push(`${px.toFixed(2)} ${(py - h).toFixed(2)}`);
       bot.push(`${px.toFixed(2)} ${(py + h).toFixed(2)}`);
     }
@@ -434,7 +446,7 @@ function mouthShape(F) {
     case 'smirk':
       return `<path d="M44.5 70 Q50 72.5 56 67.5" fill="none" stroke="${c}" stroke-width="2.6" stroke-linecap="round"/>`;
     default:
-      return `<path d="M45 68.4 Q50 73.4 55 68.4" fill="none" stroke="${c}" stroke-width="2.3" stroke-linecap="round"/>`;
+      return `<path d="M45.6 68 C46.4 72.6 53.6 72.6 54.4 68" fill="none" stroke="${c}" stroke-width="2.6" stroke-linecap="round"/>`; // a round arc, as on the 3D face
   }
 }
 
