@@ -196,6 +196,9 @@ const BROW_STYLE = { soft: [0.03, 0.0062, 0.003, 0.006, 0.14, 0], arched: [0.035
 
 const WHITE_EYE = '#fbf7f2';
 const PUPIL = '#120b08';
+const LASH = '#2a1911';
+// The smile: a round arc (half width, depth, where its ends sit, and how far round the circle it runs)
+const SMILE = { w: 0.037, depth: 0.023, top: 0.012, th: 1.2 };
 const L0 = 0.0022; // the lowest layer's height over the skin
 const LS = 0.0012; // between layers
 
@@ -204,7 +207,8 @@ const LS = 0.0012; // between layers
 function openEye(g, o, side, E, S, F, look, mood, mats) {
   const a = E.a * S * PROP.eyeNarrow;
   const bt = E.bt * S;
-  const bb = E.bb * S;
+  // A slightly flatter lower edge, as the cheek lifts it in a smile: a warm look instead of a stare
+  const bb = E.bb * S * (1 - PROP.eyeSmile);
   const tilt = (E.tilt || 0) * side;
   const ct = Math.cos(tilt);
   const st = Math.sin(tilt);
@@ -232,23 +236,35 @@ function openEye(g, o, side, E, S, F, look, mood, mats) {
     const xx = Math.max(-a * 0.97, Math.min(a * 0.97, x));
     return [xx, Math.max(-edgeY(xx, bb) * 0.97, Math.min(edgeY(xx, bt) * 0.97, y))];
   };
-  // The whole eye is one dark glossy bead (no white, no outline): it reads as an eye at any size
-  const dark = lite ? mats.dark : mats.pupil;
+  // The whole eye is one glossy bead in a deep shade of its own colour (no white, no outline and no
+  // separate pupil): a warm chocolate for brown eyes. A black bead with a ring of iris round a black
+  // pupil read as a stare.
+  const dark = mats.deep;
+  // Lines over the eye (lashes, a lid's edge): the light build draws them with the bead, in one piece
+  const line = lite ? mats.deep : mats.dark;
   add(facePatch(o, outline(), L0, { segs, rings: 2, tf }), dark);
   if (dot) {
     if (mats.colored) add(facePatch(o, ell(a * 0.62, bt * 0.62, 0, -bt * 0.06), L0 + LS, { segs: 10, rings: 1, tf }), mats.iris);
   } else {
-    // The chosen colour shows as a soft crescent along the bottom of the eye: a patch of colour low in
-    // the eye, with the dark middle laid over its top
-    const t = PROP.eyeColor * 0.5 * bb; // how tall the crescent is at its middle
-    const rc = bb * 0.56;
-    const cy = -bb * 0.9 + rc;
-    if (t > 0) add(facePatch(o, clip(ell(a * 0.86, rc, 0, cy)), L0 + LS, { my: cy, segs, rings: lite ? 1 : 2, tf }), mats.iris);
-    // A lighter glow in the middle of the crescent (the players only)
-    if (!lite && PROP.eyeGlow > 0 && t > 0) add(facePatch(o, clip(ell(a * 0.5, t * 0.62, 0, -bb * 0.9 + t * 0.56)), L0 + LS * 2, { my: -bb * 0.9 + t * 0.56, segs: 12, rings: 1, tf }), mats.glow);
-    const rp = ((bt + bb) / 2) * 0.66;
-    const py = -bb * 0.9 + t + rp;
-    if (t > 0) add(facePatch(o, clip(ell(a * 0.8, rp, 0, py)), L0 + LS * 3, { my: Math.min(py, bt * 0.5), segs, rings: 1, tf }), dark);
+    // The colour lightens toward the bottom of the eye, where light pools in a real one: a crescent of
+    // the chosen colour along the lower edge, and for the two players a softer band above it. The light
+    // colour fills the eye inside a hair of rim, and the deep colour is laid back over all but the
+    // bottom; that cover is wider than the eye, so no ring of colour runs up the sides.
+    const t = PROP.eyeColor * bb; // how tall the crescent is at its middle
+    if (t > 0) {
+      const low = -bb * 0.965;
+      const ry = (bt + bb) * 0.75;
+      // Everything above h (measured at the middle of the eye) in material m
+      const cover = (h, m, layer) => {
+        const cy = low + h + ry;
+        add(facePatch(o, clip(ell(a * 1.25, ry, 0, cy)), L0 + LS * layer, { my: Math.min(cy, bt * 0.4), segs: lite ? segs : segs * 2, rings: 1, tf }), m);
+      };
+      add(facePatch(o, outline(0.965), L0 + LS, { segs, rings: 1, tf }), mats.iris);
+      // A paler pool of light at the very bottom (the players only, and only when asked for)
+      if (!lite && PROP.eyeGlow > 0) add(facePatch(o, clip(ell(a * 0.5, t * 0.55, 0, low + t * 0.5)), L0 + LS * 1.5, { my: low + t * 0.5, segs: 12, rings: 1, tf }), mats.glow);
+      if (!lite && PROP.eyeBand > 0) cover(t, mats.mid, 2);
+      cover(lite || !(PROP.eyeBand > 0) ? t : t * (1 + PROP.eyeBand), dark, 3);
+    }
   }
   // Highlights, on the same side in both eyes (one light): a big one high in the eye and a small one
   // low on the other side
@@ -272,14 +288,14 @@ function openEye(g, o, side, E, S, F, look, mood, mats) {
       const x = a * 1.02 * t * side;
       return [x, edgeY(x / 1.02, bt) * 1.02 + lash * 0.3];
     };
-    if (!lid) add(faceStroke(o, top, (t) => lash * (0.55 + 0.45 * (0.5 + 0.5 * t)) * (1 - 0.6 * Math.max(0, Math.abs(t) - 0.85) / 0.15), L0 + LS * 5, F.hi ? 12 : 8, tf), mats.dark);
+    if (!lid) add(faceStroke(o, top, (t) => lash * (0.55 + 0.45 * (0.5 + 0.5 * t)) * (1 - 0.6 * Math.max(0, Math.abs(t) - 0.85) / 0.15), L0 + LS * 5, F.hi ? 12 : 8, tf), line);
     if (F.lashes && (E !== EYES.classic || look.lashes === true)) {
       for (let k = 0; k < 2; k++) {
         const x0 = a * (0.93 - k * 0.2) * side;
         const y0 = edgeY(x0, bt) + lash * 0.3;
         const dx = (0.014 + k * 0.004) * side;
         const dy = 0.008 + k * 0.008;
-        add(faceStroke(o, (t) => [x0 + dx * (t + 1) * 0.5, y0 + dy * (t + 1) * 0.5 - 0.003 * (1 - t * t)], (t) => 0.0026 * (1 - 0.45 * (t + 1)), L0 + LS * 5, 3, tf), mats.dark);
+        add(faceStroke(o, (t) => [x0 + dx * (t + 1) * 0.5, y0 + dy * (t + 1) * 0.5 - 0.003 * (1 - t * t)], (t) => 0.0026 * (1 - 0.45 * (t + 1)), L0 + LS * 5, 3, tf), line);
       }
     }
   }
@@ -304,7 +320,7 @@ function openEye(g, o, side, E, S, F, look, mood, mats) {
       const k = f - i;
       return [rim[i][0] + (rim[i + 1][0] - rim[i][0]) * k, rim[i][1] + (rim[i + 1][1] - rim[i][1]) * k];
     };
-    add(faceStroke(o, at, () => (lid.rim ? Math.max(lash, 0.0036) : 0.0022), L0 + LS * 6.5, n, tf), mats.dark);
+    add(faceStroke(o, at, () => (lid.rim ? Math.max(lash, 0.0036) : 0.0022), L0 + LS * 6.5, n, tf), line);
   }
   for (const [m, list] of groups) {
     g.add(mesh(list.length > 1 ? merge(list) : list[0].geometry, m, { cast: false }));
@@ -323,17 +339,24 @@ export function buildFeatures(kid, L, F, HC, R) {
   const H = kid.head;
   const girl = F.girl;
   const hi = !!kid.hi;
-  const eyeMat = mat(EYE, { rough: 0.35 });
+  // Lash lines and closed eyes: a warm dark brown, not black
+  const eyeMat = mat(LASH, { rough: 0.35 });
   const colored = F.eyeColor !== EYE_DEFAULT;
   // The default eye colour is nearly black: its iris is drawn as a deep brown, so the pupil still reads
   const irisHex = colored ? F.eyeColor : '#5a3524';
+  const lightHex = '#' + new THREE.Color(irisHex).lerp(new THREE.Color(PUPIL), PROP.eyeColorDim).getHexString();
+  const deepHex = '#' + new THREE.Color(irisHex).lerp(new THREE.Color(PUPIL), PROP.eyeDeep).getHexString();
   const mats = {
     colored,
     white: mat(WHITE_EYE, { rough: 0.35 }),
     // The colour inside the dark bead is that colour deepened toward the bead, so it glows softly instead
     // of reading as a second shape
-    iris: mat('#' + new THREE.Color(irisHex).lerp(new THREE.Color(PUPIL), PROP.eyeColorDim).getHexString(), { rough: 0.3 }),
-    glow: mat('#' + new THREE.Color(irisHex).lerp(new THREE.Color('#ffe9c9'), 0.38).getHexString(), { rough: 0.3 }),
+    iris: mat(lightHex, { rough: 0.3 }),
+    // The eye's body: its colour deepened most of the way to black, so brown eyes are a warm chocolate
+    deep: mat(deepHex, { rough: 0.3 }),
+    // The band between the two
+    mid: mat('#' + new THREE.Color(lightHex).lerp(new THREE.Color(deepHex), 0.52).getHexString(), { rough: 0.3 }),
+    glow: mat('#' + new THREE.Color(irisHex).lerp(new THREE.Color('#ffd9a8'), 0.4).getHexString(), { rough: 0.3 }),
     pupil: mat(PUPIL, { rough: 0.3 }),
     shine: mat('#ffffff', { rough: 0.15 }),
     dark: eyeMat,
@@ -388,11 +411,11 @@ export function buildFeatures(kid, L, F, HC, R) {
       const [mt, my] = BROWS[mood] || [0, 0];
       const [len, t0, t1, arch, tilt, dy] = BROW_STYLE[browStyle] || BROW_STYLE.soft;
       // A brow rides just over the top of its eye, whatever the eye's size and height
-      const bo = { x: PROP.eyeX * side, y: PROP.eyeY + Math.max(E.bt, 0.05) * S + 0.021 + my + dy, z: 0 };
+      const bo = { x: PROP.eyeX * side, y: PROP.eyeY + Math.max(E.bt, 0.05) * S + PROP.browGap + my + dy, z: 0 };
       bo.z = faceZ(bo.x, bo.y);
-      const slope = tilt + mt;
+      const slope = tilt + mt + PROP.browKind;
       const curve = (t) => [len * t * side, arch * (1 - t * t) + slope * len * t];
-      const brow = mesh(faceStroke(bo, curve, (t) => (t0 + (t1 - t0) * (t + 1) * 0.5) * (1 - 0.5 * Math.max(0, Math.abs(t) - 0.8) / 0.2), 0.0025, hi ? 8 : 5), bm, { cast: false });
+      const brow = mesh(faceStroke(bo, curve, (t) => PROP.browBold * (t0 + (t1 - t0) * (t + 1) * 0.5) * (1 - 0.5 * Math.max(0, Math.abs(t) - 0.8) / 0.2), 0.0025, hi ? 8 : 5), bm, { cast: false });
       brow.position.set(HC.x + bo.x, HC.y + bo.y, HC.z + bo.z);
       H.add(brow);
     }
@@ -528,8 +551,8 @@ function makeMouth(F, HC) {
         ? (t) => [0.034 * t, 0.006 - 0.012 * (1 - (2 * Math.abs(t) - 1) ** 2)]
         : F.mouth === 'smirk'
           ? (t) => [0.03 * t, -0.006 * (1 - t * t) + 0.0075 * (t + 1) * (t + 1) - 0.006]
-          : (t) => [0.043 * t, 0.013 - 0.023 * (1 - t * t)];
-    const m = mesh(faceStroke(o, curve, (t) => 0.006 * PROP.mouthBold * (1 - 0.45 * t * t), 0.003, F.mouth === 'cat' ? 16 : 12), mat(lips, { rough: 0.5 }), { cast: false });
+          : (t) => [(SMILE.w * Math.sin(SMILE.th * t)) / Math.sin(SMILE.th), SMILE.top - (SMILE.depth * (Math.cos(SMILE.th * t) - Math.cos(SMILE.th))) / (1 - Math.cos(SMILE.th))];
+    const m = mesh(faceStroke(o, curve, (t) => 0.006 * PROP.mouthBold * (1 - (F.mouth === 'smile' ? 0.28 : 0.45) * t * t), 0.003, F.mouth === 'cat' ? 16 : 12), mat(lips, { rough: 0.5 }), { cast: false });
     m.position.set(HC.x + o.x, HC.y + o.y, HC.z + o.z);
     return m;
   }
