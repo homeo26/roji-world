@@ -7,7 +7,7 @@ import { World, islandSdf, PADS, FUTURE, CAR_SPOT, snowAt } from './world.js';
 import { Station, BUILDERS, makePony } from './stations.js';
 import { makeScooter } from './scooter.js';
 import { BigMap } from './bigmap.js';
-import { installTextureMemory, releaseCanvases, releaseGeometry, warmPlace, warmRoom, warmTotal } from './engine/texmem.js';
+import { installTextureMemory, releaseCanvases, releaseGeometry, warmAhead, warmDone, warmPlace, warmRoom, warmTotal } from './engine/texmem.js';
 import { buildYumYum, buildPlaza } from './places.js';
 import { Kid } from './kid.js';
 import { Car } from './car.js';
@@ -159,6 +159,10 @@ const SKY = new THREE.Color('#a6dde2');
 const INSIDE_NIGHT = new THREE.Color('#3b3560');
 scene.background = SKY.clone();
 scene.fog = new THREE.Fog(SKY.clone(), 42, 120);
+// three.js asks the GPU one question the first time a texture is made, and the answer waits for whatever the
+// GPU is doing. Asked here it comes at once; asked after the next line it waited for the whole reflection map
+// to be made (a second on a slow GPU) while the island could have been built meanwhile.
+renderer.capabilities.getMaxAnisotropy();
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 scene.environmentIntensity = 0.3;
@@ -260,6 +264,17 @@ physics.bounds = (p, r, v, bounce) => {
 
 // Places and interiors from src/engine/manifest.js (modules that are missing are skipped)
 await bootStep(0.3, 'Downloading the town');
+// Each finished place is handed to the GPU while the next one is built (see warmAhead): the GPU used to sit
+// idle until the whole town stood, and then the page waited for it. Where the browser compiles shaders in the
+// background they are only started here; the warm-up before Ready draws the places as before.
+const warmPlaces = () => {
+  if (params.has('nowarmahead')) return;
+  try {
+    warmAhead(scene, camera, spaces.places.map((s) => s.inst.group), { draw: !PARALLEL });
+  } catch (e) {
+    if (DEV) console.warn('warm ahead failed', e); // the warm-up before Ready does it all, as it used to
+  }
+};
 // Rebuilt weekend stops (src/stops/*.js); a stop that is not there yet keeps its old diorama
 const stopMods = {};
 await Promise.allSettled(
@@ -274,10 +289,12 @@ await spaces.load({
   extra: stopInteriors,
   progress: (i, n, title) => {
     releaseCanvases(scene); // the places built so far go to the GPU and their canvases are let go
+    warmPlaces(); // and so do their shaders and meshes, while the next place is being built
     return bootStep(0.32 + (0.5 * i) / n, `Building ${title}`);
   },
 });
 releaseCanvases(scene);
+warmPlaces();
 // Town life modules (see src/engine/life.js)
 const lifeState = () => ({
   playerId,
@@ -343,9 +360,11 @@ for (const [id, [x0, x1, z0, z1]] of Object.entries(STOP_GROUND)) {
   const o = stopMods[id] && byId[id]?.origin;
   if (o) rects.push({ x: o.x + (x0 + x1) / 2, z: o.z + (z0 + z1) / 2, hw: (x1 - x0) / 2 + 0.6, hd: (z1 - z0) / 2 + 0.6 });
 }
+warmPlaces(); // places the GPU was too busy to take while the town was going up
 await bootStep(0.89, 'Planting trees and flowers');
 world.scatterNature(keepOut, rects);
 bakeStatic(world.statics, [], mergeGeometries);
+warmPlaces();
 await bootStep(0.94, 'Waking up Roji and Homama');
 
 // ------------------------------------------------------------------ day and night
@@ -2539,7 +2558,7 @@ if (DEV) boot.log?.push(['programs after precompile', renderer.info.programs.len
 // warm-up in frame() on the start screen (only the first draw here makes the shadow map).
 {
   const total = Math.max(1, warmTotal(scene));
-  let n = 0;
+  let n = warmDone(scene); // the places are already there (warmAhead)
   let more = true;
   scene.updateMatrixWorld(true);
   scene.matrixWorldAutoUpdate = false; // nothing moves until the first frame
