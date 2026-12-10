@@ -97,6 +97,29 @@ function freeArray() {
   this.array = null;
 }
 
+// One shader per material on instanced meshes instead of two. three.js builds a second variant of a material's
+// shader for an instanced mesh that has a colour per instance, and the town used both kinds with the same
+// materials: nine shaders at the start that differed in nothing else, each compiled while loading (and again
+// by any game or room that mixed the two). Every instanced mesh now answers with colours when asked: the same
+// all-white list three.js itself makes at the first setColorAt, made on first use. White times a colour is
+// that colour, so nothing is drawn differently; a mesh the game colours keeps its own list as before.
+const IC = Symbol('instanceColor');
+Object.defineProperty(THREE.InstancedMesh.prototype, 'instanceColor', {
+  configurable: true,
+  get() {
+    if (this[IC] == null && this.instanceMatrix) this[IC] = new THREE.InstancedBufferAttribute(new Float32Array(this.instanceMatrix.count * 3).fill(1), 3);
+    return this[IC] ?? null;
+  },
+  set(v) {
+    this[IC] = v;
+  },
+});
+// Vertex arrays warmAhead already sent to the GPU, before releaseGeometry was asked to free them
+const early = new WeakSet();
+function noteUpload() {
+  early.add(this);
+}
+
 // Free the vertex arrays of the merged static meshes under root once the GPU has them. Returns how many
 // geometries will be freed.
 export function releaseGeometry(root) {
@@ -106,8 +129,9 @@ export function releaseGeometry(root) {
     if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || !g?.userData.baked || g.userData.freed) return;
     if (!g.boundingBox) g.computeBoundingBox();
     if (!g.boundingSphere) g.computeBoundingSphere();
-    for (const a of Object.values(g.attributes)) a.onUpload(freeArray);
-    g.index?.onUpload(freeArray);
+    // (warmAhead may have sent it already: then the copy in the page goes now)
+    for (const a of Object.values(g.attributes)) early.has(a) ? freeArray.call(a) : a.onUpload(freeArray);
+    if (g.index) early.has(g.index) ? freeArray.call(g.index) : g.index.onUpload(freeArray);
     g.userData.freed = true;
     n++;
   });
@@ -152,6 +176,69 @@ export function warmPlace(scene, camera, { shadows = true, max = 24 } = {}) {
   for (const o of batch) done.add(o);
   drawUnits(scene, camera, units, batch, shadows);
   return true;
+}
+
+// How many pieces are already on the GPU (for a progress bar that starts where warmAhead left off)
+export const warmDone = (scene) => warmUnits(scene).reduce((n, o) => n + (uploaded.has(o) ? 1 : 0), 0);
+
+// Warm-up while the town is still being built. Loading used to build the whole town first and only then
+// send it to the GPU: the GPU had nothing to do for the first third of loading, and the page did nothing
+// but wait for it during the rest. warmAhead takes the finished pieces under roots (places, which do not
+// change once built) as soon as they exist. Their shaders are all made first and waited for together, and
+// only then are the pieces drawn, once, into one pixel, without waiting for the result: so the GPU compiles
+// and uploads a place while the page builds the next one. (Drawn the usual way, each new shader waits for
+// every draw before it, and nothing overlaps.) Same shaders, same uploads, same order; only earlier.
+// draw: false starts the shaders and nothing else, for browsers that compile them in the background.
+// Returns how many pieces it took. The warm-up before Ready skips the ones drawn here.
+// A place is only handed over once the GPU has finished the one before (a fence tells, without waiting): on a
+// slow GPU the page would otherwise stand and wait for it at every place, where it could be building. What is
+// skipped here goes with a later call, or with the warm-up before Ready as it always did.
+const ahead = new WeakSet();
+let fence = null;
+function gpuBusy(gl) {
+  if (!fence || !gl.clientWaitSync) return false;
+  if (gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED) return true;
+  gl.deleteSync(fence);
+  fence = null;
+  return false;
+}
+export function warmAhead(scene, camera, roots, { draw = true } = {}) {
+  if (!renderer) return 0;
+  const gl = renderer.getContext();
+  if (draw && gpuBusy(gl)) return 0;
+  const done = draw ? uploaded : ahead;
+  const units = warmUnits(scene);
+  const batch = new Set();
+  for (const o of units) if (!done.has(o) && (roots.includes(o) || roots.includes(o.parent))) batch.add(o);
+  if (!batch.size) return 0;
+  for (const o of batch) done.add(o);
+  // What a draw of these pieces draws: a piece is shown for its draw, the parts inside keep their own switch
+  const drawn = [];
+  const visit = (o) => {
+    if (o.material && (o.isMesh || o.isPoints || o.isLine || o.isSprite)) drawn.push(o);
+    for (const c of o.children) if (c.visible) visit(c);
+  };
+  for (const o of batch) visit(o);
+  // compile() only walks what it is given: hand it the list (the town's lights come from the scene itself)
+  renderer.compile({ traverseVisible() {}, traverse: (f) => drawn.forEach(f) }, camera, scene);
+  if (!draw) {
+    gl.flush(); // start now, not when the page next pauses
+    return batch.size;
+  }
+  for (const p of renderer.info.programs) {
+    p.getUniforms(); // waits for this shader; kept by three.js, so the draw below does not wait again
+    p.getAttributes();
+  }
+  for (const o of drawn) {
+    const g = o.geometry;
+    if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || !g?.userData.baked || g.userData.freed) continue;
+    for (const a of Object.values(g.attributes)) a.onUpload(noteUpload);
+    g.index?.onUpload(noteUpload);
+  }
+  drawUnits(scene, camera, units, batch, false);
+  if (gl.fenceSync) fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  gl.flush();
+  return batch.size;
 }
 
 // Warm a room before anyone goes in, as if they were inside: drawn from a camera in the room, with the room's
