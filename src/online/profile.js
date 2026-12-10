@@ -166,6 +166,20 @@ const markPending = (k) => {
 };
 export const watchOffline = () => watchWrites(activeRoom() ? markPending : null);
 
+// Progress a place reads once, when it is built, and later writes back from what it remembers. The game
+// cannot re-read such a value in place, so a switch of progress where one of them differs restarts the
+// page, as every switch used to. The list is empty: the places that kept such values (the football
+// scores, the letter in the harbour bottle, the hospital's cured patients, the sunroom plants, the cinema
+// scares) now read them again on the 'roji-progress' event. A new place that cannot do that goes here:
+// { keys: [...] }, or { interior: id, keys: [...] } for values kept only once that interior is built.
+// built(id): that interior has been built. Returns the values as one string.
+const BUILT_ONCE = [];
+export function builtOnce(built = () => true) {
+  const out = [];
+  for (const g of BUILT_ONCE) if (!g.interior || built(g.interior)) for (const k of g.keys) out.push(raw.get(k));
+  return JSON.stringify(out);
+}
+
 // At start-up, before the game reads its progress: the progress in use when the game was last closed stays,
 // except that a link to another room starts from the device's own. Returns the code of the room whose
 // progress is loaded, or null.
@@ -177,7 +191,7 @@ export function bootProfile(urlRoom) {
   return activeRoom();
 }
 
-// After a reload into or out of a room: { code, show, msg } once
+// After a reload into or out of a room (only when the switch could not be made in place): { code, show, msg } once
 const GO = 'rojiol-go';
 export function setGo(v) {
   try {

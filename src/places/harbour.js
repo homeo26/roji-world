@@ -432,6 +432,8 @@ export default {
     add(bottleHolder, SPOT.bottle.x, SEA, SPOT.bottle.z);
     dyn(bottleHolder);
     const bottleState = { here: true, back: 0, note: api.load('note', 0) % NOTES.length };
+    // Another progress was loaded under the game (a Play together room opened or closed): its own letter
+    window.addEventListener('roji-progress', () => (bottleState.note = api.load('note', 0) % NOTES.length));
 
     // ------------------------------------------------ gulls
     const perches = [];

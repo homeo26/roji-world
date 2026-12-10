@@ -533,12 +533,17 @@ export function buildSunroom(R) {
       if (!R.is('read')) rain.visible = false;
     }
   });
-  R.onEnter(() => {
-    st.rain = Math.random() < 0.35;
+  const readPlants = () => {
     const gr = api.load('plants', [0, 0, 0]);
     plants.forEach((p, i) => p.set(gr[i] || 0));
     for (let i = 0; i < 3; i++) growth[i] = gr[i] || 0;
+  };
+  R.onEnter(() => {
+    st.rain = Math.random() < 0.35;
+    readPlants();
   });
+  // Another progress was loaded under the game (a Play together room opened or closed): its own plants
+  window.addEventListener('roji-progress', readPlants);
   R.onExit(() => {
     rain.visible = false;
     dot.visible = dotGlow.visible = beam.visible = false;

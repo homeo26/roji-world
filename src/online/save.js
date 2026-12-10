@@ -313,6 +313,19 @@ export class RoomSave {
     });
   }
 
+  // The listener was refused in passing and the room turned out to be fine (src/online/net.js checked):
+  // listen again and send what waits
+  resume() {
+    if (this.stopped) return;
+    this.unsub?.();
+    this.unsub = onValue(
+      ref(this.db, this.path),
+      (snap) => this.remote(snap.val() || {}),
+      (e) => this.h.onError?.(e),
+    );
+    if (this.dirty.size) this.schedule();
+  }
+
   // Stop syncing. flush: send what is left first (up to a few seconds). Returns the keys to keep on this
   // device for next time (not in the database).
   async stop(flush = true) {

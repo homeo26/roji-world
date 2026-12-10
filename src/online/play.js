@@ -3,7 +3,7 @@ import { OnlineUI, loadCss } from './ui.js';
 import { Remote, cleanState, cleanLook, lookString, POSES } from './remote.js';
 import { CODE_RE } from './codes.js';
 import { Together } from './together.js';
-import { savedRoom, rememberRoom, forgetRoom, activeRoom, useSolo, setGo } from './profile.js';
+import { savedRoom, rememberRoom, forgetRoom, activeRoom, useSolo, setGo, watchOffline, pendingKeys, builtOnce } from './profile.js';
 import { chooseHook } from '../engine/choose.js';
 import { stepWalker, stepVertical, tryJump, faceTo, airOf, RADIUS } from '../engine/movement.js';
 import { damp, clamp } from '../util.js';
@@ -16,10 +16,14 @@ import { damp, clamp } from '../util.js';
 // and asks it about the partner: live() (a person moves the other kid), leading()/following() (hands),
 // carTaken()/carLabel() (the other player is driving), pressed(hotspot), hands(), arena(id, on).
 // The room has two seats (Roji and Homama) that stay with their players; its progress is saved in the room
-// (src/online/save.js). Going into a room or out of it reloads the page, so every place starts again from
-// the right progress (src/online/profile.js keeps the two apart). Shared moments are events:
+// (src/online/save.js). Going into a room or out of it swaps the progress where the player stands: the
+// storage switches (src/online/profile.js keeps the two apart) and the game reads it again (intoRoom,
+// outTo); the page only starts again when that cannot be done safely (reread). Shared moments are events:
 // hands-ask/yes/no/off, act/act-join/act-no/act-end (an activity for two), seat-freed and room-deleted;
 // minigames played together are src/online/together.js (g- events and g/<uid>).
+// Nothing here moves the player or changes what they are doing without their own tap: joining leaves them
+// where they stand (the chip says where the other is and has a button to go there), the other player's
+// kid is taken over only between activities, and invitations wait as a card that runs out by itself.
 
 // How the invitations name the buildings ("Roji went into the cinema")
 const PLACE_NAMES = {
@@ -38,9 +42,12 @@ const PLACE_NAMES = {
   boardgames: 'the board games café',
   drawing: 'the drawing studio',
 };
+// The game's windows: while one is up, an invitation waits out of sight
+const PANELS = ['journal', 'wardrobe', 'notes', 'games-menu', 'help', 'online'];
 const SEND_MOVING = 1000 / 12;
 const SEND_STILL = 1000;
 const HOLD_GAP = 0.72;
+const OFFLINE_SOLO = 6000; // ms without a connection before the other kid walks along as the computer partner
 const LOOKS_KEY = 'roji-weekends-looks-v1';
 const otherId = (id) => (id === 'roji' ? 'homama' : 'roji');
 const r2 = (v) => Math.round(v * 100) / 100;
@@ -58,6 +65,16 @@ async function waitFor(cond, ms) {
   }
   return true;
 }
+// What just happened to the room, said once where the player stands
+const OUT_MSG = {
+  left: (g) => `You left room <b>${g.code}</b>. It stays saved: open Play together to carry on.`,
+  solo: () => 'Playing on your own. Your room stays saved for later.',
+  forgot: (g) => `Room ${g.code} is forgotten on this device.`,
+  gone: (g) => `Room ${g.code} is deleted. Back to your own journey on this device.`,
+  deleted: (g) => `${esc(g.name)} deleted room ${g.code}. Back to your own journey on this device.`,
+  freed: (g) => `${esc(g.name)} freed your seat in room ${g.code}. Back to your own journey. To take the seat again, join with the code.`,
+  lost: (g) => `Room ${g.code} is not open to this device any more: it was deleted, or your seat went to another phone. Back to your own journey.`,
+};
 // This page's address with (or without) the room
 function urlFor(code) {
   const url = new URL(location.href);
@@ -92,6 +109,7 @@ class Online {
       onContinue: () => this.join(activeRoom() || savedRoom()?.code),
       onLeave: () => this.leave(),
       onChip: () => this.openDialog(),
+      onGo: () => this.goToOther(),
       onDelete: () => this.deleteRoom(),
       onFree: () => this.freeSeat(),
       onGoogle: () => this.google(),
@@ -171,7 +189,8 @@ class Online {
 
   // ---------------------------------------------------------------- the window
   // join: a room code to go into; show: 'room' opens the room window once in; msg: what just happened
-  async open({ join = null, show = null, msg = null } = {}) {
+  // again: a quiet new try at the start (src/main.js openOnline)
+  async open({ join = null, show = null, msg = null, again = false } = {}) {
     await loadCss();
     this.getNet().catch(() => {}); // start downloading while the window is up
     if (join && !this.room) {
@@ -179,7 +198,7 @@ class Online {
         this.ui.show('busy', { busy: `Opening room ${join}` });
         this.ui.open();
       }
-      await this.join(join, { show, msg });
+      await this.join(join, { show, msg, quiet: again });
       return;
     }
     this.openDialog();
@@ -234,19 +253,27 @@ class Online {
     if (this.busy || this.room) return;
     this.busy = true;
     this.ui.show('busy', { busy: 'Making a room' });
+    this.slow();
+    let code = null;
     try {
       const net = await this.getNet();
-      const code = await net.create(who);
+      code = await net.create(who);
       rememberRoom(code, who);
-      await this.reloadInto(code, who, { show: 'room', msg: 'new' });
+      const r = { seat: who, other: null, otherState: null };
+      if (await this.intoRoom(code, r, { show: 'room', msg: 'new' })) this.welcome(code, r, 'room', 'new');
     } catch (e) {
-      this.busy = false;
+      await this.net?.leave().catch(() => {});
+      if (code && activeRoom() === code) this.outTo({ msg: 'solo', quiet: true }, null); // the room was made but did not start: its progress goes back aside
       this.fail(e);
+    } finally {
+      clearTimeout(this.slowT);
+      this.busy = false;
     }
   }
 
   // Into a room: our seat if we have one, else the free one
-  async join(raw, { show = null, msg = null } = {}) {
+  // quiet: a try in the background (retry): nothing is shown unless it works
+  async join(raw, { show = null, msg = null, quiet = false } = {}) {
     const code = String(raw || '')
       .toUpperCase()
       .replace(/[^A-Z0-9]/g, '');
@@ -256,58 +283,138 @@ class Online {
     }
     if (this.busy || this.room) return;
     this.busy = true;
-    if (!show) this.ui.show('busy', { busy: `Joining room ${code}` });
+    clearTimeout(this.retryT);
+    if (!quiet) {
+      if (!show) this.ui.show('busy', { busy: `Joining room ${code}` });
+      if (!this.ui.isOpen) this.toast(`Joining room <b>${code}</b>...`, 2600);
+      this.slow();
+    }
     try {
       const net = await this.getNet();
       const saved = savedRoom();
       const r = await net.join(code, saved?.code === code ? saved.seat : this.h.playerId());
       rememberRoom(code, r.seat);
-      if (activeRoom() !== code) {
-        // The page starts again with the room's progress
-        await this.reloadInto(code, r.seat, { show, msg: r.otherState ? 'together' : 'in' });
-        return;
-      }
-      this.h.becomePlayer(r.seat);
-      this.h.savePlayer(r.seat);
-      await this.startSave(code);
-      this.enterRoom(code, r.seat, r);
-      const name = esc(this.name());
-      if (show === 'room') this.ui.show('room', this.roomView(msg === 'new' ? { msg: `Your room is ready and saved. Send the code to ${name}.`, msgKind: 'good', keepMsg: true } : {}));
-      else this.ui.close();
-      if (r.otherState) this.toast(`You are in room ${code}. Finding ${name}...`, 2600);
-      else if (msg !== 'new') this.toast(`You are in room <b>${code}</b>. ${name} is not here right now: ${name} walks with you, and everything you do is saved in the room.`, 4600);
+      if (await this.intoRoom(code, r, { show, msg: msg || (r.otherState ? 'together' : 'in') })) this.welcome(code, r, show, quiet ? 'back' : msg);
     } catch (e) {
       await this.net?.leave().catch(() => {});
+      const open = this.ui.isOpen; // asked from the window: answer there. Otherwise a line on the screen: no window opens by itself
       if (e?.code === 'full' && (activeRoom() === code || savedRoom()?.code === code)) {
         // Our own room refused us: deleted, or the seat went to another device
         this.ui.show('start', this.startView({ msg: `We could not get back into room ${code}: it was deleted, or your seat went to another phone. If you kept your seat with Google, sign in with Google and continue. Otherwise ask the other player to free your seat, or forget this room.`, msgKind: 'bad', failed: 'full' }));
+        if (!open && !quiet) this.toast(`We could not get back into room ${code}. Open Play together to see what you can do.`, 5200);
       } else if (activeRoom() === code) {
         // The room's progress stays loaded: what happens here goes to the room next time
-        this.ui.show('start', this.startView({ msg: `We could not reach room ${code}. You can keep playing: what you do now is kept for the room and goes to it next time you are online.`, msgKind: 'bad', failed: 'offline' }));
-        this.toast(`We could not reach room ${code}. Keep playing: it is kept for next time.`, 4200);
-      } else this.fail(e, { code });
-      if (!this.ui.isOpen) this.ui.open();
+        this.ui.show('start', this.startView({ msg: `We could not reach room ${code}. You can keep playing: what you do now is kept for the room and goes to it when the room is back. We keep trying.`, msgKind: 'bad', failed: 'offline' }));
+        if (!open && !quiet) this.toast(`We could not reach room ${code}. Keep playing: what you do is kept for the room, and we keep trying.`, 4600);
+        this.retry(code);
+      } else {
+        this.fail(e, { code });
+        if (!open && !quiet) this.toast(this.ui.data?.msg || '', 5200);
+      }
     } finally {
+      clearTimeout(this.slowT);
       this.busy = false;
     }
   }
 
-  // The device's own progress goes aside and the page starts again inside the room
-  async reloadInto(code, seat, go) {
-    this.ui.show('busy', { busy: `Opening room ${code}` });
-    const server = await timeout(this.net.readSave(code), 15000, 'save');
-    this.saveMod.enterProfile(code, server);
-    this.h.savePlayer(seat);
-    setGo({ join: code, ...go });
-    await this.net.leave();
-    this.h.reloadPage(urlFor(code));
+  // A wait that goes on: say so, and what the player can do
+  slow() {
+    clearTimeout(this.slowT);
+    this.slowT = setTimeout(() => this.ui.view === 'busy' && this.ui.msg('Still trying. On a slow connection this can take up to a minute. You can close this window and keep playing: it carries on.', 'info'), 9000);
   }
 
-  // Out of the room: the page starts again with the device's own progress
-  outTo(go, keep) {
+  // The room's progress is loaded but the room could not be reached: try again by ourselves, quietly, in a
+  // while and when the device says it is online again
+  retry(code) {
+    clearTimeout(this.retryT);
+    const again = () => !this.room && !this.busy && activeRoom() === code && this.join(code, { quiet: true });
+    this.retryT = setTimeout(again, 20000);
+    if (!this.onOnline) window.addEventListener('online', (this.onOnline = () => setTimeout(() => this.retryNow?.(), 1500)));
+    this.retryNow = again;
+  }
+
+  // We are in the room now: say so
+  welcome(code, r, show, msg) {
+    const name = esc(this.name());
+    clearTimeout(this.slowT);
+    this.retryNow = null;
+    if (msg === 'back') {
+      if (this.ui.isOpen && this.ui.view === 'start') this.ui.show('room', this.roomView());
+      return this.toast(`Back in room <b>${code}</b>.`, 2600);
+    }
+    if (show === 'room') this.ui.show('room', this.roomView(msg === 'new' ? { msg: `Your room is ready and saved. Send the code to ${name}.`, msgKind: 'good', keepMsg: true } : {}));
+    else this.ui.close();
+    if (r.otherState) this.toast(`You are in room <b>${code}</b>. Finding ${name}...`, 2600);
+    else if (msg !== 'new') this.toast(`You are in room <b>${code}</b>. ${name} is not here right now: ${name} walks with you, and everything you do is saved in the room.`, 4600);
+  }
+
+  builtOnce() {
+    return builtOnce((id) => !!this.h.spaces.interiors[id]?.space);
+  }
+
+  // The storage holds another progress now (the room's, or the device's own again) and is whole: the game
+  // reads it again where the player stands. before: builtOnce() from before the switch. Returns false when
+  // that is not safe (a place remembers a value that is different now, or the reading failed): the caller
+  // starts the page again from the storage, as every switch used to.
+  reread(before) {
+    if (before !== this.builtOnce()) return false;
+    try {
+      this.h.reloadProgress(null);
+      return true;
+    } catch (e) {
+      console.warn('online progress:', e?.message);
+      return false;
+    }
+  }
+
+  // We have our seat in room CODE (r: what net.join returned). Its progress comes in where the player
+  // stands (the device's own goes aside), then the room starts. Returns false when the page starts again
+  // inside the room instead.
+  async intoRoom(code, r, go) {
+    if (activeRoom() !== code) {
+      const server = await timeout(this.net.readSave(code), 15000, 'save');
+      const before = this.builtOnce();
+      this.saveMod.enterProfile(code, server);
+      watchOffline(); // until the save starts, what changes waits for the room
+      this.h.savePlayer(r.seat);
+      this.h.becomePlayer(r.seat);
+      if (!this.reread(before)) {
+        setGo({ join: code, ...go });
+        await this.net.leave().catch(() => {});
+        this.h.reloadPage(urlFor(code));
+        return false;
+      }
+    } else {
+      this.h.becomePlayer(r.seat);
+      this.h.savePlayer(r.seat);
+    }
+    await this.startSave(code);
+    this.enterRoom(code, r.seat, r);
+    return true;
+  }
+
+  // Out of the room: the device's own progress comes back where the player stands. keep: the room's keys to
+  // hold on this device for next time (see useSolo); forget: the room is gone, drop it from this device.
+  // Says what happened (go.msg) once, in the window when it is open and as a line on the screen otherwise.
+  outTo(go, keep, forget = null) {
+    const before = this.builtOnce();
+    if (keep && !forget) for (const k of pendingKeys()) keep.add(k); // changed while the room was closing
     useSolo(keep);
-    setGo(go);
-    this.h.reloadPage(urlFor(null));
+    clearTimeout(this.retryT);
+    this.retryNow = null;
+    if (forget) forgetRoom(forget);
+    watchOffline();
+    if (!this.reread(before)) {
+      setGo(go);
+      this.h.reloadPage(urlFor(null));
+      return false;
+    }
+    history.replaceState(null, '', urlFor(null));
+    const text = OUT_MSG[go.msg]?.(go) || '';
+    if (go.quiet) return true;
+    if (this.ui.isOpen) this.ui.show('start', this.startView({ msg: text, msgKind: ['deleted', 'freed', 'lost'].includes(go.msg) ? 'info' : 'good' }));
+    else this.toast(text, 6400);
+    return true;
   }
 
   async startSave(code) {
@@ -323,16 +430,18 @@ class Online {
     }
   }
 
-  // A refusal means the room went or our seat did: the room's own listener says which (onClosed)
+  // A refusal can be a passing thing, or the room went, or our seat did: the room is asked (net.check),
+  // and the save starts again when the room is still ours (onHealed)
   saveError(e) {
-    if (!this.deleting && !/permission/i.test(`${e?.code} ${e?.message}`)) console.warn('room save:', e?.code || e?.message);
+    if (this.deleting) return;
+    if (/permission/i.test(`${e?.code} ${e?.message}`)) this.net?.check('denied');
+    else console.warn('room save:', e?.code || e?.message);
   }
 
   enterRoom(code, seat, r) {
     this.room = { code, seat };
     this.otherUid = r.other || null;
     this.otherHere = !!r.otherState;
-    this.arriving = !!r.otherState; // the other player is here already: start beside them
     this.sent = null;
     this.lastSeen = null;
     this.closedWhy = null;
@@ -346,6 +455,19 @@ class Online {
       onClosed: (why) => this.onClosed(why),
       onConnection: (on) => {
         if (on) this.sent = null; // the server dropped our state while we were away: send all of it
+        this.offAt = on ? 0 : performance.now();
+        if (on && this.offSaid) this.toast(`Back in room <b>${this.room.code}</b>.`, 2400);
+        this.offSaid = false;
+        this.updateChip();
+      },
+      // A read was refused: the room is being asked (the chip says so), nothing else changes
+      onTrouble: (on) => {
+        this.trouble = on;
+        this.updateChip();
+      },
+      onHealed: () => {
+        this.sent = null;
+        this.save?.resume();
         this.updateChip();
       },
       onUser: () => {
@@ -362,7 +484,9 @@ class Online {
     this.room = null;
     this.otherUid = null;
     this.otherHere = false;
-    this.arriving = false;
+    this.trouble = false;
+    this.offAt = 0;
+    this.offSaid = false;
     this.h.activities.hook = null;
     this.joining = this.out = this.joined = null;
     this.games.leaveRoom();
@@ -383,6 +507,7 @@ class Online {
     const keep = await this.save?.stop(true);
     this.save = null;
     await this.net.leave();
+    this.ui.close();
     this.outTo({ msg: 'left', code }, keep);
   }
 
@@ -396,27 +521,27 @@ class Online {
   forget() {
     const r = savedRoom() || (activeRoom() && { code: activeRoom() });
     if (!r) return;
-    const loaded = activeRoom() === r.code;
-    if (loaded) useSolo(new Set());
+    if (activeRoom() === r.code) return this.outTo({ msg: 'forgot', code: r.code }, new Set(), r.code);
     forgetRoom(r.code);
-    if (loaded) return this.outTo({ msg: 'forgot', code: r.code }, new Set());
     this.ui.show('start', this.startView({ msg: `Room ${r.code} is forgotten on this device.`, msgKind: 'good' }));
   }
 
-  // The room is gone, or our seat went to another device
+  // The room is gone, or our seat went to another device: src/online/net.js asked the room again before
+  // saying so. The player is told once, where they stand, with their own progress back. The room is
+  // forgotten on this device only when the other player said they deleted it; otherwise it stays saved,
+  // with what was not sent yet, for another try.
   async onClosed(why) {
     if (!this.room) return;
     const code = this.room.code;
     const name = this.name();
-    const reason = this.closedWhy || why;
+    const reason = this.closedWhy === 'deleted' || this.closedWhy === 'freed' ? this.closedWhy : 'lost';
     this.goSolo(null);
     this.exitRoom();
-    await this.save?.stop(false);
+    const keep = await this.save?.stop(false);
     this.save = null;
     this.net.leave();
-    useSolo(new Set());
-    forgetRoom(code);
-    this.outTo({ msg: reason === 'deleted' ? 'deleted' : 'lost', code, name }, new Set());
+    if (reason === 'deleted') this.outTo({ msg: 'deleted', code, name }, new Set(), code);
+    else this.outTo({ msg: reason, code, name }, keep || null);
   }
 
   // Free the other seat (their phone is lost): they come back with the code
@@ -457,9 +582,8 @@ class Online {
     this.exitRoom();
     await this.save?.stop(false);
     this.save = null;
-    useSolo(new Set());
-    forgetRoom(code);
-    this.outTo({ msg: 'gone', code }, new Set());
+    this.deleting = false;
+    this.outTo({ msg: 'gone', code }, new Set(), code);
   }
 
   // Keep the seat on any device: link this player to their Google account
@@ -494,6 +618,11 @@ class Online {
       // The other player left or lost the connection: the computer partner walks again
       const was = this.otherHere;
       this.otherHere = false;
+      if (!this.isLive && this.remote) {
+        this.remote = null; // they went before taking their kid over (liveWaits)
+        this.remoteLook = null;
+      }
+      this.liveWaits = false;
       if (this.isLive) {
         const name = this.name();
         this.goSolo(`${name} left the room. ${name} walks with you again.`);
@@ -520,12 +649,17 @@ class Online {
       }
     }
     this.remote.push(s);
-    if (!this.isLive) this.goLive();
-    if (this.arriving) this.arrive(s);
+    if (!this.isLive) {
+      // Sitting or dancing with the computer partner: that is not cut short. The other player takes their
+      // kid over when it ends (tick).
+      if (this.h.activities.active) this.liveWaits = true;
+      else this.goLive();
+    }
   }
 
   goLive() {
     this.isLive = true;
+    this.liveWaits = false;
     const g = this.h.game;
     if (this.h.activities.active) this.h.activities.end(true);
     if (this.h.holding()) this.h.setHolding(false);
@@ -545,6 +679,7 @@ class Online {
       return;
     }
     this.isLive = false;
+    this.liveWaits = false;
     const h = this.h;
     if (this.holdRole) this.letGo(false);
     if (h.mount()?.ride) h.dismount();
@@ -573,19 +708,6 @@ class Online {
     if (msg) this.toast(msg, 3600);
     this.refreshRoomView();
     this.updateChip();
-  }
-
-  // The first look at the other player when they were here already: go to the same place, beside them
-  async arrive(s) {
-    this.arriving = false;
-    const ok = await this.goToSpace(s.space);
-    const cur = this.remote?.cur || s;
-    const O = ok && this.remote?.origin(cur.space);
-    if (!O) return;
-    const side = leftOf(cur.yaw, 0.9);
-    this.h.placePlayer(O.x + cur.x + side.x, O.z + cur.z + side.z);
-    this.h.fx.poof(this.h.actors[this.h.playerId()].pos);
-    this.toast(`Here you are, together with <b>${esc(this.name())}</b>!`, 3000);
   }
 
   async goToSpace(space) {
@@ -662,9 +784,13 @@ class Online {
         break;
       case 'room-deleted':
         this.closedWhy = 'deleted'; // the room goes in a moment
+        this.net.expected = true;
         break;
       case 'seat-freed':
-        if (d.seat === this.room.seat) this.closedWhy = 'freed';
+        if (d.seat === this.room.seat) {
+          this.closedWhy = 'freed';
+          this.net.expected = true;
+        }
         break;
     }
   }
@@ -1023,12 +1149,13 @@ class Online {
       this.mySpace = space;
       this.lastHot = null; // a door was the last thing pressed, not an activity
     }
-    if (this.remote) {
+    if (this.remote && this.isLive) {
       this.remote.update(dt, t);
       this.watchRemote();
     }
     this.checkHands(dt);
     this.games.frame();
+    this.tick();
     if ((this.chipT = (this.chipT || 0) + dt) > 0.5) {
       this.chipT = 0;
       this.updateChip();
@@ -1037,12 +1164,76 @@ class Online {
 
   late() {
     if (!this.room) return;
-    this.remote?.late();
+    if (this.isLive) this.remote?.late();
     this.send();
   }
 
   background() {
-    if (this.room) this.send();
+    if (!this.room) return;
+    this.tick();
+    this.send();
+  }
+
+  // In the town and while a minigame owns the screen
+  tick() {
+    const h = this.h;
+    // No connection for a while: said once. The player keeps playing where they are, the other kid walks
+    // along as the computer partner, and the room comes back by itself (onConnection).
+    if (this.offAt && !this.offSaid && performance.now() - this.offAt > OFFLINE_SOLO) {
+      this.offSaid = true;
+      const name = esc(this.name());
+      if (this.isLive) this.goSolo(null);
+      this.toast(`The connection dropped. Keep playing: ${name} walks with you, and the room comes back by itself.`, 4600);
+    }
+    if (this.liveWaits && !this.isLive && this.remote && !h.activities.active) this.goLive();
+    // An invitation waits, out of sight, while a window or a game without a place for it is up
+    if (this.ui.inviteKey()) this.ui.holdInvite(PANELS.some((id) => document.getElementById(id)?.classList.contains('hidden') === false), h.arenaActive());
+  }
+
+  // Where the other player is when they are not beside us: { text, go, label } or null. go: what one tap on
+  // the chip's button does.
+  whereOther() {
+    const s = this.remote?.cur;
+    if (!this.isLive || !s || !this.remote.fresh) return null;
+    const name = this.name();
+    const g = this.games.pg;
+    if (g?.game && this.games.sess?.sid !== g.sid) {
+      const inv = this.games.kept?.sid === g.sid && this.games.kept.mode === 'watch' ? this.games.kept : null;
+      return { text: `${name} is playing ${this.h.gameTitle(g.game)}`, label: 'Watch', go: inv && !this.h.arenaActive() ? () => this.games.rejoin(inv) : null };
+    }
+    if (s.space === this.h.spaceId()) {
+      // Both outside, far apart
+      const at = s.space === 'town' && !this.holdRole && this.remote.netPos();
+      return at && at.distanceTo(this.h.actors[this.h.playerId()].pos) > 45 ? { text: `${name} is across town`, label: 'Go', go: () => this.goBeside() } : null;
+    }
+    const rec = this.h.spaces.interiors[s.space];
+    if (s.space !== 'town' && !rec) return null;
+    return { text: s.space === 'town' ? `${name} is outside` : `${name} is in ${PLACE_NAMES[s.space] || rec.def.title || 'a building'}`, label: 'Go', go: () => this.goBeside() };
+  }
+
+  goToOther() {
+    this.whereOther()?.go?.();
+  }
+
+  // To the place where the other player is, at their side
+  async goBeside() {
+    const h = this.h;
+    const s = this.remote?.cur;
+    if (!s || this.going || h.arenaActive()) return;
+    this.going = true;
+    try {
+      if (this.holdRole) this.letGo(true);
+      if (h.activities.active) h.activities.end();
+      if (!(await this.goToSpace(s.space))) return this.toast('That is somewhere we cannot go just now.', 2200);
+      const cur = this.remote?.cur;
+      const O = cur && cur.space === h.spaceId() && this.remote.origin(cur.space);
+      if (!O) return;
+      const side = leftOf(cur.yaw, 0.9);
+      h.placePlayer(O.x + cur.x + side.x, O.z + cur.z + side.z);
+      this.ui.clearInvite('space');
+    } finally {
+      this.going = false;
+    }
   }
 
   // What the other player just did that this player may want to join
@@ -1158,10 +1349,12 @@ class Online {
     const name = this.name();
     const rid = this.remoteId();
     const code = this.room.code;
-    if (!this.net?.connected) return this.ui.chip(true, 'wait', 'Connecting...', null);
+    if (!this.net?.connected || this.trouble) return this.ui.chip(true, 'wait', 'Reconnecting...', null);
     if (!this.otherUid) return this.ui.chip(true, 'wait', `Room ${code}: waiting for ${name}`, null);
-    if (!this.isLive) return this.otherHere ? this.ui.chip(true, 'wait', `${name} is joining...`, rid) : this.ui.chip(true, 'off', `Room ${code}: ${name} is not here`, rid);
-    if (!this.remote?.fresh) return this.ui.chip(true, 'off', `${name} is away`, rid);
+    if (!this.isLive) return this.otherHere ? this.ui.chip(true, 'wait', this.liveWaits ? `${name} is here, waiting for you` : `${name} is joining...`, rid) : this.ui.chip(true, 'off', `Room ${code}: ${name} is not here`, rid);
+    if (!this.remote?.fresh) return this.remote?.cur ? this.ui.chip(true, 'off', `${name} is away`, rid) : this.ui.chip(true, 'wait', `${name} is joining...`, rid);
+    const w = this.whereOther();
+    if (w) return this.ui.chip(true, 'live', w.text, rid, w.go ? w.label : null);
     this.ui.chip(true, 'live', `Playing with ${name}`, rid);
   }
 

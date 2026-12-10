@@ -490,6 +490,9 @@ body.night-time #minimap {
 }
 
 /* ---------------------------------------------------------------- intro */
+/* The start screen is two moments in one card (index.html). First only waiting: the bar, what is happening
+   and a tip. Then, when the game is ready (body gets boot-done), the choice of who to play. Both moments sit
+   in the same grid cell, so the card keeps its size and nothing jumps when one replaces the other. */
 #intro {
   position: fixed;
   inset: 0;
@@ -506,22 +509,26 @@ body.night-time #minimap {
 .intro-card {
   width: min(560px, 100%);
   text-align: center;
-  padding: 34px 34px 28px;
+  padding: 30px 34px 26px;
   background: color-mix(in srgb, var(--paper) 92%, transparent);
   border-radius: 32px;
   box-shadow: 0 30px 80px rgba(52, 40, 70, 0.3);
+}
+/* The blur only shows over the town, which is there from the ready moment; before that it would be
+   redone for nothing on every step of the little animations */
+body.boot-done .intro-card {
   backdrop-filter: blur(6px);
-  animation: rise 0.9s cubic-bezier(0.2, 1.2, 0.4, 1) both;
 }
 .intro-eyebrow {
   font-size: 0.85rem;
+  line-height: 1.2rem;
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: #8f7a92;
 }
 .intro-card h1 {
-  margin: 8px 0 10px;
+  margin: 8px 0 16px;
   font-size: clamp(2.6rem, 8vw, 4rem);
   line-height: 1;
   letter-spacing: -0.01em;
@@ -530,71 +537,325 @@ body.night-time #minimap {
 .intro-card h1 span {
   color: var(--ink);
 }
-.intro-card p {
-  margin: 0 auto 22px;
-  max-width: 40ch;
-  color: var(--ink-soft);
-  font-size: 1.08rem;
-  line-height: 1.45;
+.intro-stage {
+  display: grid;
 }
-/* The start button doubles as the loading bar until the island is ready */
-#start.is-loading {
-  position: relative;
-  overflow: hidden;
-  isolation: isolate;
-  min-width: 13.5em;
-  justify-content: center;
-  background: color-mix(in srgb, var(--rose) 16%, var(--paper-2));
-  color: var(--ink);
-  box-shadow: inset 0 -4px 0 rgba(0, 0, 0, 0.08);
-  cursor: progress;
+.intro-load,
+.intro-ready {
+  grid-area: 1 / 1;
+  min-width: 0;
+  transition: opacity 0.3s ease, transform 0.3s ease, visibility 0s linear 0.3s;
+}
+.intro-load {
+  align-self: center;
+  justify-self: center;
+  width: min(420px, 100%);
+}
+.intro-ready {
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(10px) scale(0.98);
+}
+body.boot-done .intro-load {
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-8px);
+}
+body.boot-done .intro-ready {
+  opacity: 1;
+  visibility: visible;
   transform: none;
-  filter: none;
+  transition-delay: 0s;
 }
-#start .start-fill {
-  display: none;
+/* The little animations stop where they are once the loading parts leave, and on a failed load */
+body.boot-done .intro-load *,
+body.boot-done .intro-load *::after,
+#intro.is-failed .intro-load *,
+#intro.is-failed .intro-load *::after {
+  animation-play-state: paused;
 }
-#start.is-loading .start-fill {
-  display: block;
+/* ?play and reloads into a room skip the choice: the card fades out as it stands */
+#intro.skip .intro-ready {
+  opacity: 0;
+  visibility: hidden;
+  transition: none;
+}
+body.boot-done #intro.skip .intro-load {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+}
+
+/* First moment. Everything that moves here is a CSS animation of transform or opacity, so it costs the
+   page nothing while the game is being built and keeps going while the page is busy. --p is the percent
+   (the boot script in index.html sets it on #intro). */
+.load-scene {
+  position: relative;
+  height: 4.1em; /* the walkers set the scale: 1em is a tenth of a walker's 24 by 34 drawing */
+  margin: 0 4px;
+  font-size: 16px;
+}
+.load-walk {
   position: absolute;
-  inset: 0 auto 0 0;
-  z-index: -1;
-  width: var(--p, 0%);
-  min-width: 1.6em;
+  inset: 0 5.1em 0 0;
+  transform: translateX(calc(var(--p, 0) * 1%));
+  transition: transform 0.5s cubic-bezier(0.3, 0.6, 0.3, 1);
+}
+.walker {
+  position: absolute;
+  bottom: -2px;
+  width: 2.4em;
+  height: 3.4em;
+}
+.walker svg {
+  position: absolute;
+  inset: 0 0 auto 0;
+  width: 2.4em;
+  height: 2.7em;
+}
+.walker .leg {
+  position: absolute;
+  left: 0.76em;
+  top: 2.36em;
+  width: 0.34em;
+  height: 0.74em;
+  border-radius: 0.17em;
+  background: #f8dccb;
+  transform-origin: 50% 0;
+}
+.walker .leg-b {
+  left: 1.3em;
+}
+.walker .leg::after {
+  content: '';
+  position: absolute;
+  left: -0.1em;
+  top: 0.54em;
+  width: 0.58em;
+  height: 0.38em;
+  border-radius: 0.19em;
+  background: #fff;
+  box-shadow: 0 0 0 0.5px #d9c7cf;
+}
+.walker-roji {
+  left: 0;
+  transform-origin: 50% 100%;
+  animation: walk-bob 0.26s ease-in-out infinite alternate;
+}
+.walker-roji .leg {
+  animation: walk-step 0.52s ease-in-out infinite alternate;
+}
+.walker-roji .leg-b {
+  animation-direction: alternate-reverse;
+}
+.walker-homama {
+  right: 0;
+  transform-origin: 50% 100%;
+  animation: walk-wait 1.5s ease-in-out infinite alternate;
+}
+.walker-homama .leg {
+  background: #3b4a6b;
+}
+.load-heart {
+  position: absolute;
+  right: 0.6em;
+  top: -0.5em;
+  width: 1.2em;
+  height: 1.2em;
+  animation: load-heart 1.2s ease-in-out infinite;
+}
+@keyframes walk-step {
+  from {
+    transform: rotate(-26deg);
+  }
+  to {
+    transform: rotate(26deg);
+  }
+}
+@keyframes walk-bob {
+  from {
+    transform: translateY(0) rotate(3deg);
+  }
+  to {
+    transform: translateY(-0.16em) rotate(5deg);
+  }
+}
+@keyframes walk-wait {
+  from {
+    transform: scale(1, 1);
+  }
+  to {
+    transform: scale(1.03, 0.96);
+  }
+}
+@keyframes load-heart {
+  0%,
+  100% {
+    transform: scale(0.85);
+    opacity: 0.75;
+  }
+  35% {
+    transform: scale(1.2);
+    opacity: 1;
+  }
+}
+.load-bar {
+  position: relative;
+  height: 16px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--rose) 16%, var(--paper-2));
+  box-shadow: inset 0 2px 3px rgba(59, 43, 63, 0.12);
+}
+.load-fill {
+  position: absolute;
+  inset: 0;
   border-radius: inherit;
   background: linear-gradient(90deg, color-mix(in srgb, var(--rose) 70%, #fff), var(--rose));
-  box-shadow: inset 0 -4px 0 rgba(0, 0, 0, 0.14);
-  transition: width 0.35s ease-out;
+  transform: translateX(calc((var(--p, 0) - 100) * 1%));
+  transition: transform 0.5s cubic-bezier(0.3, 0.6, 0.3, 1);
 }
-#start .start-label b {
-  display: inline-block;
-  min-width: 2.6em;
-  text-align: left;
-  font-variant-numeric: tabular-nums;
+.load-fill::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.45) 50%, transparent 70%);
+  animation: load-shine 1.8s linear infinite;
+}
+@keyframes load-shine {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+.load-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+  height: 24px;
+  line-height: 24px;
+  font-size: 1.05rem;
+  font-weight: 500;
+  color: var(--ink);
 }
 .load-note {
-  margin-top: 20px; /* the same slot as the keyboard hints that replace it */
-  height: 19px;
-  line-height: 19px;
-  font-size: 0.9rem;
-  color: var(--ink-soft);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
-body.boot-done .load-note,
-body:not(.boot-done) .intro-hints,
-body:not(.boot-done) .intro-room {
+#load-pct {
+  flex: none;
+  min-width: 3em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--rose-ink);
+}
+/* A tip every three seconds: the lines stand in one column that steps up behind a one-line window (one
+   moving layer; the last line repeats the first, so the loop has no seam) */
+.load-tips {
+  margin-top: 8px;
+  height: 22px;
+  overflow: hidden;
+  font-size: 0.95rem;
+  color: var(--ink-faint);
+}
+.load-tips-roll {
+  display: grid;
+  grid-auto-rows: 22px;
+  line-height: 22px;
+  white-space: nowrap;
+  animation: load-tips 21s cubic-bezier(0.5, 0, 0.3, 1) infinite;
+}
+@keyframes load-tips {
+  0%,
+  12.3% {
+    transform: translateY(0);
+  }
+  14.286%,
+  26.586% {
+    transform: translateY(-12.5%);
+  }
+  28.571%,
+  40.871% {
+    transform: translateY(-25%);
+  }
+  42.857%,
+  55.157% {
+    transform: translateY(-37.5%);
+  }
+  57.143%,
+  69.443% {
+    transform: translateY(-50%);
+  }
+  71.429%,
+  83.729% {
+    transform: translateY(-62.5%);
+  }
+  85.714%,
+  98.014% {
+    transform: translateY(-75%);
+  }
+  100% {
+    transform: translateY(-87.5%);
+  }
+}
+#load-retry {
+  margin-top: 12px;
+  min-height: 44px;
+}
+#intro.is-failed .load-row {
+  justify-content: center;
+}
+#load-retry[hidden],
+#intro.is-failed .load-tips,
+#intro.is-failed .load-scene,
+#intro.is-failed #load-pct {
   display: none;
 }
-/* Our saved room on the start screen (src/main.js) */
+@media (prefers-reduced-motion: reduce) {
+  .load-scene *,
+  .load-fill::after {
+    animation: none !important;
+  }
+  /* The tips still take turns, without sliding (the rule below would make them flicker) */
+  .load-tips-roll {
+    animation-duration: 21s !important;
+    animation-timing-function: step-end;
+  }
+  .intro-load,
+  .intro-ready {
+    transition: none;
+  }
+}
+
+/* Second moment: who plays. One tap on a character starts the game. */
+.intro-ask {
+  margin: 0 0 12px;
+  font-size: 1.15rem;
+  line-height: 1.3;
+  font-weight: 600;
+  color: var(--ink);
+}
+.intro-foot {
+  display: grid;
+  gap: 10px;
+  justify-items: center;
+  margin-top: 14px;
+}
+/* Our saved room on the start screen (src/main.js): the second choice, under the two characters */
 .intro-room {
   display: block;
-  margin: 12px auto 0;
-  min-height: 40px;
+  width: 100%;
+  min-height: 46px;
   padding: 0 18px;
   border: 2px solid color-mix(in srgb, var(--rose) 45%, #fff);
   border-radius: 999px;
   background: #fff;
-  color: var(--rose);
-  font: 600 0.98rem var(--font);
+  color: var(--rose-ink);
+  font: 600 1rem var(--font);
   cursor: pointer;
 }
 .intro-room b {
@@ -608,18 +869,48 @@ body:not(.boot-done) .intro-room {
   display: none;
 }
 .intro-hints {
-  margin-top: 20px;
   display: flex;
   flex-wrap: wrap;
   gap: 8px 18px;
   justify-content: center;
+  align-items: center;
+  min-height: 28px;
   font-size: 0.88rem;
   color: var(--ink-soft);
 }
-@media (pointer: coarse) {
-  .intro-hints span:not(.touch-only) {
-    display: none;
-  }
+/* Keys on a desktop; the thumbstick and the A button where the game shows its touch controls (body.touch
+   is set by src/ui.js from the same test, so the hints always match the controls on screen) */
+.intro-hints .touch-hint,
+body.touch .intro-hints .keys-hint {
+  display: none;
+}
+body.touch .intro-hints .touch-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.intro-hints kbd {
+  font-size: 0.84em;
+}
+.touch-hint kbd {
+  border-radius: 50%;
+  margin: 0;
+}
+.hint-stick {
+  position: relative;
+  width: 1.6em;
+  height: 1.6em;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--ink-faint) 55%, #fff);
+  background: #fff;
+}
+.hint-stick::after {
+  content: '';
+  position: absolute;
+  inset: 22%;
+  border-radius: 50%;
+  background: var(--ink-faint);
+  transform: translate(12%, -12%);
 }
 @keyframes rise {
   from {
@@ -1144,36 +1435,68 @@ body.card-open .prompt {
 
 /* Intro character pick */
 .pick {
-  display: flex;
-  gap: 12px;
-  justify-content: center;
-  margin: 0 0 18px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+.pick.one {
+  grid-template-columns: 1fr;
 }
 .pick-btn {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
-  width: 120px;
-  min-height: 133px;
-  padding: 10px 8px 10px;
+  justify-content: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 170px;
+  padding: 14px 10px;
   border: 3px solid transparent;
-  border-radius: 22px;
+  border-radius: 24px;
   background: #fff;
   box-shadow: 0 2px 10px rgba(52, 40, 70, 0.1);
+  font: inherit;
+  color: var(--ink);
+  cursor: pointer;
+}
+.pick-btn[hidden] {
+  display: none;
+}
+.pick-btn .avatar {
+  flex: none;
+  width: 92px;
+  height: 92px;
+}
+.pick-go {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3em;
+  min-height: 36px;
+  padding: 0 18px;
+  border-radius: 999px;
+  background: var(--rose-soft);
+  color: var(--rose-ink);
   font-weight: 600;
-  transition: transform 0.15s;
+  font-size: 1.02rem;
+  line-height: 1.15;
 }
 .pick-btn:hover {
   transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--rose) 45%, #fff);
 }
-.pick-btn[aria-checked='true'] {
+/* The character played last (or the seat in our room): the one Enter starts */
+.pick-btn.last {
   border-color: var(--rose);
 }
-.pick-btn small {
-  font-weight: 400;
-  color: var(--ink-soft);
-  font-size: 0.75rem;
+.pick-btn.last .pick-go,
+.pick-btn:hover .pick-go {
+  background: var(--rose-strong);
+  color: #fff;
+}
+.pick-btn:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
 }
 
 /* Touch controls */
@@ -1485,41 +1808,55 @@ body.touch #jump-btn {
     padding: 8px;
   }
   .intro-card {
-    padding: 14px 22px 12px;
+    padding: 12px 22px 12px;
   }
   .intro-card h1 {
     font-size: 2.2rem;
-    margin: 4px 0 6px;
+    margin: 4px 0 10px;
   }
-  .intro-card p {
-    max-width: 52ch;
-    font-size: 0.9rem;
-    line-height: 1.35;
-    margin-bottom: 10px;
+  .load-scene {
+    font-size: 12px;
+  }
+  .load-bar {
+    height: 14px;
+  }
+  .load-row {
+    margin-top: 9px;
+    font-size: 0.92rem;
+  }
+  .load-tips {
+    margin-top: 4px;
+    font-size: 0.85rem;
+  }
+  .intro-ask {
+    margin-bottom: 8px;
+    font-size: 1rem;
   }
   .pick {
-    margin-bottom: 10px;
+    gap: 10px;
   }
   .pick-btn {
-    width: 104px;
-    min-height: 96px;
-    padding: 6px;
+    flex-direction: row;
+    min-height: 92px;
+    padding: 8px 10px;
+    border-radius: 22px;
   }
   .pick-btn .avatar {
-    width: 44px;
-    height: 44px;
+    width: 68px;
+    height: 68px;
   }
-  #start.big {
-    padding-block: 0.65em;
+  .pick-go {
+    padding: 0 12px;
+    font-size: 0.95rem;
   }
-  .intro-hints,
-  .load-note {
+  /* One row under the choice, the same height with the hints or with our room in it */
+  .intro-foot {
     margin-top: 8px;
+    min-height: 46px;
+    align-content: center;
   }
-  .load-note {
-    height: 17px;
-    line-height: 17px;
-    font-size: 0.82rem;
+  .intro-room:not([hidden]) ~ .intro-hints {
+    display: none;
   }
   .panel {
     top: 56px;
@@ -2374,16 +2711,6 @@ body.touch .swatches {
   .bk-close {
     top: -10px;
     right: -10px;
-  }
-}
-
-@media (max-height: 520px) {
-  .intro-room {
-    margin-top: 8px;
-    font-size: 0.9rem;
-  }
-  .intro-room:not([hidden]) ~ .intro-hints {
-    display: none;
   }
 }
 

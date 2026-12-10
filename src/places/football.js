@@ -76,6 +76,18 @@ export default {
     };
     let cupsWon = Math.max(api0.load('cups', 0), arenaWins());
     S.cups.count = Math.min(8, cupsWon);
+    // Another progress was loaded under the game (a Play together room opened or closed): read the saved
+    // scores again, so this place never writes one progress's numbers into the other
+    window.addEventListener('roji-progress', () => {
+      const g = api0.load('goals', { roji: 0, homama: 0 });
+      score.roji = g.roji || 0;
+      score.homama = g.homama || 0;
+      for (const k of Object.keys(pens)) delete pens[k];
+      Object.assign(pens, api0.load('pens', { best: 0 }));
+      cupsWon = Math.max(api0.load('cups', 0), arenaWins());
+      S.cups.count = Math.min(8, cupsWon);
+      drawBoard();
+    });
     const drawBoard = (sub) => S.board.set({ a: score.roji, b: score.homama, nameA: 'Roji', nameB: 'Homama', colorA: PAL.pink, colorB: PAL.blue, sub: sub ?? (pens.best ? `Penalty best: ${pens.best} of 5` : 'Kickabout goals') });
     drawBoard();
 

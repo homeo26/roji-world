@@ -878,6 +878,12 @@ export function buildInterior(ctx) {
     dynamic.push(hs);
     curedHearts[p.id] = hs;
   });
+  // Another progress was loaded under the game (a Play together room opened or closed): its own patients
+  window.addEventListener('roji-progress', () => {
+    cured.clear();
+    for (const id of hostApi.load('cured', [])) cured.add(id);
+    for (const [id, hs] of Object.entries(curedHearts)) hs.visible = cured.has(id);
+  });
   // Ward decor: a sign over the corridor and plants
   board(['This way to', 'Patient rooms'], 2.0, 0.6, WARD_X - 1.4, 2.7, Z0 + 0.06, { edge: C.mintDeep, sizes: [0.24, 0.34] });
   add(at(plant(k, { scale: 0.9 }), X1 - 0.5, 0, 4.2));
