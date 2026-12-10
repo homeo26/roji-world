@@ -1,4 +1,4 @@
-import { bootProfile, savedRoom, takeGo, useSolo } from './online/profile.js';
+import { bootProfile, savedRoom, takeGo, useSolo, watchOffline, builtOnce } from './online/profile.js';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -47,29 +47,33 @@ const params = new URLSearchParams(location.search);
 const roomLoaded = bootProfile(params.get('room'));
 const go = takeGo();
 
-// Who plays: chosen on the start screen, which shows both kids from the first moment (you can pick while the
-// island loads; onPick tells the top bar once it exists)
+// Who plays: chosen on the start screen once the island is ready (until then it shows only the loading
+// bar, see index.html). One tap on a character starts the game as them. A player who has been here before
+// finds the character they played last marked, and Enter continues as them.
 const looks = loadLooks();
+const returning = !!(localStorage.getItem(PLAYER_KEY) || localStorage.getItem(STORE));
 let playerId = params.get('as') || localStorage.getItem(PLAYER_KEY) || 'roji';
 if (!looks[playerId]) playerId = 'roji';
 const pickBtns = [...document.querySelectorAll('.pick-btn')];
 let onPick = null;
-const renderPick = () => {
+// Drawn once, just before the choice shows. roomText is boot.label ("Continue in our room CODE", set when a
+// saved room's progress is loaded): then the one action is to carry on in the seat that room gave us.
+const renderPick = (roomText = null) => {
+  const esc = (t) => String(t).replace(/[&<]/g, (c) => (c === '&' ? '&amp;' : '&lt;'));
   for (const b of pickBtns) {
     const id = b.dataset.pick;
-    b.innerHTML = `${avatar(looks[id], 64)}<span>${looks[id].name}</span><small>${id === playerId ? 'Playing' : 'Tap to play'}</small>`;
-    b.setAttribute('aria-checked', String(id === playerId));
+    const mine = id === playerId;
+    const text = roomText ? esc(roomText) : `${mine && returning ? 'Continue as' : 'Play as'} <b>${esc(looks[id].name)}</b>`;
+    b.innerHTML = `${avatar(looks[id], 96)}<span class="pick-go">${text}</span>`;
+    b.hidden = !!roomText && !mine;
+    b.classList.toggle('last', mine && (returning || !!roomText));
+    // The test tools and the keyboard start the game through #start: it is the current character's button
+    if (mine) b.id = 'start';
+    else b.removeAttribute('id');
   }
+  document.querySelector('.pick').classList.toggle('one', !!roomText);
+  document.getElementById('intro-ask').textContent = roomText ? 'Welcome back' : returning ? 'Welcome back. Who do you want to play?' : 'Who do you want to play?';
 };
-pickBtns.forEach((b) =>
-  b.addEventListener('click', () => {
-    playerId = b.dataset.pick;
-    localStorage.setItem(PLAYER_KEY, playerId);
-    onPick?.();
-    renderPick();
-  }),
-);
-renderPick();
 
 // The loading screen (index.html): each step says how much of the building is done (0..1) and what comes
 // next, then lets the page repaint the bar before the next chunk of work. Building the town fills the
@@ -1107,8 +1111,12 @@ function onlineHooks() {
   };
 }
 
-// The progress in localStorage changed under the game (the other player's changes arrived in the room):
-// read again what the town keeps in memory. keys: the changed keys, or null for all.
+// The progress in localStorage changed under the game: the other player's changes arrived in the room (keys:
+// the changed keys), or the whole progress was swapped for a room's or for the device's own (null: all of
+// it; src/online/play.js). Read again what the town keeps in memory, quietly: nothing opens, nobody moves.
+// Everything else reads localStorage when it is used (the book, the notes, the photos, the best results,
+// the first-steps flag), except a few places that src/online/profile.js lists (builtOnce); a module that
+// keeps a value can listen for 'roji-progress'.
 function reloadProgress(keys = null) {
   const has = (k) => !keys || keys.includes(k);
   if (has(STORE)) {
@@ -1120,7 +1128,8 @@ function reloadProgress(keys = null) {
     stations.forEach((s) => s.refresh(stamps.has(s.stop.id)));
     refreshTrail();
     ui.updateJourney(stations, stamps, null);
-    if (currentStation && !spaces.inside) {
+    // The card is redrawn only when it is up already
+    if (currentStation && !spaces.inside && !document.getElementById('card').classList.contains('hidden')) {
       ui.refreshCard();
       showStationCard(currentStation);
     }
@@ -1136,18 +1145,40 @@ function reloadProgress(keys = null) {
     ui.setPlayer(looks[playerId], looks[otherId(playerId)]);
   }
   if (!keys || keys.some((k) => k === STORE || k === 'roji-weekends-notes-v1')) ui.renderJournal();
+  if (has('roji-world-weather') && !params.get('weather')) {
+    const mode = localStorage.getItem('roji-world-weather') || 'live';
+    if (mode !== weather.mode) weather.setMode(mode);
+  }
+  window.dispatchEvent(new CustomEvent('roji-progress', { detail: { keys } }));
 }
 
 let onlineLoad = null;
+let onlineRetry = 0;
+let onlineTries = 0;
 async function openOnline(opts) {
   if (!started) return;
   try {
-    onlineLoad ||= import('./online/play.js').then((m) => (online = m.createOnline(onlineHooks())));
+    // A module that failed to load stays failed under its address: a new try needs a new address
+    onlineLoad ||= import(`./online/play.js${opts?.again ? `?again=${++onlineTries}` : ''}`).then((m) => (online = m.createOnline(onlineHooks())));
     await onlineLoad;
     await online.open(opts);
   } catch (e) {
     onlineLoad = null;
     console.warn('online play could not start:', e?.message);
+    if (opts?.join && !online) {
+      // Our room at the start and no connection to load Play together with: said once, then tried again
+      // quietly, in a while and when the device is online again
+      if (!opts.again) toast(`We could not reach room <b>${opts.join}</b> yet. Keep playing: we keep trying.`, 4600);
+      const again = () => {
+        clearTimeout(onlineRetry);
+        window.removeEventListener('online', again);
+        if (!online) openOnline({ ...opts, again: true });
+      };
+      clearTimeout(onlineRetry);
+      onlineRetry = setTimeout(again, 20000);
+      window.addEventListener('online', again);
+      return;
+    }
     toast('Playing together is not available right now. You can keep playing here.', 3600);
   }
 }
@@ -1826,10 +1857,9 @@ function updateCamera(dt, t) {
 
 // ------------------------------------------------------------------ start screen
 const introEl = document.getElementById('intro');
-// A pick made while the island loaded reaches the top bar now; later picks reach it at once
+// The top bar shows who plays; a pick on the start screen tells it
 onPick = () => ui.setPlayer(looks[playerId], looks[otherId(playerId)]);
 onPick();
-renderPick();
 
 async function goFullscreen() {
   try {
@@ -1849,26 +1879,42 @@ async function toggleFullscreen() {
 }
 document.addEventListener('fullscreenchange', () => document.body.classList.toggle('is-full', !!document.fullscreenElement));
 
-// The saved room on the start screen: continue in it (its progress is loaded already, or the page loads
-// it), or play on our own when it is loaded
+// The saved room on the start screen: continue in it (its progress is loaded already, or comes in when the
+// room is joined), or play on our own when it is loaded: the device's own progress comes back in place
 const savedAtStart = savedRoom();
 const introRoom = document.getElementById('intro-room');
 let joinAtStart = go?.join || params.get('room') || roomLoaded || null;
 if (savedAtStart && !go) {
-  introRoom.innerHTML = roomLoaded ? 'Play on my own instead' : `Continue in our room <b>${savedAtStart.code}</b>`;
-  introRoom.classList.toggle('alt', !!roomLoaded);
+  const startLabel = boot.label;
+  let loaded = roomLoaded;
+  const showRoom = () => {
+    introRoom.innerHTML = loaded ? 'Play on my own instead' : `Continue in our room <b>${savedAtStart.code}</b>`;
+    introRoom.classList.toggle('alt', !!loaded);
+    boot.label = loaded ? `Continue in our room ${loaded}` : startLabel;
+  };
+  showRoom();
   introRoom.hidden = false;
-  if (roomLoaded) boot.label = `Continue in our room ${roomLoaded}`;
   introRoom.addEventListener('click', () => {
-    if (roomLoaded) {
-      useSolo();
-      const url = new URL(location.href);
-      url.searchParams.delete('room');
-      location.replace(url.href);
-      return;
+    if (!loaded) {
+      joinAtStart = savedAtStart.code;
+      return start();
     }
-    joinAtStart = savedAtStart.code;
-    start();
+    const url = new URL(location.href);
+    url.searchParams.delete('room');
+    const built = (id) => !!spaces.interiors[id]?.space;
+    const before = builtOnce(built);
+    useSolo();
+    watchOffline();
+    let ok = before === builtOnce(built);
+    try {
+      if (ok) reloadProgress(null);
+    } catch {
+      ok = false;
+    }
+    if (!ok) return location.replace(url.href); // a place remembers the room's value: start again
+    history.replaceState(null, '', url.href);
+    loaded = joinAtStart = null;
+    showRoom();
   });
 }
 // After a reload into or out of a room the game starts at once; the first touch turns the sound on
@@ -1893,6 +1939,8 @@ const GO_MSG = {
 function start() {
   if (started) return;
   started = true;
+  window.removeEventListener('keydown', introKeys);
+  if (introEl.contains(document.activeElement)) document.activeElement.blur(); // Space and Enter belong to the game now
   sound.start();
   if (joinAtStart) setTimeout(() => openOnline({ join: joinAtStart, show: go?.show, msg: go?.msg }), 400); // our room, or a Play together link
   const goText = !joinAtStart && GO_MSG[go?.msg]?.(go); // what just happened to the room, after a reload out of it
@@ -1908,7 +1956,49 @@ function start() {
     else if (!go && (joinAtStart || !ui.startGuide())) toast(ui.welcome(greeting(), looks[playerId].name), 4400); // first steps for a new player, a greeting otherwise
   }, 2000);
 }
-document.getElementById('start').addEventListener('click', start);
+// The choice (the second moment of the start screen): one tap on a character starts the game as them
+pickBtns.forEach((b) =>
+  b.addEventListener('click', () => {
+    if (started || !document.body.classList.contains('boot-done')) return;
+    playerId = b.dataset.pick;
+    if (!boot.label) localStorage.setItem(PLAYER_KEY, playerId); // in our room the seat decides, not a choice to remember
+    onPick();
+    start();
+  }),
+);
+// Left and right move between the two; Enter and Space press the button with the focus as buttons do, and
+// start as the last character when the focus has wandered off (a click beside the card)
+function introKeys(e) {
+  if (started || !document.body.classList.contains('boot-done') || e.altKey || e.ctrlKey || e.metaKey) return;
+  const shown = pickBtns.filter((b) => !b.hidden);
+  const at = shown.indexOf(document.activeElement);
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+    e.preventDefault();
+    (at < 0 ? document.getElementById('start') : shown[(at + (e.key === 'ArrowRight' ? 1 : shown.length - 1)) % shown.length]).focus();
+  } else if ((e.key === 'Enter' || e.key === ' ') && !introEl.contains(document.activeElement)) {
+    e.preventDefault();
+    start();
+  }
+}
+// The keyboard starts on the character played last (a phone has no keyboard, and would only show the ring).
+// The button cannot take the focus until the choice is showing, which with reduced motion is a moment after
+// boot-done, so try a few times; never take the focus from something the player has gone to.
+function focusPick(tries = 6) {
+  const b = document.getElementById('start');
+  if (started || (document.activeElement && document.activeElement !== document.body)) return;
+  b.focus({ preventScroll: true });
+  if (document.activeElement !== b && tries > 0) setTimeout(focusPick, 80, tries - 1);
+}
+// Called when the island is ready, just before the loading parts leave
+function showChoice() {
+  const seat = boot.label && savedRoom()?.seat;
+  if (seat && looks[seat]) {
+    playerId = seat;
+    onPick();
+  }
+  renderPick(boot.label || null);
+  window.addEventListener('keydown', introKeys);
+}
 ui.updateJourney(stations, stamps, null);
 
 // ------------------------------------------------------------------ per-frame movement
@@ -2568,7 +2658,7 @@ if (DEV) boot.log?.push(['programs after precompile', renderer.info.programs.len
       more = warmPlace(scene, camera, { shadows: false, max: 4 });
       n += 4;
     }
-    await bootStep(Math.min(1, n / total), 'Getting everything ready', true);
+    await bootStep(Math.min(1, n / total), more ? 'Getting everything ready' : 'Opening the island', true); // the last one stays up while the first picture is drawn
   }
   scene.matrixWorldAutoUpdate = true;
   releaseCanvases(scene);
@@ -2585,7 +2675,10 @@ window.addEventListener('resize', () => {
 // The window may have been resized while the island was loading
 if (renderer.domElement.width !== Math.floor(window.innerWidth * renderer.getPixelRatio())) window.dispatchEvent(new Event('resize'));
 document.body.classList.add('ready');
+if (params.has('play') || go) introEl.classList.add('skip'); // no choice to show: the game starts at once
+else showChoice();
 boot.done();
+if (!introEl.classList.contains('skip') && !ui.touch) focusPick();
 if (params.has('play') || go) {
   if (go && !params.has('play')) afterReload();
   start();

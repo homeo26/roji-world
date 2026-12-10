@@ -417,6 +417,22 @@ body.wardrobe-open .ol-chip {
   cursor: pointer;
 }
 
+.ol-chip-go {
+  min-width: 44px;
+  height: 40px;
+  margin-right: 4px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--rose-strong);
+  color: #fff;
+  font: 700 0.84rem var(--font);
+  cursor: pointer;
+}
+.ol-chip-go.hidden {
+  display: none;
+}
+
 /* The invitation card, under the toast */
 .ol-invite {
   position: fixed;
@@ -434,6 +450,7 @@ body.wardrobe-open .ol-chip {
   box-shadow: 0 14px 40px rgba(52, 40, 70, 0.28);
 }
 .ol-invite.hidden,
+.ol-invite.held,
 body.arena-on .ol-invite {
   display: none;
 }
@@ -800,7 +817,7 @@ body:not(.playing) .ol-watch {
 .ol-invite.in-game {
   z-index: 75;
 }
-body.arena-on .ol-invite.in-game:not(.hidden) {
+body.arena-on .ol-invite.in-game:not(.hidden):not(.held) {
   display: flex;
   top: calc(max(10px, env(safe-area-inset-top)) + 56px);
 }

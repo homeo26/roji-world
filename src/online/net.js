@@ -17,6 +17,8 @@ export const denied = (e) => /permission/i.test(e?.code || '') || /permission/i.
 export const otherKid = (k) => (k === 'roji' ? 'homama' : 'roji');
 const seatOf = (seats, uid) => (seats?.roji === uid ? 'roji' : seats?.homama === uid ? 'homama' : null);
 const EVENTS_KEPT = 120000; // older events are only history: the next player to arrive clears them
+const EVENTS_FRESH = 15000; // after a gap in listening, older events (an invitation, a question) have passed
+const CHECKS = 4; // refusals in a row, over about ten seconds, before a room counts as gone
 
 function newCode() {
   const b = new Uint32Array(6);
@@ -169,16 +171,23 @@ export class Net {
       .catch(() => {});
   }
 
-  // Listen to the room. h: { onSeats(seats), onOther(uid | null), onState(value | null), onEvent(ev), onClosed(why), onConnection(on), onUser() }
+  // Listen to the room. h: { onSeats(seats), onOther(uid | null), onState(value | null), onEvent(ev), onClosed(why), onConnection(on), onUser(), onTrouble(on), onHealed() }
   watch(h) {
     this.h = h;
-    const fail = () => this.closed('denied');
+    this.evFrom = this.joinedAt - 4000;
+    this.evSeen = 0;
+    this.listen();
+  }
+
+  listen() {
+    const fail = () => this.check('denied');
+    const from = this.evFrom;
     this.subs.push(
       onValue(
         this.r('seats'),
         (s) => {
           const v = s.val() || {};
-          if (v[this.seat] !== this.uid && v[this.seat] !== this.handover) return this.closed('seat');
+          if (v[this.seat] !== this.uid && v[this.seat] !== this.handover) return this.check('seat');
           this.seats = v;
           this.watchOther(v[otherKid(this.seat)] || null);
           this.h.onSeats?.(v);
@@ -188,10 +197,12 @@ export class Net {
     );
     this.subs.push(
       onChildAdded(
-        query(this.r('ev'), orderByChild('t'), startAt(this.joinedAt - 4000)),
+        query(this.r('ev'), orderByChild('t'), startAt(from)),
         (s) => {
           const v = s.val();
-          if (!v || v.from === this.uid || typeof v.t !== 'number' || v.t < this.joinedAt - 4000) return;
+          if (!v || typeof v.t !== 'number' || v.t < from) return;
+          if (v.t > this.evSeen) this.evSeen = v.t;
+          if (v.from === this.uid) return;
           let data = null;
           try {
             data = v.data ? JSON.parse(v.data) : null;
@@ -205,13 +216,62 @@ export class Net {
     );
   }
 
+  // A read was refused, or the seats do not show us. That can be a passing thing (a token being renewed,
+  // a reconnect), so nothing is concluded from it: the seats are read again, a few times and only while
+  // connected. Still ours: the listeners start again and the room carries on. Refused every time: the room
+  // is gone or the seat went to someone else, and only then is the room closed (onClosed).
+  async check(why) {
+    if (!this.code || this.quiet || this.checking) return;
+    this.checking = true;
+    const code = this.code;
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    let refused = 0;
+    let healed = false;
+    this.h.onTrouble?.(true);
+    try {
+      // expected: the other player said the room is being deleted (or our seat freed): one refusal confirms it
+      const need = () => (this.expected ? 1 : CHECKS);
+      while (this.code === code && refused < need()) {
+        if (!this.connected) {
+          await wait(1000); // offline: the room cannot be asked, so it is still ours
+          continue;
+        }
+        let seats;
+        try {
+          if (refused === 1) await timeout(this.auth.currentUser.getIdToken(true), 8000, 'token'); // a stale token is the usual reason
+          seats = await this.readSeats();
+        } catch {
+          await wait(2000); // no answer: ask again
+          continue;
+        }
+        if (this.code !== code || this.quiet) return;
+        if (seats && (seats[this.seat] === this.uid || (this.handover && seats[this.seat] === this.handover))) {
+          this.unwatch();
+          this.seats = seats;
+          this.evFrom = Math.max(this.evSeen + 1, this.serverNow() - EVENTS_FRESH); // what was missed and still matters
+          this.listen();
+          healed = true;
+          return;
+        }
+        refused++;
+        if (refused < need()) await wait(1500 * refused);
+      }
+    } finally {
+      this.checking = false;
+      if (this.code === code) this.h.onTrouble?.(false);
+      if (healed) this.h.onHealed?.();
+    }
+    if (this.code === code) this.closed(why);
+  }
+
   watchOther(uid) {
     if (uid === this.other) return;
     this.otherSub?.();
     this.otherGameSub?.();
     this.other = uid;
-    this.otherSub = uid ? onValue(this.r(`p/${uid}`), (s) => this.h.onState?.(s.val()), () => {}) : null;
-    this.otherGameSub = uid ? onValue(this.r(`g/${uid}`), (s) => this.h.onGame?.(s.val()), () => {}) : null;
+    // A refused read here would leave the other kid frozen: check the room and listen again
+    this.otherSub = uid ? onValue(this.r(`p/${uid}`), (s) => this.h.onState?.(s.val()), () => this.check('denied')) : null;
+    this.otherGameSub = uid ? onValue(this.r(`g/${uid}`), (s) => this.h.onGame?.(s.val()), () => this.check('denied')) : null;
     this.h.onOther?.(uid);
   }
 
@@ -236,6 +296,7 @@ export class Net {
     this.code = null;
     this.seat = null;
     this.seats = null;
+    this.expected = false;
   }
 
   sendState(patch) {

@@ -159,6 +159,7 @@ export class Together {
       at: performance.now(),
     };
     this.invites.set(inv.sid, inv);
+    this.kept = inv; // the chip can still take the player to watch after the card has gone (rejoin)
     const s = this.sess;
     // Watching already: follow the player into their next game without asking again
     if (s?.mode === 'watch' && inv.mode === 'watch' && s.id === inv.id) return this.watch(inv);
@@ -211,6 +212,14 @@ export class Together {
     h.openGame(inv.id, inv.opts);
   }
 
+  // The chip's Watch button: the invitation's card ran out, the game is still on
+  rejoin(inv) {
+    if (!this.live() || this.pg?.sid !== inv.sid || this.sess) return;
+    this.o.ui.clearInvite(`g:${inv.sid}`);
+    this.invites.set(inv.sid, inv);
+    this.accept(inv);
+  }
+
   watch(inv) {
     const s = new Session(this, { ...inv, host: false, where: 'watch' });
     s.mode = 'watch';
@@ -229,6 +238,7 @@ export class Together {
     this.sess = null;
     this.pending = null;
     this.invites.clear();
+    this.kept = null;
     this.pg = null;
     this.ui.hideAll();
   }

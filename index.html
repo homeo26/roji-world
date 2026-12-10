@@ -20,7 +20,8 @@
       }
     </script>
     <script>
-      // Loading screen: a real percentage. Downloading counts the bytes of the start-up files listed in
+      // Loading screen (the first of the start screen's two moments; the choice of character comes when
+      // the game is ready): a real percentage. Downloading counts the bytes of the start-up files listed in
       // loading.json as they arrive (tools/loading-list.mjs writes it); building counts the steps
       // src/main.js reports through window.__boot.step(k, label).
       (() => {
@@ -51,11 +52,13 @@
           const p = done ? 100 : Math.max(shown, Math.min(99, Math.floor(100 * (w * net + (1 - w) * build))));
           if (p !== shown) last = performance.now();
           shown = p;
-          const btn = $('start');
+          const intro = $('intro');
           const pe = $('load-pct');
           const ne = $('load-note');
-          if (!btn || !pe || !ne || failed) return;
-          btn.style.setProperty('--p', p + '%');
+          if (!intro || !pe || !ne || failed) return;
+          // --p moves the bar and the little walker with CSS transforms; nothing here runs every frame
+          intro.style.setProperty('--p', p);
+          $('load-bar').setAttribute('aria-valuenow', p);
           pe.textContent = p + '%';
           ne.textContent = label;
         };
@@ -97,13 +100,10 @@
           label = 'Ready!';
           render();
           B.log.push([Math.round(performance.now()), shown, label, Math.round(bytes / 1024)]);
-          setTimeout(() => {
-            const btn = $('start');
-            btn.disabled = false;
-            btn.classList.remove('is-loading');
-            btn.textContent = B.label || 'Start the journey';
-            document.body.classList.add('boot-done');
-          }, 260);
+          // The second moment: style.css swaps the loading parts for the choice on this class (src/main.js has
+          // drawn the choice by now), in the same paint as the first picture of the town
+          $('intro').classList.remove('is-failed');
+          document.body.classList.add('boot-done');
         };
         // A script error alone is not fatal (the game often carries on); give up only if loading also stops
         B.fail = (msg) => {
@@ -115,14 +115,13 @@
           if (done) return clearInterval(watch);
           if (list) onEntries(performance.getEntriesByType('resource')); // in case the observer is not supported
           const idle = performance.now() - last;
-          const btn = $('start');
+          const btn = $('load-retry');
           if (!btn || !$('load-note')) return;
           if (error && idle > 4000 && !failed) {
             failed = true;
-            btn.classList.remove('is-loading');
-            btn.disabled = false;
-            btn.textContent = 'Try again';
-            btn.addEventListener('click', () => failed && location.reload());
+            $('intro').classList.add('is-failed');
+            btn.hidden = false;
+            btn.addEventListener('click', () => location.reload());
             $('load-note').textContent = 'Something went wrong while loading.';
           } else if (!failed && idle > 15000) $('load-note').textContent = 'Still loading. A slow connection can take a little while.';
         }, 1000);
@@ -212,22 +211,73 @@
       <div class="intro-card">
         <div class="intro-eyebrow">A little world for two</div>
         <h1>Roji <span>World</span></h1>
-        <p>Explore an island town with Roji and Homama. Step into any building, play games together, dress up and collect a stamp at every weekend stop.</p>
-        <div class="pick" role="radiogroup" aria-label="Who do you want to play">
-          <button class="pick-btn" data-pick="roji" role="radio"></button>
-          <button class="pick-btn" data-pick="homama" role="radio"></button>
-        </div>
-        <button id="start" class="btn primary big is-loading" disabled aria-describedby="load-note">
-          <span class="start-fill" aria-hidden="true"></span>
-          <span class="start-label">Loading <b id="load-pct">0%</b></span>
-        </button>
-        <div id="load-note" class="load-note">Downloading the island</div>
-        <button id="intro-room" class="intro-room" hidden></button>
-        <div class="intro-hints">
-          <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk</span>
-          <span><kbd>E</kbd> do things</span>
-          <span><kbd>H</kbd> hold hands</span>
-          <span class="touch-only">Thumbstick to walk, A to do things</span>
+        <div class="intro-stage">
+          <!-- First moment: only waiting. Roji walks along the bar to Homama as it fills. -->
+          <div class="intro-load">
+            <div class="load-scene" aria-hidden="true">
+              <div class="load-walk">
+                <div class="walker walker-roji">
+                  <i class="leg"></i><i class="leg leg-b"></i>
+                  <svg viewBox="0 0 24 27" width="24" height="27">
+                    <path d="M5.6 26 8.6 16.5h6.8l3 9.5Z" fill="#ef5b6f" stroke="#ef5b6f" stroke-width="1.6" stroke-linejoin="round" />
+                    <circle cx="3.6" cy="11.4" r="3.2" fill="#2a1a13" /><circle cx="20.4" cy="11.4" r="3.2" fill="#2a1a13" />
+                    <circle cx="12" cy="9.2" r="8.2" fill="#2a1a13" />
+                    <ellipse cx="12.4" cy="11" rx="6.6" ry="5.9" fill="#f8dccb" />
+                    <path d="M5.4 9.6C7 4.6 17 3.4 19 9.6 15.4 7 9.4 7 5.4 9.6Z" fill="#2a1a13" />
+                    <circle cx="10.4" cy="11.8" r="1.05" fill="#2a1a13" /><circle cx="15.6" cy="11.8" r="1.05" fill="#2a1a13" />
+                    <circle cx="8.4" cy="13.9" r="1.2" fill="#ff9fb1" opacity=".7" /><circle cx="17.4" cy="13.9" r="1.2" fill="#ff9fb1" opacity=".7" />
+                    <path d="M4.2 3.2 7.4 5 4.2 6.8Zm6.4 0L7.4 5l3.2 1.8Z" fill="#ff7fa3" />
+                  </svg>
+                </div>
+              </div>
+              <svg class="load-heart" viewBox="0 0 24 24" width="14" height="14"><path fill="#ef5b6f" d="M12 21s-8-5-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 6-8 11-8 11z" /></svg>
+              <div class="walker walker-homama">
+                <i class="leg"></i><i class="leg leg-b"></i>
+                <svg viewBox="0 0 24 27" width="24" height="27">
+                  <rect x="6.8" y="16" width="10.4" height="10.6" rx="3.4" fill="#3f7bf0" />
+                  <circle cx="12" cy="9.2" r="8.2" fill="#141010" />
+                  <ellipse cx="11.6" cy="11" rx="6.6" ry="5.9" fill="#f8dccb" />
+                  <path d="M4.8 10C5.4 4.4 17.6 3.6 18.8 9.4 14.6 6.6 9.6 6.8 4.8 10Z" fill="#141010" />
+                  <circle cx="8.4" cy="11.8" r="1.05" fill="#141010" /><circle cx="13.6" cy="11.8" r="1.05" fill="#141010" />
+                  <circle cx="6.6" cy="13.9" r="1.2" fill="#ff9fb1" opacity=".6" /><circle cx="15.6" cy="13.9" r="1.2" fill="#ff9fb1" opacity=".6" />
+                </svg>
+              </div>
+            </div>
+            <div id="load-bar" class="load-bar" role="progressbar" aria-label="Loading Roji World" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-describedby="load-note"><span class="load-fill"></span></div>
+            <div class="load-row"><span id="load-note" class="load-note">Downloading the island</span><b id="load-pct">0%</b></div>
+            <div class="load-tips" aria-hidden="true">
+              <div class="load-tips-roll">
+                <span>Explore an island town with Roji and Homama</span>
+                <span>Every building has a door. Step inside</span>
+                <span>Walk side by side and hold hands</span>
+                <span>Play little games together all over town</span>
+                <span>Dress up and change your look any time</span>
+                <span>Collect a stamp at every weekend stop</span>
+                <span>Two phones? Play together in one room</span>
+                <span>Explore an island town with Roji and Homama</span>
+              </div>
+            </div>
+            <button id="load-retry" class="btn primary" type="button" hidden>Reload</button>
+          </div>
+          <!-- Second moment, when the game is ready: who plays. One tap starts (src/main.js fills the buttons;
+               the one for the current character carries the id "start"). -->
+          <div class="intro-ready">
+            <div id="intro-ask" class="intro-ask">Who do you want to play?</div>
+            <div class="pick" role="group" aria-labelledby="intro-ask">
+              <button id="start" class="pick-btn" data-pick="roji" type="button"></button>
+              <button class="pick-btn" data-pick="homama" type="button"></button>
+            </div>
+            <div class="intro-foot">
+              <button id="intro-room" class="intro-room" hidden></button>
+              <div class="intro-hints">
+                <span class="keys-hint"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk</span>
+                <span class="keys-hint"><kbd>E</kbd> do things</span>
+                <span class="keys-hint"><kbd>H</kbd> hold hands</span>
+                <span class="touch-hint"><i class="hint-stick" aria-hidden="true"></i> Thumbstick to walk</span>
+                <span class="touch-hint"><kbd>A</kbd> to do things</span>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </section>

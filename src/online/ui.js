@@ -45,8 +45,9 @@ export class OnlineUI {
     this.chipEl = document.createElement('div');
     this.chipEl.id = 'ol-chip';
     this.chipEl.className = 'ol-chip hidden';
-    this.chipEl.innerHTML = `<button class="ol-chip-main" aria-label="Online room"><i class="ol-dot"></i><span class="ol-av"></span><span class="ol-chip-t"></span></button><button class="ol-chip-x" aria-label="Leave the room" title="Leave the room">${svgIcon('close', 16, 2.8)}</button>`;
+    this.chipEl.innerHTML = `<button class="ol-chip-main" aria-label="Online room"><i class="ol-dot"></i><span class="ol-av"></span><span class="ol-chip-t"></span></button><button class="ol-chip-go hidden" aria-label="Go to the other player"></button><button class="ol-chip-x" aria-label="Leave the room" title="Leave the room">${svgIcon('close', 16, 2.8)}</button>`;
     this.chipEl.querySelector('.ol-chip-main').addEventListener('click', () => this.h.onChip());
+    this.chipEl.querySelector('.ol-chip-go').addEventListener('click', () => this.h.onGo());
     this.chipEl.querySelector('.ol-chip-x').addEventListener('click', () => this.h.onLeave());
     document.body.appendChild(this.chipEl);
     this.inviteEl = document.createElement('div');
@@ -56,10 +57,12 @@ export class OnlineUI {
     document.body.appendChild(this.inviteEl);
     this.inviteEl.addEventListener('click', (e) => {
       const b = e.target.closest('[data-i]');
-      if (b) this.answer(b.dataset.i === 'yes');
+      // A card that only just appeared under a finger was not what the tap was for
+      if (b && performance.now() - this.invAt > 600) this.answer(b.dataset.i === 'yes');
     });
     window.addEventListener('keydown', (e) => {
       if (!this.inv || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (getComputedStyle(this.inviteEl).display === 'none') return; // waiting out of sight: Y and N are the game's
       const k = e.key.toLowerCase();
       if (k === 'y') this.answer(true);
       else if (k === 'n') this.answer(false);
@@ -209,13 +212,17 @@ export class OnlineUI {
 
   // ---------------------------------------------------------------- the chip
   // state: 'live' | 'wait' | 'away' | 'off'
-  chip(on, state = 'wait', text = '', who = null) {
+  // go: the label of the button that takes the player to the other one ('Go', 'Watch'), or null
+  chip(on, state = 'wait', text = '', who = null, go = null) {
     this.chipEl.classList.toggle('hidden', !on);
     document.body.classList.toggle('ol-in-room', on);
     if (!on) return;
-    const key = `${state}|${text}|${who}`;
+    const key = `${state}|${text}|${who}|${go}`;
     if (key === this.chipKey) return;
     this.chipKey = key;
+    const goEl = this.chipEl.querySelector('.ol-chip-go');
+    goEl.classList.toggle('hidden', !go);
+    goEl.textContent = go || '';
     this.chipEl.querySelector('.ol-dot').className = `ol-dot ${state}`;
     this.chipEl.querySelector('.ol-chip-t').textContent = text;
     this.chipEl.querySelector('.ol-av').innerHTML = who ? avatar(this.h.looks[who], 26) : svgIcon('together', 18);
@@ -227,6 +234,8 @@ export class OnlineUI {
     if (this.inv) this.inv.onGone?.();
     clearTimeout(this.invTimer);
     this.inv = o;
+    this.invAt = performance.now();
+    this.inviteEl.classList.remove('held');
     this.inviteEl.classList.toggle('in-game', !!o.game); // a game invitation shows over a game too
     this.inviteEl.innerHTML = `${o.who ? `<span class="ol-av">${avatar(this.h.looks[o.who], 38)}</span>` : ''}<p>${o.html}</p><div class="ol-i-btns"><button class="btn primary" data-i="yes">${esc(o.yes || 'Yes')} <kbd>Y</kbd></button><button class="btn ghost" data-i="no">${esc(o.no || 'Not now')}</button></div>`;
     this.inviteEl.classList.remove('hidden');
@@ -254,5 +263,15 @@ export class OnlineUI {
 
   inviteKey() {
     return this.inv?.key || null;
+  }
+
+  // The card waits out of sight (it still runs out by itself) while a window is up, or a game that has no
+  // place for it (an invitation to a game shows over a game)
+  holdInvite(panel, game) {
+    const on = panel || (game && !this.inv?.game);
+    if (this.inv && this.inviteEl.classList.contains('held') !== on) {
+      this.inviteEl.classList.toggle('held', on);
+      if (!on) this.invAt = performance.now();
+    }
   }
 }

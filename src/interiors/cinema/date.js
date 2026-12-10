@@ -64,6 +64,8 @@ export function createDate({ api, parent, score, focusMovie, focusKiss, onToss }
   parent.add(kernel);
   const toss = { t: -1, from: new THREE.Vector3(), to: null };
   let scares = api.load('scareN', 0);
+  // Another progress was loaded under the game (a Play together room opened or closed): its own count
+  window.addEventListener('roji-progress', () => (scares = api.load('scareN', 0)));
 
   const who = (k) => (k === 'a' ? actorId : k === 'b' ? player : k === 'r' ? 'roji' : k === 'h' ? 'homama' : k);
   const line = (group, key) => {
