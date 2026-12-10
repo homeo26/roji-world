@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mat, umat, mesh, damp, clamp, canvasTexture, roundRect, FONT } from './util.js';
+import { heart, slab } from './looks/geo.js';
 
 // A small two-seat convertible. Faces local +Z. The driver sits on the left (+X).
 export class Car {
@@ -40,15 +41,67 @@ export class Car {
       back.rotation.x = -0.15;
       this.body.add(seat, back);
     }
-    // Windshield
+    // Every detail below is a plain piece added to the body: the game merges the body into a few meshes
+    // (colorBake and bakeStatic in main.js), so details cost triangles, not draw calls
+    const add = (geo, m, x, y, z, rx = 0, ry = 0, rz = 0, cast = true) => {
+      const o = mesh(geo, m, { cast });
+      o.position.set(x, y, z);
+      o.rotation.set(rx, ry, rz);
+      this.body.add(o);
+      return o;
+    };
+    // seg 0: a plain box for the smallest pieces (a rounded one costs 108 triangles or more)
+    const box = (w, h, d, r = 0.012, seg = 1) => (seg ? new RoundedBoxGeometry(w, h, d, seg, Math.min(r, w / 2.01, h / 2.01, d / 2.01)) : new THREE.BoxGeometry(w, h, d));
+    // Same roughness as the cream and the dark, and chrome pieces all cast shadows: pieces that differ in
+    // either stay separate meshes after the merge
+    const amber = mat('#ffb347', { rough: 0.6 });
+    const tan = mat('#a0602e', { rough: 0.6 });
+    const berry = mat('#ef5b6f', { rough: 0.6 });
+
+    // Windshield: the glass in a chrome frame, with two wipers. tilt(): a point on the tilted pane.
+    const TILT = -0.35;
+    const tilt = (lx, ly, lz) => [lx, 1.18 + ly * Math.cos(TILT) - lz * Math.sin(TILT), 0.38 + ly * Math.sin(TILT) + lz * Math.cos(TILT)];
     const glass = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.42), new THREE.MeshStandardMaterial({ color: '#cdeeff', transparent: true, opacity: 0.45, roughness: 0.05, side: THREE.DoubleSide }));
     glass.position.set(0, 1.18, 0.38);
-    glass.rotation.x = -0.35;
-    const frame = mesh(new THREE.TorusGeometry(0.65, 0.03, 6, 20, Math.PI), chrome);
-    frame.scale.set(1, 0.35, 1);
-    frame.position.set(0, 1.0, 0.42);
-    frame.rotation.x = -0.35;
-    this.body.add(glass, frame);
+    glass.rotation.x = TILT;
+    this.body.add(glass);
+    add(box(1.38, 0.04, 0.04), chrome, ...tilt(0, 0.215, 0), TILT);
+    add(box(1.38, 0.05, 0.05), chrome, ...tilt(0, -0.215, 0), TILT);
+    for (const s of [1, -1]) {
+      add(box(0.04, 0.47, 0.04), chrome, ...tilt(0.67 * s, 0, 0), TILT);
+      add(box(0.34, 0.014, 0.014, 0.006, 0), dark, ...tilt(0.26 * s - 0.05, -0.13, 0.016), TILT, 0, 0.3, false);
+      // Side mirrors on short stalks at the foot of the frame
+      add(box(0.15, 0.1, 0.06, 0.025), paint, 0.83 * s, 1.07, 0.44);
+      add(box(0.12, 0.07, 0.01, 0.004, 0), chrome, 0.83 * s, 1.07, 0.407);
+      add(box(0.1, 0.03, 0.03, 0.012, 0), chrome, 0.74 * s, 1.03, 0.44);
+    }
+    // Dashboard with two dials, and the gear stick between the seats
+    add(box(1.3, 0.14, 0.2, 0.05), dark, 0, 0.99, 0.27);
+    const dial = new THREE.CylinderGeometry(0.05, 0.05, 0.012, 12);
+    for (const x of [0.25, 0.41]) add(dial, cream, x, 1.03, 0.165, Math.PI / 2 - 0.5, 0, 0, false);
+    add(new THREE.CylinderGeometry(0.012, 0.012, 0.16, 6), chrome, 0, 1.0, -0.02, 0.2);
+    add(new THREE.SphereGeometry(0.035, 8, 6), cream, 0, 1.085, 0);
+    // The folded soft top behind the seats, held by two straps
+    add(box(1.34, 0.17, 0.26, 0.08, 2), cream, 0, 1.0, -0.82);
+    for (const x of [0.42, -0.42]) add(box(0.05, 0.185, 0.275, 0.02, 0), tan, x, 1.0, -0.82);
+    // A suitcase on a little chrome rack on the boot
+    for (const z of [-1.0, -1.2]) add(new THREE.CylinderGeometry(0.014, 0.014, 0.74, 6), chrome, 0, 1.0, z, 0, 0, Math.PI / 2);
+    add(box(0.6, 0.17, 0.3, 0.04), tan, 0, 1.095, -1.1);
+    for (const x of [0.18, -0.18]) add(box(0.04, 0.18, 0.31, 0.01, 0), cream, x, 1.095, -1.1);
+    add(box(0.14, 0.03, 0.03, 0.012, 0), dark, 0, 1.19, -1.1);
+    // Mudguards over the wheels, running boards between them, a stripe and a handle on each door
+    const guard = new THREE.TorusGeometry(0.4, 0.075, 6, 12, Math.PI);
+    for (const s of [1, -1]) {
+      for (const z of [0.9, -0.9]) add(guard, paint, 0.8 * s, 0.34, z, 0, Math.PI / 2).scale.z = 2.3;
+      add(box(0.1, 0.05, 0.94, 0.02), cream, 0.85 * s, 0.27, 0);
+      add(box(0.012, 0.04, 2.1, 0.004, 0), cream, 0.802 * s, 0.55, 0, 0, 0, 0, false);
+      add(box(0.024, 0.03, 0.12, 0.01, 0), chrome, 0.806 * s, 0.6, -0.36);
+    }
+    // A heart on the bonnet, its lobes toward the windscreen: the right way up when the car faces you
+    add(slab(heart(0.2), 0.016, 0, 6), cream, 0, 1.006, 0.9, -Math.PI / 2, 0, Math.PI, false);
+    // An aerial with a berry on top
+    add(new THREE.CylinderGeometry(0.008, 0.01, 0.56, 5), chrome, -0.6, 1.24, -1.02, -0.22);
+    add(new THREE.SphereGeometry(0.038, 8, 6), berry, -0.6, 1.515, -1.082);
     // Steering wheel
     this.wheelSteer = mesh(new THREE.TorusGeometry(0.17, 0.025, 6, 16), dark);
     // Back and up to where the driver's short arms and big mittens actually sit
@@ -65,12 +118,21 @@ export class Car {
       tl.scale.z = 0.5;
       tl.position.set(x, 0.68, -1.36);
       this.body.add(hl, tl);
+      // Chrome rims round the lamps, an amber indicator outside each and a small reversing lamp inside
+      add(new THREE.TorusGeometry(0.135, 0.02, 6, 16), chrome, x, 0.66, 1.385);
+      add(new THREE.TorusGeometry(0.095, 0.016, 6, 14), chrome, x, 0.68, -1.385);
+      for (const z of [1.33, -1.33]) add(new THREE.SphereGeometry(0.05, 8, 6), amber, x * 1.42, 0.6, z, 0, 0, 0, false).scale.set(0.8, 1, 0.6);
+      add(new THREE.SphereGeometry(0.04, 8, 6), cream, x * 0.56, 0.68, -1.37, 0, 0, 0, false).scale.z = 0.5;
     }
     for (const z of [1.38, -1.38]) {
       const b = mesh(new RoundedBoxGeometry(1.5, 0.14, 0.12, 2, 0.05), chrome);
       b.position.set(0, 0.38, z);
       this.body.add(b);
+      for (const x of [0.38, -0.38]) add(box(0.07, 0.21, 0.09, 0.03), chrome, x, 0.4, z + Math.sign(z) * 0.03);
     }
+    // The exhaust pipe
+    add(new THREE.CylinderGeometry(0.045, 0.045, 0.2, 10), chrome, 0.5, 0.29, -1.4, Math.PI / 2);
+    add(new THREE.CylinderGeometry(0.032, 0.032, 0.204, 8), dark, 0.5, 0.29, -1.4, Math.PI / 2, 0, 0, false);
     // Smile grille and number plate
     const smile = mesh(new THREE.TorusGeometry(0.2, 0.03, 6, 16, Math.PI), dark, { cast: false });
     smile.rotation.z = Math.PI;
@@ -89,18 +151,31 @@ export class Car {
     const plateM = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.17), new THREE.MeshStandardMaterial({ map: plate }));
     plateM.position.set(0, 0.5, -1.45);
     plateM.rotation.y = Math.PI;
-    this.body.add(plateM);
+    const plateF = new THREE.Mesh(plateM.geometry, plateM.material);
+    plateF.position.set(0, 0.42, 1.452);
+    this.body.add(plateM, plateF);
     // Wheels
     this.wheels = [];
     const tire = new THREE.CylinderGeometry(0.34, 0.34, 0.26, 18);
     tire.rotateZ(Math.PI / 2);
-    const hub = new THREE.CylinderGeometry(0.16, 0.16, 0.28, 12);
+    const hub = new THREE.CylinderGeometry(0.16, 0.16, 0.285, 12);
     hub.rotateZ(Math.PI / 2);
+    // A white wall on each side of the tyre, between the hub and the tread
+    const wall = new THREE.CylinderGeometry(0.262, 0.262, 0.268, 18);
+    wall.rotateZ(Math.PI / 2);
+    const nutGeo = new THREE.CylinderGeometry(0.026, 0.026, 0.3, 6);
+    nutGeo.rotateZ(Math.PI / 2);
     for (const [x, z] of [[0.78, 0.9], [-0.78, 0.9], [0.78, -0.9], [-0.78, -0.9]]) {
       const pivot = new THREE.Group();
       pivot.position.set(x, 0.34, z);
       const spin = new THREE.Group();
-      spin.add(mesh(tire, dark), mesh(hub, chrome));
+      spin.add(mesh(tire, dark), mesh(wall, cream), mesh(hub, chrome));
+      // Four wheel nuts off the middle, so a turning wheel shows that it turns
+      for (let k = 0; k < 4; k++) {
+        const nut = mesh(nutGeo, dark);
+        nut.position.set(0, Math.cos((k * Math.PI) / 2) * 0.095, Math.sin((k * Math.PI) / 2) * 0.095);
+        spin.add(nut);
+      }
       pivot.add(spin);
       this.root.add(pivot);
       this.wheels.push({ pivot, spin, front: z > 0 });
@@ -176,10 +251,16 @@ export class Car {
       this.hop = Math.max(0, this.hop + this.hopV * dt);
       if (this.hop === 0) this.hopV = 0;
     }
+    // A honk puffs the body up on its springs for a moment (see honk)
+    this.beep = Math.max(0, (this.beep || 0) - dt * 3.6);
+    const puff = Math.sin(this.beep * Math.PI) * 0.05;
+    this.body.scale.set(1 + puff, 1 - puff * 0.5, 1 + puff);
     this.root.rotation.y = this.yaw;
   }
 
+  // The horn: the car puffs up and settles, with its wheels on the ground. It used to hop, and honking
+  // again in the air kicked it higher every time, so the car could "jump" and keep jumping.
   honk() {
-    this.hopV = 3.2;
+    this.beep = 1;
   }
 }
