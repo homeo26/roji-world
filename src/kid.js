@@ -563,13 +563,16 @@ export class Kid {
     this.rig.position.y = eased ? damp(this.rig.position.y, liftTo, 12, dt) : liftTo;
     this.liftPose = pose;
     const moving = clamp(speed / 4.5, 0, 1.4);
-    this.walkAmount = damp(this.walkAmount, !standing ? 0 : grounded ? moving : 0.2, 10, dt);
+    // In the air the stride dies away quickly (it used to stay at a fifth, so the legs kept walking)
+    this.walkAmount = damp(this.walkAmount, standing && grounded ? moving : 0, grounded ? 10 : 20, dt);
     // How fast the legs turn over on foot: a planted foot covers no more ground than the legs can reach,
     // so the strides come quicker the faster the kid goes (see walkFeet). Other poses keep their own beat.
     const gd = 0.22 + 0.4 * Math.exp(-speed / 2.6); // the share of a stride each foot is on the ground
     const reach = leg.len * 0.47;
     const cadence = Math.max(1.5 + 0.12 * speed, (speed * gd) / (2 * reach)); // strides a second
-    this.walkPhase += dt * (standing ? cadence * Math.PI * 2 : 4.4 + speed * 2.6);
+    // The stride only turns over with the feet on the ground: through a jump or a double jump the legs
+    // hold where they were and tuck, instead of running on in the air
+    if (grounded || !standing) this.walkPhase += dt * (standing ? cadence * Math.PI * 2 : 4.4 + speed * 2.6);
     if (this.emoteType && moving > 0.2) this.emoteType = null;
     // On foot the legs are placed by walkFeet at the end; sg: which foot is ahead (+ the left), for the
     // arms and the shoulders to swing against
