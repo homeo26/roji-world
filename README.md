@@ -52,7 +52,7 @@ Every building can be entered: walk to its door and press E, or use "Go inside" 
 - **Cycling Park.** Bikes for two.
 - **Snowflake Peak.** The cold end of the map: ice skating, snowmen, cocoa in the lodge and a ski race.
 - **Play Park.** A wishing fountain, a dance floor and an arcade kiosk.
-- **The car.** Parked by the home. Press E to drive: it goes where you point the stick or keys. Space honks.
+- **The car.** Roji and Homama's metallic blue saloon, parked in the garage of the home. Press E to drive: it goes where you point the stick or keys. Space honks.
 - **The pony.** At the Horse Riding stop. Press E to ride it.
 
 Inside the buildings:
@@ -204,7 +204,8 @@ Everything about the stops is in `src/config.js`: titles, tags, texts and colour
 | `src/world/` | Wind in the plants, the sea and its foam, grass and ground plants, birds, petals, fireflies and fish |
 | `src/stations.js` | The stop pads, one 3D scene per weekend, and the pony |
 | `src/places.js` | The Play Park and the YumYum building |
-| `src/car.js` | The car |
+| `src/car.js` | The car: how it drives, and the small convertible of the driving school and the minigames |
+| `src/car/seal.js` | Roji and Homama's blue saloon |
 | `src/ui.js` | Top bar, cards, journey book, notes, games menu, wardrobe, clock, minimap |
 | `src/ui/` | First-steps guide, help, the journey book's pictures and best results |
 | `src/audio.js` | Music box loop, party music and sound effects, made with Web Audio |

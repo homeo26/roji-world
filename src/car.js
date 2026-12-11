@@ -2,10 +2,13 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mat, umat, mesh, damp, clamp, canvasTexture, roundRect, FONT } from './util.js';
 import { heart, slab } from './looks/geo.js';
+import { buildSeal } from './car/seal.js';
 
-// A small two-seat convertible. Faces local +Z. The driver sits on the left (+X).
+// Faces local +Z. The driver sits on the left (+X). Two models: 'classic', a small two-seat convertible
+// (the driving school's car and the cars minigames ask for), and 'seal', Roji and Homama's blue saloon
+// (./car/seal.js). Both fill in the same fields: root, body, wheels, wheelSteer, seats, paint, headMat.
 export class Car {
-  constructor(color = '#ff8fb1') {
+  constructor(color = '#ff8fb1', model = 'classic') {
     this.root = new THREE.Group();
     this.body = new THREE.Group();
     this.root.add(this.body);
@@ -16,6 +19,10 @@ export class Car {
     this.hop = 0;
     this.hopV = 0;
     this.radius = 1.15;
+    if (model !== 'classic') {
+      buildSeal(this, color, typeof model === 'object' ? model : {});
+      return;
+    }
     const paint = umat(color, { rough: 0.35, metal: 0.1 });
     this.paint = paint;
     const cream = mat('#fff6e8', { rough: 0.6 });
@@ -180,7 +187,8 @@ export class Car {
       this.root.add(pivot);
       this.wheels.push({ pivot, spin, front: z > 0 });
     }
-    this.seats = [new THREE.Vector3(0.33, 0.62, -0.2), new THREE.Vector3(-0.33, 0.62, -0.2)];
+    // Where the driver and the passenger sit, in the body's frame (main.js seats them here)
+    this.seats = [new THREE.Vector3(0.33, 0.66, -0.25), new THREE.Vector3(-0.33, 0.66, -0.25)];
     const blob = new THREE.Mesh(new THREE.CircleGeometry(1.5, 28), new THREE.MeshBasicMaterial({ color: '#2b3b2a', transparent: true, opacity: 0.2, depthWrite: false }));
     blob.rotation.x = -Math.PI / 2;
     blob.scale.set(0.75, 1.15, 1);
@@ -242,7 +250,7 @@ export class Car {
     }
     this.wheelSteer.rotation.z = -this.steer * 2;
     // Lean into turns and bob on the road
-    this.body.rotation.z = damp(this.body.rotation.z, -(this.turnRate || 0) * Math.abs(this.speed) * 0.012, 6, dt);
+    this.body.rotation.z = damp(this.body.rotation.z, -(this.turnRate || 0) * Math.abs(this.speed) * 0.012 * (this.lean ?? 1), 6, dt);
     this.body.rotation.x = damp(this.body.rotation.x, -clamp((this.lastSpeed ?? 0) - this.speed, -1, 1) * 0.6, 6, dt);
     this.lastSpeed = this.speed;
     this.body.position.y = Math.abs(Math.sin(t * 18)) * 0.02 * Math.min(1, Math.abs(this.speed) / 5) + this.hop;

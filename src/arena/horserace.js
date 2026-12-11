@@ -215,19 +215,19 @@ export default {
 
     function makeRider(def, i) {
       const pony = newPony(def.coat);
-      pony.root.traverse((o) => {
-        if (o.isMesh && o.material.color?.getHexString() === 'c0392b') o.material = mat(def.color, { rough: 0.6 });
-      });
+      pony.setSaddle(def.color);
       pony.root.rotation.order = 'YXZ';
       K.bakePony(pony);
       scene.add(pony.root);
       const kid = ctx.makeKid(def.real ? def.who : def.look);
       helmet(kid, def.color);
       kid.pose = 'ride';
-      pony.root.add(kid.root);
-      kid.root.position.set(0, 1.42, -0.02);
+      // the rider sits on the horse's seat point; the horse sets the riding pose (legs round the saddle,
+      // hands on the reins) before the body is flattened, so the baked limbs keep it
+      pony.seat.add(kid.root);
+      pony.sit(kid);
+      kid.update(0.016, 0, 0, 0, 0);
       if (!def.real) {
-        kid.update(0.016, 0, 0, 0, 0);
         kid.head.rotation.set(-0.05, 0, 0);
         K.bakeKid(kid);
       } else K.bakeLiveKid(kid);
@@ -803,26 +803,38 @@ export default {
     function poseRider(r, dt, t) {
       const p = r.pony;
       const v = r.v;
-      p.animate(dt, phase === 'intro' ? 0.35 : v);
       r.phase += dt * (3 + v * 1.6);
       const air = r.y > 0.02;
-      if (air) {
-        p.legs[0].rotation.x = p.legs[1].rotation.x = -1.05;
-        p.legs[2].rotation.x = p.legs[3].rotation.x = 0.95;
+      // the horse picks its gait from the speed, folds its legs over a fence and gathers just before one
+      const O = r.o || (r.o = { air: false, vy: 0, turn: 0, gather: 0 });
+      O.air = air;
+      O.vy = r.vy;
+      O.turn = clamp(r.turn * 0.4, -1, 1);
+      // coming up to a fence it gathers itself: sinks on its hocks just before the best place to take off
+      const nx = obsList[r.nextOb];
+      let gT = 0;
+      if (nx && !air && !r.finished && phase !== 'intro') {
+        const gap = nx.p - r.p - (r.ai && r.plan === r.nextOb ? r.takeoff : ideal(nx.o, r.v));
+        const win = Math.max(0.6, v * 0.16);
+        if (gap < win && gap > -win) gT = 1 - Math.abs(gap) / win;
       }
-      const bob = air ? 0 : Math.abs(Math.sin(r.phase)) * 0.06 * Math.min(1, v / 7);
+      O.gather = damp(O.gather, gT, 14, dt);
+      p.update(dt, phase === 'intro' ? 0.35 : v, O);
       const pitchT = air ? clamp(-r.vy * 0.06, -0.35, 0.3) : r.stumble > 0 ? Math.sin(r.stumble * 22) * 0.1 : 0;
       r.pitch = damp(r.pitch, pitchT, 12, dt);
-      p.root.position.set(r.x, r.y + bob, r.z);
+      p.root.position.set(r.x, r.y, r.z);
       p.root.rotation.set(r.pitch, r.yaw, clamp(-r.turn * 0.05, -0.18, 0.18));
       if (r.real) {
         r.kid.update(dt, t, v, 0, r.turn);
-        r.kid.root.position.y = 1.42 + (air ? 0.05 : Math.abs(Math.sin(r.phase + 0.8)) * 0.05 * Math.min(1, v / 7));
         if (r.finished && r.place <= 3 && raceT - r.time < 6) {
           const [A, B] = r.kid.arms;
           A.rotation.set(-0.3, 0, 2.4 + Math.sin(t * 11) * 0.2);
           B.rotation.set(-0.3, 0, -2.4 - Math.sin(t * 11 + 1) * 0.2);
         }
+      } else {
+        // a baked rider still rises to the trot and goes forward at the gallop
+        r.kid.root.position.y = p.riderY;
+        r.kid.root.rotation.x = p.riderLean;
       }
       if (r.me && !air && v > 1) {
         const beat = Math.floor(r.phase / Math.PI);

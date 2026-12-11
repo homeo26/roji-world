@@ -516,7 +516,8 @@ let mount = null; // { type: 'car' } or { type: 'pony', ctl, walker }
 let scooting = false; // both kids on their kick scooters (not a mount: they still walk the same paths, faster)
 
 // ------------------------------------------------------------------ car
-const car = new Car('#ff8fb1');
+// Roji and Homama's car: a metallic blue saloon (src/car/seal.js)
+const car = new Car('#2a6fe6', 'seal');
 // One merged body (paint, lights and chrome keep their own materials) instead of a draw for every part
 colorBake(car.body, [car.wheelSteer]);
 bakeStatic(car.body, [car.wheelSteer], mergeGeometries);
@@ -525,8 +526,20 @@ car.yaw = CAR.yaw;
 car.root.position.set(CAR.x, 0, CAR.z);
 car.root.rotation.y = car.yaw;
 scene.add(car.root);
-const carCollider = { type: 'circle', x: CAR.x, z: CAR.z, r: 1.1, isCar: true, h: 1.25, dynamic: true };
+const carCollider = { type: 'circle', x: CAR.x, z: CAR.z, r: 0.95, isCar: true, h: 1.87, dynamic: true };
 world.addCollider(carCollider);
+// The saloon is longer than one circle: two lower ones over the bonnet and the boot, so nobody walks into them
+const carEnds = [0.95, -0.95].map((off) => ({ type: 'circle', x: 0, z: 0, r: 0.95, isCar: true, h: 1.05, dynamic: true, off }));
+for (const c of carEnds) world.addCollider(c);
+function placeCarCollider(x, z) {
+  carCollider.x = x;
+  carCollider.z = z;
+  for (const c of carEnds) {
+    c.x = x + Math.sin(car.yaw) * c.off;
+    c.z = z + Math.cos(car.yaw) * c.off;
+  }
+}
+placeCarCollider(CAR.x, CAR.z);
 
 // ------------------------------------------------------------------ beach balls
 const ballTex = canvasTexture(256, 128, (ctx, w, h) => {
@@ -1089,10 +1102,7 @@ function onlineHooks() {
     stopScooting: () => stopScooting(true),
     spaceId: () => spaces.inside?.id || 'town',
     hotspots: () => (spaces.inside ? spaces.hotspots() : [...townHotspots, ...spaces.hotspots()]),
-    moveCarCollider: (x, z) => {
-      carCollider.x = x;
-      carCollider.z = z;
-    },
+    moveCarCollider: (x, z) => placeCarCollider(x, z),
     refreshLooks: (save = false) => {
       ui.setPlayer(looks[playerId], looks[otherId(playerId)]);
       if (save) saveLooks(looks);
@@ -1394,12 +1404,12 @@ function enterCar() {
   mount = { type: 'car' };
   const c = C();
   // Both hop in (the partner a beat later) and the car dips as they land
-  hopSeat(P(), car.body, new THREE.Vector3(0.33, 0.66, -0.25), 'drive', 0.32, () => (car.hopV = Math.max(car.hopV, 1.3)));
+  hopSeat(P(), car.body, car.seats[0], 'drive', 0.32, () => (car.hopV = Math.max(car.hopV, 1.3)));
   if (!remoteLive()) {
     if (c.pos.distanceTo(car.root.position) > 6) {
       fx.poof(c.pos);
-      seatKid(c, car.body, new THREE.Vector3(-0.33, 0.66, -0.25), 'sit');
-    } else hopSeat(c, car.body, new THREE.Vector3(-0.33, 0.66, -0.25), 'sit', 0.42);
+      seatKid(c, car.body, car.seats[1], 'sit');
+    } else hopSeat(c, car.body, car.seats[1], 'sit', 0.42);
   }
   sound.engine(true);
   sound.honk();
@@ -1430,9 +1440,52 @@ function rideAlong() {
   waypoints = [];
   mount = { type: 'car', ride: true };
   fx.poof(P().pos);
-  seatKid(P(), car.body, new THREE.Vector3(-0.33, 0.66, -0.25), 'sit');
+  seatKid(P(), car.body, car.seats[1], 'sit');
   sound.engine(true);
   toast(`Buckle up! ${looks[otherId(playerId)].name} is driving.`, 2600);
+}
+// Getting on and off the pony: the rider steps to its side, takes the saddle, puts the near foot in the
+// stirrup and swings the other leg over (src/horse/rider.js); off is the same motion backwards. The pony
+// comes to stand beside the rider on the side it was already on, so it works from wherever they walk up.
+const PONY_ON = 1.05;
+const PONY_OFF = 0.8;
+const ponyLin = (x) => x;
+function ponySwing(a, H, side, k0, k1, dur, onDone) {
+  const k = a.kid;
+  const id = (a.hopId = (a.hopId || 0) + 1);
+  k.cancelEmote();
+  k.holdSide = 0;
+  a.vel.set(0, 0, 0);
+  a.speed = 0;
+  a.hopping = true;
+  a.ground = 0;
+  k.pose = 'stand';
+  let kk = k0;
+  const from = k.root.position.clone(); // where the rider stands, in the seat's frame
+  // (only while the kid is still on the horse's seat point: a place or a game may take it meanwhile)
+  const fn = (kd) => (kd.root.parent === H.seat ? H.getOn(kd, kk, side, from) : (kd.poseFn = null));
+  k.poseFn = fn;
+  H.nudge(side);
+  tweens.add(
+    dur,
+    (e) => {
+      // Something else took the kid in the meantime (another seat, an activity): let it
+      if (a.hopId !== id) return k.poseFn === fn && (k.poseFn = null);
+      kk = k0 + (k1 - k0) * e;
+      a.y = Math.max(0.02, k.root.getWorldPosition(hopW).y);
+    },
+    ponyLin,
+    () => {
+      if (k.poseFn === fn) k.poseFn = null;
+      const mine = a.hopId === id;
+      if (mine) {
+        a.hopping = false;
+        a.y = 0;
+        a.vy = 0;
+      }
+      onDone(mine && k.root.parent === H.seat);
+    },
+  );
 }
 function mountPony() {
   if (mount || spaces.inside) return;
@@ -1442,30 +1495,74 @@ function mountPony() {
   ui.setHands(false);
   waypoints = [];
   const p = P();
-  fx.poof(ctl.pony.root.getWorldPosition(new THREE.Vector3()));
-  scene.attach(ctl.pony.root);
-  ctl.pony.root.position.set(p.pos.x, 0, p.pos.z);
-  ctl.pony.root.rotation.set(0, p.yaw, 0);
+  const pr = ctl.pony.root;
+  const H = ctl.pony;
+  const was = pr.getWorldPosition(new THREE.Vector3());
+  fx.poof(was);
+  // which side of the rider the pony was on: it comes to stand there, and the rider gets on from that side
+  const left = leftOf(p.yaw, 1);
+  const side = was.sub(p.pos).dot(left) > 0 ? -1 : 1;
+  scene.attach(pr);
+  pr.position.set(p.pos.x - left.x * side * 0.6, 0, p.pos.z - left.z * side * 0.6);
+  pr.rotation.set(0, p.yaw, 0);
   ctl.ridden = true;
-  const walker = { pos: ctl.pony.root.position, vel: new THREE.Vector3(), y: 0, ground: 0, vy: 0, jumps: 0, flipT: -1, mode: 'walk', surface: null, speed: 0 };
-  mount = { type: 'pony', ctl, walker };
-  fx.poof(p.pos);
-  hopSeat(p, ctl.pony.root, new THREE.Vector3(0, 1.42, -0.02), 'ride', 0.36);
+  const walker = { pos: pr.position, vel: new THREE.Vector3(), y: 0, ground: 0, vy: 0, jumps: 0, flipT: -1, mode: 'walk', surface: null, speed: 0 };
+  mount = { type: 'pony', ctl, walker, o: { turn: 0, air: false, vy: 0 } };
+  fx.poof(pr.position);
+  if (H.seat) {
+    pr.updateMatrixWorld(true);
+    H.seat.attach(p.kid.root); // the body stays where it is while it changes hands
+    ponySwing(p, H, side, 0, 1, PONY_ON, (mine) => {
+      if (!mine || mount?.ctl !== ctl) return;
+      p.kid.pose = 'ride';
+      p.kid.root.position.set(0, 0, 0);
+      p.kid.root.rotation.set(0, 0, 0);
+      H.sit(p.kid);
+    });
+  } else hopSeat(p, pr, new THREE.Vector3(0, 1.42, -0.02), 'ride', 0.36);
   sound.arrive();
   toast('Giddy up! Space to hop, E to get off.', 2600);
 }
 function dismountPony() {
   const ctl = mount.ctl;
   const pr = ctl.pony.root;
+  const H = ctl.pony;
   const y = pr.rotation.y;
   pr.position.y = 0;
-  hopOut(P(), pr.position.clone().add(leftOf(y, 1.1)), y);
-  fx.poof(pr.position);
-  horse.group.attach(pr);
-  ctl.ridden = false;
-  ctl.home();
-  pr.rotation.set(0, 0, 0);
+  pr.rotation.z = 0;
+  const home = () => {
+    if (mount?.ctl === ctl) return; // ridden again already
+    fx.poof(pr.position);
+    horse.group.attach(pr);
+    ctl.ridden = false;
+    ctl.home();
+    pr.rotation.set(0, 0, 0);
+  };
   mount = null;
+  const a = P();
+  if (!H.seat || a.kid.root.parent !== H.seat) {
+    hopOut(a, pr.position.clone().add(leftOf(y, 1.1)), y);
+    return home();
+  }
+  // down on the left, where the rider got on; the pony waits until they are off, then goes home
+  a.pos.copy(pr.position).add(leftOf(y, 0.6)).setY(0);
+  physics.resolve(a.pos, RADIUS, a.vel);
+  a.yaw = y;
+  pr.updateMatrixWorld(true);
+  const to = H.seat.worldToLocal(a.pos.clone());
+  a.kid.root.position.copy(to); // ponySwing reads where the rider will stand from here
+  ponySwing(a, H, to.x >= 0 ? 1 : -1, 1, 0, PONY_OFF, (mine) => {
+    if (mine) {
+      scene.attach(a.kid.root);
+      a.kid.root.position.copy(a.pos);
+      a.kid.root.rotation.set(0, a.yaw, 0);
+      a.kid.root.scale.set(1, 1, 1);
+      a.kid.pose = 'stand';
+      fx.puff(a.pos);
+      if (a === P()) sound.land();
+    }
+    home();
+  });
 }
 function dismount() {
   if (!mount) return;
@@ -2072,8 +2169,7 @@ function updatePlayer(dt, ax) {
       car.speed = fwd * 0.7;
       sound.kick();
     } else car.speed = fwd;
-    carCollider.x = cp.x;
-    carCollider.z = cp.z;
+    placeCarCollider(cp.x, cp.z);
     car.update(dt, elapsed);
     sound.engineSpeed(car.speed);
     sound.roll(Math.abs(car.speed) / 24); // the tyres on the road
@@ -2086,7 +2182,7 @@ function updatePlayer(dt, ax) {
     const w = mount.walker;
     const pr = mount.ctl.pony.root;
     // A pony has weight: it gathers speed over half a second and takes a metre to pull up
-    stepWalker(w, physics, dirX, dirZ, intent, 8 + 3 * runK, 5, dt, 0.75, 9, 14);
+    stepWalker(w, physics, dirX, dirZ, p.hopping ? 0 : intent, 8 + 3 * runK, 5, dt, 0.75, 9, 14); // it stands while the rider gets on
     p.speed = w.speed;
     if (w.speed > 0.3) faceTo(p, dt, Math.atan2(w.vel.x, w.vel.z), 6);
     else p.turn = 0;
@@ -2097,11 +2193,17 @@ function updatePlayer(dt, ax) {
       fx.puff(pr.position);
     }
     pr.position.y = w.y;
-    mount.ctl.legs(dt, w.speed);
-    // Hooves, in step with the legs
-    const hs = Math.sin(mount.ctl.phase) > 0;
-    if (hs !== mount.hoof && w.speed > 0.6 && w.y - w.ground < 0.02) sound.hoof(hs);
+    // the horse bends its neck into the turn and folds its legs in the air
+    mount.o.turn = clamp(p.turn / 4, -1, 1);
+    mount.o.air = w.y - w.ground > 0.03;
+    mount.o.vy = w.vy;
+    mount.ctl.legs(dt, w.speed, mount.o);
+    // Hooves, in step with the legs (the horse counts its hoof falls)
+    const hb = mount.ctl.pony.beat;
+    const hs = hb === undefined ? Math.sin(mount.ctl.phase) > 0 : (hb & 1) === 1;
+    if ((hb === undefined ? hs !== mount.hoof : hb !== mount.hoofN) && w.speed > 0.6 && w.y - w.ground < 0.02) sound.hoof(hs);
     mount.hoof = hs;
+    mount.hoofN = hb;
     p.pos.set(pr.position.x, 0, pr.position.z);
     if (w.speed > 6 && Math.random() < dt * 6) fx.puff(pr.position);
     return;

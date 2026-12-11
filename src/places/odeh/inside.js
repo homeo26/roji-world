@@ -657,12 +657,17 @@ export function setupInside(ictx, F, R) {
     if (choice === 'ride') startGame('ride', 26);
     if (choice === 'hide') startGame('hide', 75);
   }
+  // Scratch vectors for the piggyback (nothing is made per frame)
+  const rideAt = new THREE.Vector3();
+  const hopAt = new THREE.Vector3();
+  const hopV = new THREE.Vector3();
   function startGame(kind, sec) {
     sultan.cancel();
     sultan.script = null;
     brain.game = { kind, t: 0, sec, score: 0, cool: 0, round: 0, spot: null };
     brain.sultan = 'game';
     if (kind === 'ride') {
+      sultan.carried = true; // no collider while he rides (family.js updateCollider)
       say('sultan', 'sultanRide', 2000);
       api.toast(api.playerId === 'homama' ? 'Sultan is on your shoulders! Walk around with him.' : 'Sultan climbs onto Homama\'s shoulders!', 2600);
     }
@@ -699,10 +704,29 @@ export function setupInside(ictx, F, R) {
     sultan.script = null;
     sultan.kid.squash = 1;
     if (gm.kind === 'ride') {
+      sultan.carried = false;
       sultan.setHidden(false);
+      // He hops down onto clear floor beside Homama: the first spot round him that is at his floor level
+      // and that no wall or piece of furniture pushes away
       const H = lp(api.homama);
-      sultan.place(H.x + 0.6, H.z + 0.3, 0);
-      api.fx.puff(api.world(H.x + 0.6, H.z + 0.3));
+      const O = api.space.origin;
+      const ph = api.game.physics;
+      const floor = api.homama.y;
+      let spot = { x: H.x + 0.6, z: H.z + 0.3 };
+      for (let k = 0; k < 8 && ph; k++) {
+        const a = api.homama.yaw + Math.PI / 2 + (k % 2 ? -1 : 1) * Math.ceil(k / 2) * (Math.PI / 4); // his right, then round both ways
+        const x = H.x + Math.sin(a) * 0.66;
+        const z = H.z + Math.cos(a) * 0.66;
+        hopAt.set(O.x + x, 0, O.z + z);
+        ph.resolve(hopAt, sultan.r, hopV.set(0, 0, 0), { feet: floor, bounds: false });
+        const pushed = Math.hypot(hopAt.x - O.x - x, hopAt.z - O.z - z);
+        if (pushed < 0.02 && Math.abs(ph.support(O.x + x, O.z + z, sultan.r, floor, floor) - floor) < 0.05) {
+          spot = { x, z };
+          break;
+        }
+      }
+      sultan.place(spot.x, spot.z, 0, floor);
+      api.fx.puff(api.world(spot.x, spot.z));
     }
     if (game.partnerBusy === 'odeh-sultan') game.partnerBusy = null;
     if (msg) api.toast(msg, 2600);
@@ -759,10 +783,9 @@ export function setupInside(ictx, F, R) {
       const H = api.homama;
       const hk = H.kid;
       sultan.script = (dt2, tt, w) => {
-        const hp = hk.head.getWorldPosition(new THREE.Vector3());
+        const hp = hk.head.getWorldPosition(rideAt);
         const O = api.space.origin;
         w.pos.set(hp.x - O.x, 0, hp.z - O.z);
-        w.y = hp.y + 0.12;
         w.yaw = H.yaw;
         w.kid.pose = 'ride';
         w.kid.hands = Math.sin(tt * 2) > 0.3 ? 'wave2' : null;
@@ -771,10 +794,6 @@ export function setupInside(ictx, F, R) {
         w.kid.root.rotation.set(0, H.yaw, 0);
         return true;
       };
-      if (sultan.collider) {
-        api.game.physics.remove(sultan.collider);
-        sultan.collider = null;
-      }
       hk.hands = H.seated ? hk.hands : 'wave2';
       if (Math.random() < dt * 0.25) say('sultan', 'sultanRide', 1800);
       if (gm.t > gm.sec || api.activityRunning) {

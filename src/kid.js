@@ -1135,6 +1135,8 @@ export class Kid {
     this.blob.scale.setScalar(1 - Math.min(0.6, air * 0.35));
     this.blob.position.y = 0.015 - air;
     this.blob.material.opacity = 0.22 * (1 - Math.min(0.7, air * 0.4));
+    // Whatever the kid sits on may finish the pose (a horse seats its rider: src/horse/rider.js)
+    if (this.poseFn) this.poseFn(this, dt, t);
   }
 
   // The dances added for the wheel and the moves used with people around town (see EMOTES).

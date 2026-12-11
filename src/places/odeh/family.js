@@ -218,6 +218,15 @@ export class Walker {
   updateCollider() {
     const ph = this.physics;
     if (!ph || this.hidden) return;
+    // Carried (on someone's shoulders): no collider at all. One at the carrier's own spot shoved the
+    // carrier half a metre sideways every frame.
+    if (this.carried) {
+      if (this.collider) {
+        ph.remove(this.collider);
+        this.collider = null;
+      }
+      return;
+    }
     if (!this.collider) this.collider = ph.add({ type: 'circle', x: 0, z: 0, r: this.r * 0.85, tag: `odeh-person-${this.id}` });
     const c = this.collider;
     c.x = this.O.x + this.pos.x;

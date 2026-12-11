@@ -265,7 +265,7 @@ export class BigMap {
     }
     if (s.car) {
       const [cx, cy] = this.P(s.car.x, s.car.z);
-      ctx.fillStyle = '#ff8fb1';
+      ctx.fillStyle = '#2466d8';
       ctx.fillRect(cx - 5, cy - 4, 10, 8);
     }
     if (s.other) {
