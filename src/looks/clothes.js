@@ -525,43 +525,63 @@ function legParts(c, { kind, m = c.bottom, cuff = null, stripe = null }, pivot, 
   for (const o of pivot.children) if (!theirs.has(o)) o.traverse((q) => (q.userData.own = true));
 }
 
-// A hand at the end of an arm: a big rounded mitten (a palm, the fingers as one soft pad that curls in a
-// little) with a thumb in front. It is far bigger than a real hand, so it still reads when the whole
-// character is 70 px tall. At rest the palm faces the body; Kid.update turns the forearm to show it (a
-// wave, a high five). PROP.hand sizes it about the spot a held thing sits on (0.28 down the arm).
+// A hand at the end of an arm: a flat palm, four fingers and a thumb. It is far bigger than a real hand,
+// so it still reads when the whole character is 70 px tall, and its fingers are short and chubby. They hang
+// relaxed, as a resting hand does: each curls in toward the palm, a little at the knuckle and more at the
+// middle joint, and they fan slightly. At rest the palm faces the body; Kid.update turns the forearm to
+// show it (a wave, a high five). PROP.hand sizes it about the spot a held thing sits on (0.28 down the arm).
 const HAND_Y = -0.284;
-function hand(c, pivot, side) {
-  const hi = c.kid.hi;
-  const skin = c.skin;
-  const K = PROP.hand;
-  if (hi) {
-    const palm = mesh(new THREE.SphereGeometry(0.058 * K, 12, 8), skin);
-    palm.scale.set(0.74, 1, 1);
-    palm.position.set(0, HAND_Y + 0.012 * K, 0.002);
-    pivot.add(palm);
-    const pad = mesh(new THREE.SphereGeometry(0.055 * K, 10, 7), skin);
-    pad.scale.set(0.7, 1.02, 1.04);
-    pad.position.set(-0.009 * K * side, HAND_Y - 0.026 * K, 0);
-    pad.rotation.z = -0.26 * side;
-    pivot.add(pad);
-    const thumb = mesh(new THREE.CapsuleGeometry(0.0215 * K, 0.026 * K, 2, 6), skin);
-    thumb.position.set(-0.006 * K * side, HAND_Y + 0.004 * K, 0.052 * K);
-    thumb.rotation.set(-0.62, 0, -0.2 * side);
-    pivot.add(thumb);
-    return;
-  }
-  // The light build: the palm, the pad and the thumb as one piece
+// Each finger, as shares of the hand's size: where its knuckle sits across the palm (z, + toward the thumb)
+// and how low on it (y), its length and its thickness
+const FINGERS = [
+  { z: 0.0405, y: -0.022, len: 0.92, r: 1 }, // index
+  { z: 0.0135, y: -0.026, len: 1, r: 1 }, // middle
+  { z: -0.0135, y: -0.025, len: 0.94, r: 0.97 }, // ring
+  { z: -0.0385, y: -0.02, len: 0.76, r: 0.88 }, // little
+];
+const _hd = new THREE.Vector3();
+const _he = new THREE.Euler();
+// One hand as a single piece about its own middle (so it never costs a draw call more than the mitten
+// did). detail 2, for the
+// two players: two joints a finger and a thumb in two parts. detail 1, for everyone else: one part each.
+function handGeo(K, side, detail) {
   const q = new THREE.Quaternion();
-  const E = new THREE.Euler();
-  const part = (g, pos, rot, scale) => ({ geometry: g, matrix: new THREE.Matrix4().compose(new THREE.Vector3(...pos), q.setFromEuler(E.set(...rot)).clone(), new THREE.Vector3(...scale)) });
-  const list = [
-    part(new THREE.SphereGeometry(0.058 * K, 8, 6), [-0.003 * K * side, HAND_Y - 0.006 * K, 0.002], [0, 0, -0.12 * side], [0.74, 1.3, 1.02]),
-    part(new THREE.CapsuleGeometry(0.0215 * K, 0.026 * K, 1, 5), [-0.006 * K * side, HAND_Y + 0.004 * K, 0.052 * K], [-0.62, 0, -0.2 * side], [1, 1, 1]),
-  ];
-  const m = mesh(merge(list), skin);
+  const list = [];
+  const put = (geometry, pos, rot, scale = [1, 1, 1]) => list.push({ geometry, matrix: new THREE.Matrix4().compose(new THREE.Vector3(...pos), q.setFromEuler(_he.set(...rot)).clone(), new THREE.Vector3(...scale)) });
+  // A finger joint: a capsule from `start` along the way `rx` (fan, forward for the thumb) and `rz` (curl)
+  // point it; returns where it ends, which is where the next joint starts
+  const joint = (start, rx, rz, len, r) => {
+    _hd.set(0, -1, 0).applyEuler(_he.set(rx, 0, rz));
+    put(new THREE.CapsuleGeometry(r, len, detail > 1 ? 2 : 1, detail > 1 ? 6 : 4), [start[0] + (_hd.x * len) / 2, start[1] + (_hd.y * len) / 2, start[2] + (_hd.z * len) / 2], [rx, 0, rz]);
+    return [start[0] + _hd.x * len, start[1] + _hd.y * len, start[2] + _hd.z * len];
+  };
+  put(new THREE.SphereGeometry(0.058 * K, detail > 1 ? 12 : 8, detail > 1 ? 8 : 6), [0, 0.012 * K, 0.002], [0, 0, 0], [0.68, 0.98, 1]);
+  for (const f of FINGERS) {
+    const fan = -0.07 * (f.z / 0.0405); // the index leans toward the thumb, the little finger away
+    const curl = f.len < 0.8 ? 0.28 : 0.2;
+    const at = [-0.003 * K * side, f.y * K, f.z * K];
+    if (detail > 1) {
+      const mid = joint(at, fan, -curl * side, 0.031 * K * f.len, 0.0152 * K * f.r);
+      joint(mid, fan * 1.2, -(curl + 0.5) * side, 0.025 * K * f.len, 0.0138 * K * f.r);
+    } else joint(at, fan, -(curl + 0.2) * side, 0.053 * K * f.len, 0.0146 * K * f.r);
+  }
+  // The thumb comes off the front of the palm, forward and down
+  const base = [-0.004 * K * side, 0.02 * K, 0.034 * K];
+  if (detail > 1) {
+    const mid = joint(base, -0.85, -0.12 * side, 0.03 * K, 0.019 * K);
+    joint(mid, -0.45, -0.32 * side, 0.024 * K, 0.0172 * K);
+  } else joint(base, -0.7, -0.2 * side, 0.05 * K, 0.0185 * K);
+  const g = merge(list);
   for (const it of list) it.geometry.dispose();
+  return g;
+}
+function hand(c, pivot, side) {
+  // The piece sits at the hand's middle (games find a kid's hand there, to hide it or to keep it out of a
+  // bake), and settleLimbs moves it onto the forearm
+  const m = mesh(handGeo(PROP.hand, side, c.kid.hi ? 2 : 1), c.skin);
+  m.position.y = HAND_Y;
+  m.userData.hand = true;
   pivot.add(m);
-  // The palm sat at the end of the arm before the hand was one piece: settleLimbs places it by its middle
 }
 
 // Gathered puff: a ball with soft pleats running down it
