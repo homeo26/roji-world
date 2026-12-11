@@ -61,7 +61,7 @@ Inside the buildings:
 
 | The island map (tap the minimap) | Driving the car |
 |---|---|
-| <img src="docs/media/map.jpg" width="420" alt="The map of the whole island with every stop and place"> | <img src="docs/media/drive.gif" width="420" alt="The car pulls out of the garage at Roji's Home and drives down the street"> |
+| <img src="docs/media/map.jpg" width="420" alt="The map of the whole island with every stop and place"> | <img src="docs/media/drive.gif" width="420" alt="The blue car pulls out of the garage at Roji's Home and drives off along the path"> |
 
 ## Time of day
 
@@ -88,7 +88,7 @@ The town follows the live weather in Amman from [Open-Meteo](https://open-meteo.
 
 | A dance, then a heart | The wardrobe |
 |---|---|
-| <img src="docs/media/dance.gif" width="420" alt="Roji dances next to Homama, then makes a heart"> | <img src="docs/media/wardrobe.gif" width="420" alt="The wardrobe: the preview turns and Randomise picks new outfits, hair and faces"> |
+| <img src="docs/media/dance.gif" width="420" alt="Roji and Homama dance side by side, then make a heart"> | <img src="docs/media/wardrobe.gif" width="420" alt="The wardrobe: the preview turns and Randomise picks new outfits, hair and faces"> |
 
 ## Minigames
 
