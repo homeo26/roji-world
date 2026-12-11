@@ -5,6 +5,7 @@ import { mat, umat, mesh, canvasTexture, roundRect, heartShape, FONT, lighten, r
 import { drawIcon } from './icons.js';
 import { PADS, DIORAMA_OFFSET, FUTURE } from './world.js';
 import { isUnlocked, unlockLabel } from './config.js';
+import { makeHorse } from './horse/rig.js';
 
 const WOOD = '#9b6a43';
 const GOLD = '#f4c24f';
@@ -520,97 +521,16 @@ function starShape(R, r) {
 }
 
 // ------------------------------------------------------------------ week 2: horse riding
-function buildPony() {
-  const root = new THREE.Group();
-  const coat = mat('#b06a32', { rough: 0.7 });
-  const dark = mat('#4a2a17', { rough: 0.6 });
-  const light = mat('#f3dfc8', { rough: 0.7 });
-  const body = mesh(new THREE.CapsuleGeometry(0.36, 0.75, 6, 14), coat);
-  body.rotation.x = Math.PI / 2;
-  body.position.y = 0.95;
-  root.add(body);
-  const legs = [];
-  for (const [x, z] of [[0.19, 0.42], [-0.19, 0.42], [0.19, -0.42], [-0.19, -0.42]]) {
-    const pivot = new THREE.Group();
-    pivot.position.set(x, 0.85, z);
-    const leg = mesh(new THREE.CylinderGeometry(0.075, 0.065, 0.7, 10), coat);
-    leg.position.y = -0.38;
-    const hoof = mesh(new THREE.CylinderGeometry(0.08, 0.09, 0.1, 10), dark);
-    hoof.position.y = -0.76;
-    pivot.add(leg, hoof);
-    root.add(pivot);
-    legs.push(pivot);
-  }
-  const neck = mesh(new THREE.CapsuleGeometry(0.19, 0.45, 4, 12), coat);
-  neck.position.set(0, 1.35, 0.55);
-  neck.rotation.x = 0.55;
-  root.add(neck);
-  const head = new THREE.Group();
-  head.position.set(0, 1.68, 0.78);
-  const skull = mesh(new THREE.SphereGeometry(0.22, 16, 12), coat);
-  skull.scale.set(0.85, 0.85, 1.35);
-  const muzzle = mesh(new THREE.SphereGeometry(0.16, 14, 10), light);
-  muzzle.position.set(0, -0.08, 0.26);
-  muzzle.scale.set(1, 0.85, 1);
-  const blaze = mesh(new THREE.SphereGeometry(0.06, 10, 8), light);
-  blaze.scale.set(0.8, 2.2, 0.5);
-  blaze.position.set(0, 0.06, 0.25);
-  blaze.rotation.x = 0.6;
-  head.add(skull, muzzle, blaze);
-  for (const s of [1, -1]) {
-    const ear = mesh(new THREE.ConeGeometry(0.06, 0.18, 8), coat);
-    ear.position.set(0.1 * s, 0.22, -0.05);
-    ear.rotation.z = -0.2 * s;
-    const eye = mesh(new THREE.SphereGeometry(0.035, 8, 6), dark);
-    eye.position.set(0.16 * s, 0.05, 0.08);
-    head.add(ear, eye);
-  }
-  head.rotation.x = 0.55;
-  root.add(head);
-  for (let i = 0; i < 5; i++) {
-    const tuft = mesh(new THREE.SphereGeometry(0.09, 10, 8), dark);
-    tuft.position.set(0, 1.3 + i * 0.1, 0.38 + i * 0.07);
-    tuft.scale.set(0.6, 1, 1.3);
-    root.add(tuft);
-  }
-  const forelock = mesh(new THREE.SphereGeometry(0.08, 10, 8), dark);
-  forelock.position.set(0, 1.9, 0.72);
-  root.add(forelock);
-  const tail = new THREE.Group();
-  tail.position.set(0, 1.12, -0.72);
-  const tailMesh = mesh(new THREE.CapsuleGeometry(0.09, 0.45, 4, 10), dark);
-  tailMesh.position.set(0, -0.25, -0.12);
-  tailMesh.rotation.x = -0.45;
-  tail.add(tailMesh);
-  root.add(tail);
-  const blanket = box(0.78, 0.04, 0.62, '#fff3df');
-  blanket.position.set(0, 1.3, 0.02);
-  const saddle = rbox(0.5, 0.14, 0.5, '#c0392b', 0.06);
-  saddle.position.set(0, 1.37, 0.02);
-  const horn = sphere(0.06, '#7a2e22');
-  horn.position.set(0, 1.47, 0.22);
-  root.add(blanket, saddle, horn);
-  return { root, legs, head, tail };
+function buildPony(coat = null) {
+  // The horse itself lives in src/horse/: one skinned mesh over named bones (model.js), moved by rig.js
+  return makeHorse({ coat: coat || '#b06a32', mane: '#4a2a17', muzzle: '#f3dfc8', hoof: '#4a2a17', blaze: true });
 }
 
 // The same saddled pony as the riding stop, for 3D minigames.
-// Returns { root, legs, head, tail, animate(dt, speed) }. Faces +Z; the saddle top is at y = 1.1.
+// Returns { root, legs, head, tail, seat, animate(dt, speed), update(dt, speed, opts), ... } (see horse/rig.js).
+// Faces +Z; the rider sits on `seat` (a point on the back that moves with the horse).
 export function makePony(coat = null) {
-  const p = buildPony();
-  if (coat) p.root.traverse((o) => o.isMesh && o.material.color?.getHexString() === 'b06a32' && (o.material = mat(coat, { rough: 0.7 })));
-  let phase = 0;
-  p.animate = (dt, speed) => {
-    phase += dt * (3 + speed * 1.6);
-    const amp = Math.min(0.85, 0.1 + speed * 0.09);
-    const s = Math.sin(phase);
-    p.legs[0].rotation.x = s * amp;
-    p.legs[3].rotation.x = s * amp;
-    p.legs[1].rotation.x = -s * amp;
-    p.legs[2].rotation.x = -s * amp;
-    p.head.rotation.x = 0.55 + Math.sin(phase * 2) * 0.06 * Math.min(1, speed / 4);
-    p.tail.rotation.x = 0.3 + Math.sin(phase * 1.3) * 0.2;
-  };
-  return p;
+  return buildPony(coat);
 }
 
 export function buildHorse(st) {

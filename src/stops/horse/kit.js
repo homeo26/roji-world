@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { kit as baseKit, makeAtlas, colorBake, boardDraw, fitText, heartPath, heartGeo, glowTexture, uvScale, pattern } from '../../places/school/kit.js';
 import { mat, umat, mesh, canvasTexture, roundRect, FONT } from '../../util.js';
 import { skinify } from '../../places/zoo/rig.js';
+import { makeHorse } from '../../horse/rig.js';
 
 // Shared pieces for Roji's Riding Stable: colours, ponies, the barn cat, hens, lanterns, tack and sounds.
 
@@ -112,133 +113,12 @@ export function meow(s) {
 // opts: { coat, mane, muzzle, hoof, blaze, socks, lashes, spots, headOnly }
 export function makeStablePony(opts = {}) {
   const { coat = '#c98a4b', mane = '#fff1d6', muzzle = '#f6e2cc', hoof = '#5a3624', blaze = true, socks = false, lashes = false, spots = null, headOnly = false } = opts;
-  const root = new THREE.Group();
-  const coatM = mat(coat, { rough: 0.62 });
-  const maneM = mat(mane, { rough: 0.78 });
-  const lightM = mat(muzzle, { rough: 0.7 });
-  const darkM = mat(hoof, { rough: 0.6 });
-  const eyeM = mat('#2a1a14', { rough: 0.25 });
-  const shineM = mat('#ffffff', { rough: 0.2 });
-  const legs = [];
-  if (!headOnly) {
-    const body = mesh(new THREE.CapsuleGeometry(0.36, 0.75, 6, 14), coatM);
-    body.rotation.x = P / 2;
-    body.position.y = 0.95;
-    root.add(body);
-    if (spots) {
-      for (const [x, y, z, r] of [[0.28, 1.05, -0.3, 0.13], [-0.3, 0.98, -0.05, 0.11], [0.31, 0.92, 0.18, 0.09], [-0.27, 1.1, -0.42, 0.1], [0.12, 1.26, 0.0, 0.1]]) {
-        const s = mesh(new THREE.SphereGeometry(r, 10, 8), mat(spots, { rough: 0.62 }));
-        s.position.set(x, y, z);
-        s.scale.set(0.35, 1, 1);
-        if (Math.abs(x) < 0.2) s.scale.set(1, 0.35, 1);
-        root.add(s);
-      }
-    }
-    for (const [x, z] of [[0.19, 0.42], [-0.19, 0.42], [0.19, -0.42], [-0.19, -0.42]]) {
-      const pivot = new THREE.Group();
-      pivot.position.set(x, 0.85, z);
-      const leg = mesh(new THREE.CylinderGeometry(0.078, 0.066, 0.7, 10), coatM);
-      leg.position.y = -0.38;
-      const hoofM = mesh(new THREE.CylinderGeometry(0.08, 0.092, 0.1, 10), darkM);
-      hoofM.position.y = -0.77;
-      pivot.add(leg, hoofM);
-      if (socks) {
-        const sock = mesh(new THREE.CylinderGeometry(0.075, 0.08, 0.2, 10), lightM);
-        sock.position.y = -0.62;
-        pivot.add(sock);
-      }
-      root.add(pivot);
-      legs.push(pivot);
-    }
-  }
-  // Neck and head on a pivot at the withers
-  const neck = new THREE.Group();
-  neck.position.set(0, 1.15, 0.42);
-  root.add(neck);
-  const neckM = mesh(new THREE.CapsuleGeometry(0.19, 0.45, 4, 12), coatM);
-  neckM.position.set(0, 0.2, 0.13);
-  neckM.rotation.x = 0.55;
-  neck.add(neckM);
-  const maneTufts = [];
-  for (let i = 0; i < 5; i++) {
-    const tuft = mesh(new THREE.SphereGeometry(0.095, 10, 8), maneM);
-    tuft.position.set(0, 0.15 + i * 0.1, -0.05 + i * 0.075);
-    tuft.scale.set(0.62, 1, 1.3);
-    neck.add(tuft);
-    maneTufts.push(tuft);
-  }
-  const head = new THREE.Group();
-  head.position.set(0, 0.53, 0.36);
-  head.rotation.x = 0.55;
-  neck.add(head);
-  const skull = mesh(new THREE.SphereGeometry(0.22, 16, 12), coatM);
-  skull.scale.set(0.86, 0.86, 1.35);
-  const muz = mesh(new THREE.SphereGeometry(0.165, 14, 10), lightM);
-  muz.position.set(0, -0.08, 0.26);
-  muz.scale.set(1, 0.85, 1);
-  head.add(skull, muz);
-  if (blaze) {
-    const b = mesh(new THREE.SphereGeometry(0.06, 10, 8), lightM);
-    b.scale.set(0.8, 2.2, 0.5);
-    b.position.set(0, 0.07, 0.25);
-    b.rotation.x = 0.6;
-    head.add(b);
-  }
-  for (const s of [1, -1]) {
-    const nos = mesh(new THREE.SphereGeometry(0.025, 8, 6), mat('#8a5a48', { rough: 0.6 }));
-    nos.position.set(0.06 * s, -0.08, 0.41);
-    head.add(nos);
-    const eye = mesh(new THREE.SphereGeometry(0.045, 10, 8), eyeM);
-    eye.position.set(0.155 * s, 0.05, 0.08);
-    const glint = mesh(new THREE.SphereGeometry(0.014, 6, 4), shineM);
-    glint.position.set(0.185 * s, 0.075, 0.1);
-    head.add(eye, glint);
-    if (lashes) {
-      for (let k = 0; k < 2; k++) {
-        const l = mesh(new THREE.BoxGeometry(0.008, 0.035, 0.008), eyeM);
-        l.position.set(0.17 * s, 0.1, 0.06 + k * 0.035);
-        l.rotation.z = -0.5 * s;
-        head.add(l);
-      }
-    }
-  }
-  const ears = [];
-  for (const s of [1, -1]) {
-    const ep = new THREE.Group();
-    ep.position.set(0.1 * s, 0.2, -0.06);
-    ep.rotation.z = -0.2 * s;
-    const ear = mesh(new THREE.ConeGeometry(0.06, 0.18, 8), coatM);
-    ear.position.y = 0.08;
-    const inner = mesh(new THREE.ConeGeometry(0.035, 0.12, 6), mat('#f7c1b0', { rough: 0.7 }));
-    inner.position.set(0, 0.07, 0.03);
-    ep.add(ear, inner);
-    head.add(ep);
-    ears.push(ep);
-  }
-  const forelock = mesh(new THREE.SphereGeometry(0.085, 10, 8), maneM);
-  forelock.position.set(0, 0.22, 0.0);
-  forelock.scale.set(1, 0.8, 1.2);
-  head.add(forelock);
-  let tail = null;
-  if (!headOnly) {
-    tail = new THREE.Group();
-    tail.position.set(0, 1.12, -0.72);
-    tail.rotation.x = 0.3;
-    // A tail that flows out from the dock and falls in a soft plume
-    const t1 = mesh(new THREE.CapsuleGeometry(0.055, 0.16, 4, 10), maneM);
-    t1.position.set(0, -0.06, -0.08);
-    t1.rotation.x = -1.0;
-    const t2 = mesh(new THREE.SphereGeometry(0.1, 12, 10), maneM);
-    t2.position.set(0, -0.28, -0.2);
-    t2.scale.set(0.85, 1.9, 0.85);
-    t2.rotation.x = -0.35;
-    const t3 = mesh(new THREE.SphereGeometry(0.075, 10, 8), maneM);
-    t3.position.set(0, -0.54, -0.27);
-    t3.scale.set(0.8, 1.3, 0.8);
-    tail.add(t1, t2, t3);
-    root.add(tail);
-  }
-  return { root, legs, neck, head, ears, tail, maneTufts, forelock };
+  // The horse everyone shares (src/horse/): one skinned mesh over named bones. neck, head, ears and tail
+  // are bones, so the stable's code turns them and hangs bows and halters on them as before.
+  const p = makeHorse({ coat, mane, muzzle, hoof, blaze, socks, lashes, spots, headOnly, tack: null, seed: opts.seed ?? (coat.charCodeAt(1) + coat.charCodeAt(3)) * 0.37 });
+  p.maneTufts = [];
+  p.forelock = null;
+  return p;
 }
 
 // Halter (leather over the nose and behind the ears), added to a pony head group.
@@ -259,16 +139,11 @@ export function addHalter(p, color = COL.rose) {
 
 // Idle life for a pony: ear flicks, a slow head bob, the tail swishing. k: 0..1 liveliness.
 export function ponyIdle(p, t, seed = 0, k = 1) {
-  const s = Math.sin(t * 1.1 + seed);
-  if (p.tail) {
-    p.tail.rotation.z = Math.sin(t * 1.7 + seed) * 0.28 * k;
-    p.tail.rotation.x = 0.3 + Math.sin(t * 1.3 + seed) * 0.08;
-  }
-  const flick = Math.max(0, Math.sin(t * 0.9 + seed * 3)) ** 12;
-  p.ears[0].rotation.x = -flick * 0.6;
-  p.ears[1].rotation.x = -(Math.max(0, Math.sin(t * 0.7 + seed * 5)) ** 12) * 0.6;
-  return s;
+  // breathing, a resting hind hoof, ears, tail, and real steps when someone leads it about
+  p.auto(t, k > 0 ? null : CALM_OFF);
+  return Math.sin(t * 1.1 + seed);
 }
+const CALM_OFF = { calm: false };
 
 // ------------------------------------------------------------------ animals
 // The barn cat, curled up. tail and head are pivots.

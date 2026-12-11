@@ -671,13 +671,13 @@ export function buildGarage(o) {
     drawHeart(c, 258, 106, 8);
   });
   add(at(sign, XC, EAVE + 0.32, IZB + 0.012));
-  // A crayon drawing taped by the door: the two of them in the pink car
+  // A crayon drawing taped by the door: the two of them in the blue car
   const drawing = atlas.panel(0.5, 0.36, 192, 138, (c, w, h) => {
     c.fillStyle = '#fffdf7';
     c.fillRect(0, 0, w, h);
     c.lineCap = 'round';
     c.lineJoin = 'round';
-    c.strokeStyle = '#ff6f96';
+    c.strokeStyle = '#2f6fe0';
     c.lineWidth = 6;
     c.beginPath();
     c.moveTo(30, 96);
@@ -826,8 +826,8 @@ export function buildGarage(o) {
       const cx = carObj.root.position.x - O.x;
       const cz = carObj.root.position.z - O.z;
       const yaw = carObj.yaw;
-      const ex = Math.abs(Math.sin(yaw)) * 1.45 + Math.abs(Math.cos(yaw)) * 0.8;
-      const ez = Math.abs(Math.cos(yaw)) * 1.45 + Math.abs(Math.sin(yaw)) * 0.8;
+      const ex = Math.abs(Math.sin(yaw)) * 1.85 + Math.abs(Math.cos(yaw)) * 0.92;
+      const ez = Math.abs(Math.cos(yaw)) * 1.85 + Math.abs(Math.sin(yaw)) * 0.92;
       carIn = cx - ex > IX0 - 0.15 && cx + ex < IX1 + 0.15 && cz + ez < DZ - 0.12 && cz - ez > IZB - 0.3;
     }
     const dDoor = Math.hypot(pl.x - OXC, pl.z - DZ);

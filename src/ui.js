@@ -1099,7 +1099,7 @@ export class Minimap {
     }
     if (car) {
       const [cx, cy] = this.P(car.x, car.z);
-      ctx.fillStyle = '#ff8fb1';
+      ctx.fillStyle = '#2466d8';
       ctx.fillRect(cx - 4, cy - 3, 8, 6);
     }
     if (other) {

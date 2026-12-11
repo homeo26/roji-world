@@ -595,26 +595,20 @@ export function buildOutside(st) {
   const pony = makePony();
   g.add(pony.root);
   dynamic.push(pony.root);
-  skinify(pony.root, { rough: 0.62 });
   const ponyCol = { type: 'circle', x: st.origin.x, z: st.origin.z, r: 0.55 };
   st.world.addCollider(ponyCol);
   let angle = P / 2;
   const ringAt = (a, out) => out.set(RING.x + Math.cos(a) * RING.rx, 0, RING.z + Math.sin(a) * RING.rz);
   const ctl = { pony, ridden: false, speed: 0, phase: 0 };
+  const LUNGE = { turn: -0.5 };
   st.pony = ctl;
   ctl.home = () => {
     ringAt(angle, pony.root.position);
   };
-  ctl.legs = (dt, speed) => {
+  // main.js calls this while the pony is ridden. o: { turn, air, vy } (see horse/rig.js)
+  ctl.legs = (dt, speed, o = null) => {
     ctl.phase += dt * (3 + speed * 1.6);
-    const amp = Math.min(0.75, 0.1 + speed * 0.09);
-    const s = Math.sin(ctl.phase);
-    pony.legs[0].rotation.x = s * amp;
-    pony.legs[3].rotation.x = s * amp;
-    pony.legs[1].rotation.x = -s * amp;
-    pony.legs[2].rotation.x = -s * amp;
-    pony.head.rotation.x = 0.55 + Math.sin(ctl.phase * 2) * 0.05 * Math.min(1, speed / 4);
-    pony.tail.rotation.x = 0.3 * Math.min(1, speed / 6) + Math.sin(ctl.phase) * 0.1;
+    pony.update(dt, speed, o);
   };
   ctl.home();
   st.gate = new THREE.Vector3(st.origin.x + (PAD.g0 + PAD.g1) / 2, 0, st.origin.z + PAD.z1 + 0.8);
@@ -683,16 +677,9 @@ export function buildOutside(st) {
         pony.root.rotation.y = Math.atan2(-RING.rx * Math.sin(angle), RING.rz * Math.cos(angle));
         ponyCol.x = O.x + p.x;
         ponyCol.z = O.z + p.z;
-        const ph = t * (4 + near * 5);
-        const amp = 0.35 + near * 0.25;
-        pony.legs[0].rotation.x = Math.sin(ph) * amp;
-        pony.legs[3].rotation.x = Math.sin(ph) * amp;
-        pony.legs[1].rotation.x = -Math.sin(ph) * amp;
-        pony.legs[2].rotation.x = -Math.sin(ph) * amp;
-        pony.root.position.y = Math.abs(Math.sin(ph)) * 0.05 * (0.5 + near);
-        pony.head.rotation.x = 0.55 + Math.sin(ph * 2) * 0.06;
-        pony.tail.rotation.x = Math.sin(t * 3) * 0.15;
-        pony.tail.rotation.z = Math.sin(t * 2.3) * 0.25;
+        // on the lunge line it walks, and trots when the kids come to watch; it bends to the circle
+        pony.root.position.y = 0;
+        pony.update(dt, speed, LUNGE);
       }
       if (!awake) return;
       // The teacher turns with the pony; when it is out for a ride she watches the gate and cheers

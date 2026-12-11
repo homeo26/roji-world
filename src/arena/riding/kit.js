@@ -229,6 +229,7 @@ export function bakeKid(kid, detail = 0.6) {
 
 // Flatten the pony so it costs one draw call per moving part.
 export function bakePony(pony) {
+  if (pony.mesh?.isSkinnedMesh) return pony; // the shared horse is one skinned mesh already
   const parts = [...pony.legs, pony.head, pony.tail];
   const o = { coarse: true };
   bakeVC(pony.root, parts, o);

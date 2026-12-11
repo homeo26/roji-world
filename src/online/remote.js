@@ -10,8 +10,6 @@ import { RADIUS } from '../engine/movement.js';
 
 export const POSES = new Set(['stand', 'sit', 'sleep', 'ride', 'drive', 'swim', 'ski', 'bike', 'scoot', 'run', 'hang']);
 const MOUNTS = new Set(['none', 'car', 'pony', 'scooter']);
-const SEAT_DRIVE = new THREE.Vector3(0.33, 0.66, -0.25);
-const SEAT_RIDE = new THREE.Vector3(-0.33, 0.66, -0.25);
 const SEAT_PONY = new THREE.Vector3(0, 1.1, -0.02);
 const JUMP = 5; // metres between two states that count as a jump (a door, a teleport), not a walk
 
@@ -151,11 +149,15 @@ export class Remote {
       if (this.pony) h.scene.remove(this.pony.root);
       return;
     }
-    const parent = mode === 'pony' ? this.ponyRoot() : h.car.body;
+    // on a pony the kid sits on the horse's seat point, and the horse finishes the riding pose
+    const seat = mode === 'pony' ? (this.ponyRoot(), this.pony.seat) : null;
+    const parent = seat || (mode === 'pony' ? this.pony.root : h.car.body);
     parent.add(k.root);
-    k.root.position.copy(mode === 'drive' ? SEAT_DRIVE : mode === 'ride' ? SEAT_RIDE : SEAT_PONY);
+    if (seat) k.root.position.set(0, 0, 0);
+    else k.root.position.copy(mode === 'drive' ? h.car.seats[0] : mode === 'ride' ? h.car.seats[1] : SEAT_PONY);
     k.root.rotation.set(0, 0, 0);
     k.pose = mode === 'drive' ? 'drive' : mode === 'ride' ? 'sit' : 'ride';
+    if (seat) this.pony.sit(k);
     k.cancelEmote();
     k.holdSide = 0;
     a.seated = true;
