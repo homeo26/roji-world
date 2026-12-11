@@ -90,6 +90,15 @@ The town follows the live weather in Amman from [Open-Meteo](https://open-meteo.
 |---|---|
 | <img src="docs/media/dance.gif" width="420" alt="Roji and Homama dance side by side, then make a heart"> | <img src="docs/media/wardrobe.gif" width="420" alt="The wardrobe: the preview turns and Randomise picks new outfits, hair and faces"> |
 
+## Side by Side
+
+A co-op story adventure for two, opened from Roji's Home. Roji and Homama wish at the fountain to be closer than ever and wake up the size of a thimble. Each chapter is a part of their own home at that size, and each gives Roji one tool and Homama another, so they only get through together.
+
+- **Alone:** you play one of the two and swap at any time. The other follows and does their half of a puzzle when you call.
+- **Together:** in an online room, each plays their own character on their own device. A player who drops is taken over until they return.
+- **Progress:** checkpoints, keepsakes and finished chapters are saved on the device, and in the room's save when you play together.
+- **Built so far:** the prologue, chapter 1 (The Garden: a watering can and a hand fan) and chapter 2 (The Kitchen and the Fridge: a cold spray and an appliance remote). Chapters 3 to 5 show as locked on the chapter screen.
+
 ## Minigames
 
 All minigames are 3D and you play them as Roji or Homama in the same style as the town.

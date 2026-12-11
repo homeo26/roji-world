@@ -86,6 +86,7 @@ export const ARENAS = [
   { id: 'logflume', module: '../arena/logflume.js', place: 'park' },
   { id: 'ghosttrain', module: '../arena/ghosttrain.js', place: 'park' },
   { id: 'parade', module: '../arena/parade.js', place: 'park' },
+  { id: 'sidebyside', module: '../arena/sidebyside.js', place: 'home' },
   { id: 'example', module: '../arena/example.js', place: 'example', dev: true },
 ];
 
