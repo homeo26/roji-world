@@ -4,7 +4,12 @@
 // crumb raft, ice cubes welded into stairs up the counter, the stove's hot ring and the microwave's
 // turntable up to the spice shelf, into the fridge over the German cake, the cookie jar's lid propped
 // with honey as the way up the pecan cake, the shawarma bridge over the mansaf's broth, the door flap,
-// and the latte river ridden on a slice of pecan cake down to the sink plug.
+// and the latte river ridden on a slice of pecan cake down to the sink. Past the sink the counter goes on:
+// the sink filled by the tap and frozen over at high tide, a pan lid lifted by steam for as long as the
+// hot plate's thermostat is kept cold, the rice cooker's lid that throws them onto the
+// dishwasher, a snowdrift made of its steam, a frosted tray ridden over the bread bin into a frying pan on
+// the hob, an ice cube that skates off across the hot glass on its own steam, buns baked into a staircase up the oven, and a pane of caramel before the door to the study,
+// which is a balloon's flight away: heat lifts it over the cereal box, cold drops it under the cupboard.
 //
 // Roji's cold spray makes things stay (frost pieces), Homama's remote makes machines run one cycle
 // (machine pieces); both live in ../art/kitchen-tools.js. Everything that changes is a number in a
@@ -15,19 +20,22 @@ import * as THREE from 'three';
 import '../art/kitchen-tools.js';
 import { KINDS } from '../pieces.js';
 import * as A from '../art/kitchen-art.js';
+import * as B from '../art/kitchen-beyond.js';
 
 const V = new THREE.Vector3();
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const chY = (x) => (2.6 * (x + 1)) / 10.5; // the ice channel's floor height along x
 const SLOTS = [0.4, 3.3, 6.2]; // where three welded cubes make a staircase
 const { END, RAPIDS, LADLES } = A;
+const { ZE, GATES } = B;
+const [SX, SZ] = B.SPONGE;
 
 // The chapter's own numbers, as one piece, so the host sends them with the rest
 KINDS.kworld = (L) => {
-  const state = { raft: 1, raftGo: 1, raftFrom: 1, raftWait: 0, peel: 0, prop: 0, bread: 0, flap: 0, wedge: 0, drawer: 0, tip: 0, ride: 0, sx: 61.8, sz: -60, sy: 0, air: 0, spin: 0, lad: 0, ladT: 0, said: 0 };
+  const state = { raft: 1, raftGo: 1, raftFrom: 1, raftWait: 0, peel: 0, prop: 0, bread: 0, flap: 0, wedge: 0, drawer: 0, tip: 0, ride: 0, sx: 61.8, sz: -60, sy: 0, air: 0, spin: 0, lad: 0, ladT: 0, said: 0, plug: 0, tide: 0, tapT: 0, snow: 0, snowTo: 0, crack: 0, bal: 0, bz: -318.3, by: 0, hot: 0, boil: 0, cgo: 0, cz: -284.2 };
   const zero = { ...state };
   // smooth: the other device eases these numbers between the owner's sends, so the sled glides instead of stepping
-  return { id: 'kworld', kind: 'kworld', pos: new THREE.Vector3(0, -50, 0), state, smooth: { sz: 2, sy: 1.5, sx: 1, raft: 0.5 }, reset: () => Object.assign(state, zero), update() {} };
+  return { id: 'kworld', kind: 'kworld', pos: new THREE.Vector3(0, -50, 0), state, smooth: { sz: 2, sy: 1.5, sx: 1, raft: 0.5, tide: 0.3, plug: 0.3, snow: 0.3, bz: 1, by: 0.8, boil: 0.3, cz: 1.5 }, reset: () => Object.assign(state, zero), update() {} };
 };
 
 export default {
@@ -50,6 +58,16 @@ export default {
       const w = (x1 - x0) / n;
       for (let i = 0; i < n; i++) {
         const c = solid(x0 + i * w, x0 + (i + 1) * w, z0, z1, -40);
+        c.hOn = h0 + ((h1 - h0) * (i + 1)) / (n + 1);
+        out.push(c);
+      }
+      return out;
+    };
+    const stepsZ = (x0, x1, z0, z1, h0, h1, n) => {
+      const out = [];
+      const d = (z1 - z0) / n;
+      for (let i = 0; i < n; i++) {
+        const c = solid(x0, x1, z0 + i * d, z0 + (i + 1) * d, -40);
         c.hOn = h0 + ((h1 - h0) * (i + 1)) / (n + 1);
         out.push(c);
       }
@@ -416,9 +434,8 @@ export default {
     const gal = A.buildGalley(L);
     solid(58.5, 74.1, END, -44, 3.2);
     solid(58.5, 74.1, END - 26, END, 0.6);
-    solid(74.1, 74.8, END - 26, -44, undefined);
-    solid(57.6, 58.3, END - 26, -62.8, undefined);
-    solid(58.5, 74.1, END - 27, END - 25.6, undefined);
+    solid(74.1, 74.8, ZE - 1, -44, undefined);
+    solid(57.6, 58.3, ZE - 1, -62.8, undefined);
     L.checkpoint({ at: [61.4, 3.2, -54], name: 'The long counter' });
     L.beat({ at: [61.4, 3.2, -54], r: 2.6, cam: [67.5, 4, -57], lines: [['homama', 'Mishmish. Do not. Mishmish!']] });
     const sledCol = solid(64.4, 67.6, -62.2, -57.8, 3.75);
@@ -461,7 +478,382 @@ export default {
     Object.defineProperty(vents, 'to', { get: () => [70, 8, LADLES[Math.max(0, nextLadle())]] });
     L.sign({ at: [60.2, 3.2, -57.2], text: 'Shove the cake in together. Then freeze the foam, ring the vents.' });
     L.checkpoint({ at: [66, 0.6, END - 12.5], name: 'The sink' });
-    L.exit({ at: [66, 0.6, END - 16], r: 3, needsBoth: true });
+    // ============================================================ 6. the sink at high tide, and the drying rack
+    const bey = B.buildBeyond(L);
+    const pair = (a) => solo() || a.own; // whose movement this device may take over for a ride
+    const far8 = { popped: false, board: 0, fizz: 0 };
+    solid(58.5, 74.1, END - 27, END - 23.5, 3.3); // the sink's back rim
+    solid(58.5, 74.1, ZE, END - 27, 3.2); // the counter beyond it
+    solid(58.5, 74.1, ZE - 1, ZE, undefined);
+    round(66, END - 24.6, 1, undefined); // the tap
+    solid(67.6, 74.1, -242, -228.6, 5.6); // the drying rack
+    round(59.9, -233.5, 1.15, 5.8); // an upturned glass
+    const waterY = () => 0.6 + W.tide * 2.5;
+    const spongeTop = () => Math.max(1.2, waterY() + 0.42);
+    const spongeCol = solid(SX - 1.8, SX + 1.8, SZ - 1.4, SZ + 1.4, 1.2);
+    const iceCol = solid(58.5, 74.1, END - 23.5, END - 0.3, -40);
+    const onSponge = (a) => Math.abs(a.pos.x - SX) < 1.9 && Math.abs(a.pos.z - SZ) < 1.5 && a.y > spongeTop() - 0.3;
+    const aboard = (a) => {
+      a.pos.set(SX + (a.who === 'roji' ? -0.8 : 0.8), 0, SZ);
+      a.y = a.ground = spongeTop();
+      a.vy = 3.2;
+      a.vel.set(0, 0, 0);
+    };
+    L.beat({ at: [66, 0.6, END - 12.5], r: 3, lines: [['roji', 'We are in the sink. Of course we are.'], ['homama', 'Then we go out the top. The tap still listens to me.']] });
+    L.sign({ at: [69.6, 0.6, END - 19.4], text: 'Plug in. Tap on, from the sponge. Still water takes the frost.' });
+    const plugCol = solid(68.4, 71.2, END - 17.4, END - 14.6, 1.1); // square, so a shoulder pushes it and does not slip round
+    const tap = L.piece('machine', {
+      name: 'Tap',
+      at: [SX + 0.6, 1.2, SZ],
+      r: 0.95,
+      cycle: 6,
+      cool: 1,
+      to: [66, 9, END - 20.5],
+      track: () => V.set(SX + 0.6, spongeTop(), SZ),
+      want: () => W.plug >= 1 && W.tide < 0.05 && !W.tapT && onSponge(host.me),
+      run() {
+        if (W.plug < 1) return L.say('roji', 'It runs straight out. The plug first.', 2200);
+        W.tapT = 15;
+        if (solo() && !onSponge(host.mate) && !(host.mate.respawn > 0)) aboard(host.mate);
+        once(64, 'homama', 'High tide, by order of the remote.');
+      },
+    });
+    const pond = L.piece('frost', {
+      name: 'sink water',
+      quick: true,
+      at: [64.6, 3.1, SZ - 3.6],
+      range: 6.5,
+      high: 4,
+      hold: 14,
+      live: () => W.tide > 0.97 && !tap.running, // running water will not take the frost
+      track: () => V.set(64.6, waterY(), SZ - 3.6),
+      look(p, k, crackle) {
+        bey.water.material = p.state.o ? bey.iceMat : bey.waterMat;
+        bey.iceMat.emissiveIntensity = 0.3 + crackle * 0.5;
+        if (p.state.o) once(128, 'roji', 'Still water. Now it is a floor.');
+      },
+    });
+    L.checkpoint({ at: [62.5, 3.2, -230.4], name: 'The drying rack' });
+    L.beat({ at: [62.5, 3.2, -230.4], r: 2.6, lines: [['homama', 'Plates as big as moons.'], ['roji', 'And I am the one who dries them. I notice things.']] });
+
+    // ============================================================ 7. the rice cooker, the dishwasher, the tray
+    // the hot plate: it switches itself off as soon as the milk is hot, unless its thermostat is kept cold;
+    // then the steam goes on lifting the pan's lid, all the way up to the rice cooker
+    const [LX, LZ] = B.PANLID;
+    const lidCol = round(LX, LZ, 1.5, 3.95);
+    const lidTop = () => 3.95 + W.boil * 2.9;
+    const onPan = (a) => Math.hypot(a.pos.x - LX, a.pos.z - LZ) < 1.6 && a.y > lidTop() - 0.3 && a.y < lidTop() + 1.2;
+    const plate = L.piece('machine', {
+      name: 'Hot plate',
+      at: [LX, 3.95, LZ],
+      r: 0.95,
+      cycle: 2.6,
+      cool: 1,
+      to: [64, 3.5, -239],
+      track: () => V.set(LX, lidTop(), LZ),
+      want: () => onPan(host.me) && W.boil < 0.03,
+      run: () => once(2097152, 'homama', 'Milk on. It clicks off the second it is hot.'),
+    });
+    const stat = L.piece('frost', {
+      name: 'thermostat',
+      quick: true,
+      at: [64, 3.4, -239.1],
+      range: 4.5,
+      high: 5.5,
+      hold: 9,
+      live: () => plate.running || W.boil > 0.03,
+      want: () => plate.running,
+      on(p, frozen) {
+        if (frozen) once(4194304, 'roji', 'Not if it thinks it is still cold.');
+      },
+    });
+    round(62.6, -246, 3, 6.8); // the rice cooker
+    solid(58.5, 74.1, -266, -252, 9.2); // the dishwasher
+    solid(67.5, 73.5, -266, -262, 11); // two cookbooks on it
+    const onLid = (a) => Math.hypot(a.pos.x - 62.6, a.pos.z + 246) < 2.9 && a.y > 6.5 && a.y < 7.7;
+    // a throw: the level carries them along an arc and sets them down
+    const fling = (a, x1, y1, z1, dur, up, delay = 0) => {
+      const x0 = a.pos.x;
+      const y0 = a.y;
+      const z0 = a.pos.z;
+      let t = -delay;
+      a.ride = (b, dt) => {
+        t += dt;
+        const k = clamp(t / dur, 0, 1);
+        b.pos.x = x0 + (x1 - x0) * k;
+        b.pos.z = z0 + (z1 - z0) * k;
+        b.y = b.ground = y0 + (y1 - y0) * k + Math.sin(k * Math.PI) * up;
+        b.vy = 0;
+        b.yaw = Math.atan2(x1 - x0, z1 - z0);
+        if (k >= 1) b.ride = null;
+      };
+    };
+    L.beat({ at: [62.6, 3.2, -236.6], r: 2.4, lines: [['roji', 'The rice cooker. I know what that lid does.'], ['homama', 'So do I. Hold my hand.']] });
+    L.sign({ at: [66.4, 3.2, -239.4], text: 'Hot plate on, from the pan lid. A cold thermostat never clicks off.' });
+    L.sign({ at: [64.7, 6.8, -244.3], text: 'Stand on the cooker lid. Press.' });
+    const cooker = L.piece('machine', {
+      name: 'Rice cooker',
+      at: [62.6, 6.8, -246],
+      r: 1.3,
+      cycle: 2.4,
+      cool: 1.5,
+      to: [62.6, 8.4, -249.6],
+      want: () => onLid(host.me),
+    });
+    L.checkpoint({ at: [62.6, 9.2, -257.4], name: 'The dishwasher roof' });
+    L.beat({ at: [62.6, 9.2, -257.4], r: 2.4, lines: [['roji', 'We flew. Rice cookers can do that?'], ['homama', 'Ours can. I read the manual.']] });
+    L.sign({ at: [61.2, 9.2, -261.4], text: 'Steam and frost make snow. Three puffs make a drift.' });
+    const dry = L.piece('machine', {
+      name: 'Dishwasher',
+      at: [65.6, 9.2, -259.6],
+      cycle: 7,
+      cool: 1,
+      to: [70.5, 9.8, -256.6],
+      want: () => W.snowTo < 1 && host.me.y > 8.8 && near(host.me, 67, -259, 8),
+      run: () => once(256, 'homama', 'Drying cycle. Mind the steam.'),
+    });
+    const cloud = L.piece('frost', {
+      name: 'steam',
+      quick: true,
+      at: [70.5, 9.8, -256.6],
+      range: 5.5,
+      hold: 0.7,
+      cool: 0.9,
+      live: () => dry.running && W.snowTo < 1,
+      on(p, frozen) {
+        if (!frozen || !L.owner) return;
+        W.snowTo = Math.min(1, W.snowTo + 0.34);
+        once(512, 'roji', 'It is snowing in the kitchen.');
+      },
+    });
+    const drift = stepsZ(69, 72, -258, -262, 9.2, 11, 8);
+    const trayP = L.piece('frost', {
+      name: 'tray',
+      at: [70.5, 11, -265.4],
+      range: 4.2,
+      hold: 12,
+      want: () => W.snow >= 1 && host.me.y > 10.6 && near(host.me, 70.5, -264, 3.6),
+      look(p, k, crackle) {
+        bey.tray.material = p.state.o ? bey.trayIce : bey.steel;
+        bey.trayIce.emissiveIntensity = 0.35 + crackle * 0.6;
+      },
+    });
+    L.sign({ at: [68.4, 11, -262.6], text: 'A frosted tray is a slide. Sit down together.' });
+    // the slide: down the tray, off its lip, over the bread bin and into the frying pan
+    const PAN = [66.3, -281.4];
+    const slide = (a, delay = 0) => {
+      const x0 = a.pos.x;
+      const lx = PAN[0] + (a.who === 'roji' ? -0.7 : 0.7);
+      let t = -delay;
+      a.ride = (b, dt) => {
+        t += dt;
+        b.vy = 0;
+        b.yaw = Math.PI;
+        if (t < 0) return;
+        if (t < 2) {
+          const k = (t / 2) * (t / 2);
+          b.pos.x = x0 + (70.5 - x0) * k;
+          b.pos.z = -265.3 - 12.3 * k;
+          b.y = b.ground = 11.05 - 3.9 * k;
+        } else {
+          const k = Math.min(1, (t - 2) / 1.1);
+          b.pos.x = 70.5 + (lx - 70.5) * k;
+          b.pos.z = -277.6 + (PAN[1] + 277.6) * k;
+          b.y = b.ground = 7.15 + (4.2 - 7.15) * k + Math.sin(k * Math.PI) * 1.6;
+          if (k >= 1) {
+            b.ride = null;
+            b.vy = 5; // the egg is springy
+          }
+        }
+      };
+    };
+    // off the roof anywhere but down the slide, or onto the hot glass: back to the last flag
+    round(66.3, -282, 3.1, 3.7); // the frying pan
+    round(PAN[0], PAN[1], 1.9, 4.2); // and the fried egg in it
+    const inPan = (a) => Math.hypot(a.pos.x - 66.3, a.pos.z + 282) < 3.3;
+    L.checkpoint({ at: [PAN[0], 4.2, PAN[1]], name: 'The frying pan' });
+    // Ice skates on a hot hob: the splash of water by the pan's lip is frozen into a cube, the two climb on,
+    // and with the ring turned up under it the cube glides away over the glass on its own steam
+    const skate = A.makeCube(L, cubeLook);
+    skate.scale.set(2, 0.66, 2);
+    const skateCol = solid(65.1, 67.5, -285.4, -283, -40);
+    const onSkate = (a) => Math.abs(a.pos.x - 66.3) < 1.35 && Math.abs(a.pos.z - W.cz) < 1.35 && a.y > 4.3 && a.y < 6.2;
+    const cubeP = L.piece('frost', {
+      name: 'pan water',
+      at: [66.3, 3.7, -284.2],
+      range: 3.6,
+      hold: 14,
+      cool: 3,
+      want: () => inPan(host.me) && !W.cgo,
+      track: () => V.set(66.3, 3.7, W.cz),
+      on(p, frozen) {
+        if (frozen) once(8388608, 'roji', 'One ice cube, made to order.');
+      },
+      look(p, k) {
+        skate.visible = k > 0.05;
+        skate.material = cubeLook.hard;
+        skate.position.set(66.3, 3.7 + 0.4 * Math.min(1, k * 1.5), W.cz);
+        skateCol.z = W.cz;
+        skateCol.h = p.state.o ? 4.5 : -40;
+      },
+    });
+    const hob = L.piece('machine', {
+      name: 'Hob',
+      at: [66.3, 4.5, -284.2],
+      r: 1.1,
+      cycle: 3.4,
+      cool: 1,
+      to: [61.2, 3.6, -289.4],
+      track: () => V.set(66.3, cubeP.frozen ? 4.5 : 3.7, W.cz),
+      want: () => cubeP.frozen && !W.cgo && onSkate(host.me),
+      run() {
+        if (!cubeP.frozen) return L.say('homama', 'Ring on full. The water only hisses.', 2000);
+        const n = L.actors.filter(onSkate).length;
+        if (!(n === 2 || (solo() && onSkate(host.me)))) return L.say('homama', 'Both on the ice first.', 1800);
+        if (!L.owner) return;
+        W.cgo = 1;
+        cubeP.state.t = Math.max(cubeP.state.t, 5); // it lasts the crossing
+        if (solo() && !onSkate(host.mate) && !(host.mate.respawn > 0)) {
+          host.mate.pos.set(66.3 + (host.me.pos.x > 66.3 ? -0.6 : 0.6), 0, W.cz);
+          host.mate.y = 5;
+          host.mate.vy = 0;
+        }
+        once(2048, 'homama', 'Ring on full. It skates on its own steam!');
+      },
+    });
+    zones.push({ x0: 58.5, x1: 74.1, z0: -278, z1: -266.05, below: 8.6, skip: (a) => !!a.ride || !pair(a) });
+    zones.push({ x0: 58.5, x1: 74.1, z0: -292, z1: -278, below: 6.5, skip: (a) => !!a.ride || !pair(a) || inPan(a) || (cubeP.frozen && Math.abs(a.pos.x - 66.3) < 1.5 && Math.abs(a.pos.z - W.cz) < 1.5) });
+    L.sign({ at: [PAN[0] + 2.3, 3.7, PAN[1] + 1.5], text: 'Ice skates on a hot hob. Freeze the water. Both on. Ring up.' });
+
+    // ============================================================ 8. the oven: buns for stairs, a pane of caramel
+    L.checkpoint({ at: [66.5, 3.2, -295.4], name: 'Past the hob' });
+    L.beat({ at: [66.5, 3.2, -296.4], r: 2.6, lines: [['homama', 'Your cinnamon buns. Heat makes them rise.'], ['roji', 'And cold makes them stay. We are baking a staircase.']] });
+    L.sign({ at: [62.6, 3.2, -298.2], text: 'Oven on: the buns rise. Spray one to set it where it is.' });
+    solid(58.5, 74.1, -320, -308, 7.4); // the oven
+    const LO = [0.55, 1.8, 3];
+    const HI = [1.5, 2.6, 9];
+    const oven = L.piece('machine', {
+      name: 'Oven',
+      at: [61.4, 3.2, -300.8],
+      cycle: 7.5,
+      cool: 0.8,
+      to: [65, 5.6, -307.8],
+      // the partner lights it when you stand at the tray, and only once the dough has sunk back
+      want: () => host.me.y < 6.9 && near(host.me, 63.5, -302.5, 2.8) && bunPs.some((p) => !p.frozen) && bunPs.every((p) => p.frozen || p.state.h < 0.4),
+      run: () => once(4096, 'homama', 'Oven on. Rise, little buns.'),
+    });
+    const bunCols = B.BUNS.map((z, i) => round(B.BUNX[i], z, 1.12, 4.15));
+    const bunPs = B.BUNS.map((z, i) => {
+      const p = L.piece('frost', {
+        name: 'bun',
+        quick: true,
+        at: [B.BUNX[i], 3.8, z],
+        range: 6.5,
+        high: 5,
+        hold: 26,
+        ringY: 1.2,
+        live: (q) => q.state.h > 0.5 && host.me.y < 6.9, // dough that has not risen is no step yet
+        want: (q) => q.state.h >= LO[i] && q.state.h <= HI[i] && (i === 0 || bunPs[i - 1].frozen),
+        track: (L2, dt, q) => V.set(B.BUNX[i], 3.5 + q.state.h, z),
+        look(q) {
+          const b = bey.buns[i];
+          b.col.scale.y = q.state.h;
+          b.cap.position.y = 3.5 + q.state.h;
+          b.col.material = b.cap.material = q.state.o ? bey.set : bey.dough;
+          bunCols[i].h = 3.85 + q.state.h;
+        },
+      });
+      p.state.h = 0.3;
+      const reset0 = p.reset;
+      p.reset = () => (reset0(), (p.state.h = 0.3));
+      p.smooth = { h: 0.6 };
+      return p;
+    });
+    L.checkpoint({ at: [66, 7.4, -310.4], name: 'The oven roof' });
+    L.beat({ at: [66, 7.4, -310.6], r: 2.4, lines: [['roji', 'Caramel. A whole window of it.'], ['homama', 'Do not eat the way out.']] });
+    L.sign({ at: [69.6, 7.4, -311.6], text: 'Cold makes caramel brittle. Then ring the timer.' });
+    solid(58.5, 64.05, -316.5, -313.5, undefined); // a bag of flour
+    solid(68.35, 74.1, -316.5, -313.5, undefined); // a bag of sugar
+    const paneWall = gate({ type: 'box', x: 66.2, z: -315, hw: 2.15, hd: 0.3 });
+    const pane = L.piece('frost', {
+      name: 'caramel',
+      at: [66.2, 7.4, -314.2],
+      range: 3.8,
+      hold: 10,
+      live: () => !W.crack,
+      want: () => host.me.y > 7 && near(host.me, 66, -312, 5),
+      look(p, k, crackle) {
+        bey.pane.material = p.state.o ? bey.brittle : bey.amber;
+        bey.brittle.emissiveIntensity = 0.35 + crackle * 0.6;
+      },
+    });
+    L.piece('machine', {
+      name: 'Kitchen timer',
+      at: [62.6, 7.4, -311.2],
+      cycle: 1.4,
+      cool: 0.8,
+      to: [59.9, 8.4, -311.6],
+      want: () => !W.crack && pane.frozen,
+      end() {
+        if (W.crack || !L.owner) return;
+        if (pane.frozen) {
+          W.crack = 1;
+          L.burst(V.set(66.2, 9, -315), ['#fbfdff', '#e59a3a', '#ffd98a'], 30);
+          once(8192, 'homama', 'Ding. Dinner is served.');
+        } else L.say('roji', 'It only hums. Cold first, then the bell.', 2200);
+      },
+    });
+
+    // ============================================================ 9. the balloon to the last shelf
+    solid(58.5, 74.1, ZE, -366, 7.4); // the chest of spice drawers
+    zones.push({ x0: 58.5, x1: 74.1, z0: -366, z1: -320.05, below: 6.6, skip: (a) => !pair(a) });
+    L.beat({ at: [66.2, 7.4, -316.6], r: 1.5, lines: [['roji', 'The balloon from your birthday. Still up.'], ['homama', 'Heat makes it swell, cold makes it shrink. I lift, you land.']] });
+    L.sign({ at: [70.4, 7.4, -317.8], text: 'Both in the paper case. Hot air lifts it. Cold lets it down.' });
+    const balCol = solid(64.5, 67.5, -319.6, -317, 7.6);
+    const caseTop = () => 7.6 + W.by;
+    const inCase = (a) => Math.abs(a.pos.x - 66) < 1.45 && Math.abs(a.pos.z - W.bz) < 1.25 && a.y > caseTop() - 0.3 && a.y < caseTop() + 1.6;
+    // the gate ahead of the case, or null when the way is clear to the shelf
+    const gateAhead = () => {
+      for (const g of GATES) if (W.bz - 1.6 > g[0] + 0.4) return g;
+      return null;
+    };
+    const vent = L.piece('machine', {
+      name: 'Oven vent',
+      at: [66, 7.6, -318.3],
+      r: 1.6, // the whole case: he can press from wherever he stands in it
+      cycle: 2.2,
+      cool: 0.4,
+      to: [66, 8, -320],
+      track: () => V.set(66, caseTop(), W.bz),
+      want() {
+        const g = gateAhead();
+        return W.bal === 1 && !!g && g[1] > 0 && W.by < g[2] + 0.2 && W.bz - 1.6 - g[0] < 6.5;
+      },
+      run: () => (W.hot = 2.2),
+    });
+    const chill = L.piece('frost', {
+      name: 'balloon',
+      quick: true,
+      at: [66, 7.6, -318.3],
+      range: 3,
+      high: 6,
+      hold: 1.3,
+      cool: 0.5,
+      ringY: 5.9,
+      live: () => W.bal === 1,
+      // the air round whoever holds the spray, so it works whichever way she faces in the case
+      track() {
+        const a = W.bal === 1 && L.actors.find((q) => q.tool && q.tool.id === 'spray');
+        return a ? V.set(a.pos.x, caseTop(), a.pos.z) : V.set(66, caseTop(), W.bz);
+      },
+      want() {
+        const g = gateAhead();
+        return !!g && g[1] < 0 && W.by > g[2] - 0.05 && W.bz - 1.6 - g[0] < 6.5;
+      },
+    });
+    L.checkpoint({ at: [66, 7.4, -371.2], name: 'The last shelf' });
+    L.beat({ at: [66, 7.4, -371.2], r: 2.2, lines: [['roji', 'Look. The study. Your desk lamp is still on.'], ['homama', 'Then we turn it off together.']] });
+    L.exit({ at: [66, 7.4, ZE + 3.6], r: 2.2, needsBoth: true });
 
     // the name tags by the food, the way a tidy fridge has them
     A.labels(L, [
@@ -697,6 +1089,188 @@ export default {
         }
       }
 
+      // ---- the sink: the plug shoved home, the tide, the sponge that floats, the water frozen into a floor
+      if (own) {
+        if (W.plug < 1) {
+          const x = 69.8 - 3.8 * W.plug;
+          const leans = (a) => a.pos.x > x + 1.2 && a.pos.x < x + 3.4 && Math.abs(a.pos.z - (END - 16)) < 2.3 && a.y < 1.2 && Math.sin(a.yaw) < -0.5;
+          const n = L2.actors.filter(leans).length;
+          if (n === 2 || (solo() && leans(lead) && near(mate, lead.pos.x, lead.pos.z, 6))) W.plug = Math.min(1, W.plug + dt / 4.6);
+          if (W.plug >= 1) once(16384, 'roji', 'Plug in. Now the water has to stay.');
+        }
+        if (W.tapT > 0 && !pond.frozen) W.tapT = Math.max(0, W.tapT - dt);
+        W.tide = clamp(W.tide + (W.tapT > 0 || pond.frozen ? dt / 5 : -dt / 6), 0, 1);
+      }
+      const px = 69.8 - 3.8 * W.plug;
+      plugCol.x = px;
+      plugCol.h = W.plug >= 1 ? 0.72 : 1.1;
+      bey.plug.position.set(px, W.plug >= 1 ? 0.5 : 0.86, END - 16);
+      const wy = waterY();
+      const st = spongeTop();
+      const rise = st - spongeCol.h;
+      spongeCol.h = st;
+      bey.sponge.position.set(SX, st - 0.46, SZ);
+      bey.sponge.rotation.z = W.tide > 0.02 && !pond.frozen ? Math.sin(t * 1.6) * 0.03 : 0;
+      bey.water.visible = W.tide > 0.01;
+      bey.water.position.y = wy + (pond.frozen ? 0.05 : 0);
+      bey.stream.visible = tap.running;
+      bey.stream.scale.y = 9.1 - wy;
+      iceCol.h = pond.frozen ? wy + 0.06 : -40;
+      for (const a of L2.actors) {
+        if (a.respawn > 0 || a.ride) continue;
+        // whoever stands on the sponge goes up with it
+        if (rise > 0 && Math.abs(a.pos.x - SX) < 1.9 && Math.abs(a.pos.z - SZ) < 1.5 && a.y < st && a.y > st - 0.8) a.y = a.ground = st;
+        // the sponge is the lifeboat: nobody is left under the water
+        if (pair(a) && W.tide > 0.02 && !pond.frozen && a.y < wy - 0.75 && a.pos.z < END - 0.3 && a.pos.z > END - 23.5 && a.pos.x > 58.5 && a.pos.x < 74.1) {
+          L2.burst(V.set(a.pos.x, wy, a.pos.z), ['#a9d8ee', '#ffffff'], 14);
+          aboard(a);
+          once(32768, a.who === 'roji' ? 'homama' : 'roji', 'Back on the sponge. It floats, we do not.');
+        }
+      }
+
+      // ---- the hot plate: the steam lifts the pan's lid while the plate is on, or thinks it should be
+      if (own) {
+        const on = stat.frozen && W.boil > 0.02;
+        W.boil = clamp(W.boil + (on ? dt / 6.5 : plate.running && W.boil < 0.1 ? dt / 12 : plate.running ? 0 : -dt / 3.5), 0, 1);
+      }
+      const lt = lidTop();
+      const lrise = lt - lidCol.h;
+      lidCol.h = lt;
+      bey.panLid.position.y = lt - 0.07 + (plate.running && !stat.frozen ? Math.sin(t * 30) * 0.03 : 0);
+      bey.puff.visible = W.boil > 0.02;
+      bey.puff.scale.set(1, Math.max(0.1, lt - 3.9), 1);
+      if (lrise > 0) for (const a of L2.actors) if (!(a.respawn > 0) && !a.ride && Math.hypot(a.pos.x - LX, a.pos.z - LZ) < 1.6 && a.y < lt && a.y > lt - 0.8) a.y = a.ground = lt;
+
+      // ---- the rice cooker's lid hums, then springs, and throws whoever stands on it onto the dishwasher
+      const pk = cooker.running ? cooker.phase() : 0;
+      if (pk > 0.42 && !far8.popped) {
+        far8.popped = true;
+        for (const a of L2.actors) {
+          if (a.respawn > 0 || a.ride || !pair(a)) continue;
+          const along = solo() && a === mate && onLid(lead) && near(mate, 62.6, -246, 16); // alone, the partner is taken by the hand
+          if (onLid(a) || along) fling(a, 62.6 + (a.who === 'roji' ? -0.8 : 0.8), 9.2, -256.6, 1.35, 3.2, onLid(a) ? 0 : 0.25);
+        }
+        once(65536, 'roji', 'Up we go!');
+      }
+      if (!cooker.running) far8.popped = false;
+      bey.lid.rotation.x += ((pk > 0.42 ? -1.15 : cooker.running ? Math.sin(t * 38) * 0.015 : 0) - bey.lid.rotation.x) * Math.min(1, dt * 14);
+
+      // ---- steam frozen into snow, three puffs to a drift; a frosted tray is a slide
+      if (own && W.snow < W.snowTo) W.snow = Math.min(W.snowTo, W.snow + dt / 1.2);
+      const drifted = W.snow > 0.99;
+      setSteps(drift, drifted);
+      if (drifted) for (const a of L2.actors) for (const c of drift) if (Math.abs(a.pos.x - c.x) <= c.hw && Math.abs(a.pos.z - c.z) <= c.hd && a.y > 9 && a.y < c.h - 0.2) a.y = a.ground = c.h;
+      bey.snow.visible = W.snow > 0.01;
+      bey.snow.scale.setScalar(Math.max(0.05, W.snow));
+      bey.steam.visible = dry.running && W.snowTo < 1;
+      if (bey.steam.visible) bey.steam.scale.set(1, 0.8 + Math.sin(t * 5) * 0.25, 1);
+      if (trayP.frozen) {
+        for (const a of L2.actors) {
+          if (a.respawn > 0 || a.ride || !pair(a)) continue;
+          if (a.y < 10.7 || Math.abs(a.pos.x - 70.5) > 1.9 || a.pos.z > -265.15 || a.pos.z < -267.6) continue;
+          slide(a);
+          if (solo() && a === lead && !mate.ride && !(mate.respawn > 0)) {
+            mate.pos.set(70.5, 0, -265.2);
+            mate.y = 11.05;
+            slide(mate, 0.45);
+          }
+          once(131072, 'homama', 'Best sledge ever!');
+        }
+      }
+      // the ice cube's glide over the hob: it goes when the ring is turned up, and melts where it stops
+      if (own) {
+        if (W.cgo === 1) {
+          W.cz = Math.max(-293.6, W.cz - dt * 3);
+          if (W.cz <= -293.6) {
+            W.cgo = 2;
+            cubeP.thaw(L2);
+          }
+        } else if (!cubeP.frozen && (W.cgo || W.cz !== -284.2)) {
+          W.cgo = 0;
+          W.cz = -284.2;
+        }
+      }
+      if (W.cgo === 1) {
+        far8.fizz -= dt;
+        if (far8.fizz < 0) {
+          far8.fizz = 0.12;
+          L2.burst(V.set(66.3, 3.5, W.cz + 1), ['#ffffff', '#dff4fb'], 5);
+        }
+        for (const a of L2.actors) {
+          if (a.respawn > 0) continue;
+          // nobody steps off the cube while it glides
+          a.pos.z = clamp(a.pos.z, W.cz - 0.8, W.cz + 0.8);
+          a.pos.x = clamp(a.pos.x, 66.3 - 0.8, 66.3 + 0.8);
+          if (a.y < 4.5) {
+            a.y = a.ground = 4.5;
+            if (a.vy < 0) a.vy = 0;
+          }
+        }
+      }
+
+      // ---- the buns rise while the oven is on, sink when it is off, and will not rise under anybody's weight
+      if (own) {
+        for (let i = 0; i < bunPs.length; i++) {
+          const q = bunPs[i];
+          if (q.frozen) continue;
+          const c = bunCols[i];
+          const ridden = L2.actors.some((a) => Math.hypot(a.pos.x - c.x, a.pos.z - c.z) < 1.3 && a.y > c.h - 0.3 && a.y < c.h + 0.5);
+          q.state.h = clamp(q.state.h + (ridden ? -1.5 : oven.running ? 0.555 : -0.8) * dt, 0.3, 3.35);
+        }
+      }
+      bey.lamp.material.emissiveIntensity = oven.running ? 0.9 + Math.sin(t * 9) * 0.1 : 0;
+      paneWall(!W.crack);
+      bey.pane.visible = !W.crack;
+
+      // ---- the balloon: both aboard and it leaves; hot air lifts it, cold air lets it down, a gate holds it
+      if (own) {
+        if (W.bal === 0) {
+          const n = L2.actors.filter(inCase).length;
+          far8.board = n === 2 || (solo() && inCase(lead)) ? far8.board + dt : 0;
+          if (far8.board > 0.9 && W.crack) {
+            if (!inCase(mate) && !(mate.respawn > 0)) {
+              mate.pos.set(66 + (lead.pos.x > 66 ? -0.8 : 0.8), 0, W.bz + 0.2);
+              mate.y = caseTop() + 0.5;
+              mate.vy = 0;
+            }
+            W.bal = 1;
+            once(262144, 'homama', 'Cast off. Mind your head, doctor.');
+          }
+        } else if (W.bal === 1) {
+          if (W.hot > 0) W.hot = Math.max(0, W.hot - dt);
+          W.by = clamp(W.by + (chill.frozen ? -2 : W.hot > 0 ? 1.7 : -0.3) * dt, 0, 5);
+          const g = gateAhead();
+          const gap = g ? W.bz - 1.6 - g[0] : 9;
+          const held = g && gap < 2.2 && (g[1] > 0 ? W.by < g[2] : W.by > g[2]);
+          if (held && g[1] < 0 && g !== GATES[GATES.length - 1]) once(524288, 'homama', 'Duck! Lower, lower.');
+          if (!held) W.bz -= 1.15 * dt;
+          if (W.bz < -368.6) {
+            W.bal = 2;
+            once(1048576, 'roji', 'Smoothest landing in the whole kitchen.');
+          }
+        } else W.by = Math.max(0, W.by - dt * 1.2);
+      }
+      const ctop = caseTop();
+      const bdz = W.bz - balCol.z;
+      balCol.z = W.bz;
+      balCol.h = ctop;
+      bey.basket.position.set(66, ctop - 0.2 + (W.bal === 1 ? Math.sin(t * 1.4) * 0.04 : 0), W.bz);
+      const swell = 0.86 + W.by * 0.03 + (W.bal === 1 && W.hot > 0 ? 0.14 : chill.frozen ? -0.16 : 0);
+      bey.balloon.scale.setScalar(bey.balloon.scale.x + (swell - bey.balloon.scale.x) * Math.min(1, dt * 6));
+      bey.balloon.position.set(66, ctop + 4.1, W.bz);
+      if (W.bal === 1) {
+        for (const a of L2.actors) {
+          if (a.respawn > 0) continue;
+          // nobody leaves the case until it lands
+          a.pos.z = clamp(a.pos.z + bdz, W.bz - 0.95, W.bz + 0.95);
+          a.pos.x = clamp(a.pos.x, 66 - 1.15, 66 + 1.15);
+          if (a.y < ctop) {
+            a.y = a.ground = ctop;
+            if (a.vy < 0) a.vy = 0;
+          }
+        }
+      }
+
       // ---- falls and wades: back to the last flag, no harm done
       for (const a of L2.actors) {
         if (a.respawn > 0) continue;
@@ -728,7 +1302,7 @@ export default {
       far = apart > 13 || Math.abs(lead.y - mate.y) > 2.6 ? far + dt : 0;
       lag = (apart > 4.5 || Math.abs(lead.y - mate.y) > 1.4) && !(fol && fol.job) ? lag + dt : 0; // not far, but not getting there
       const still = lead.y <= lead.ground + 0.03;
-      if ((far > 5 || lag > 7) && still && W.ride !== 2 && W.ride !== 3 && !(onRaft(lead) && W.raft !== W.raftGo)) {
+      if ((far > 5 || lag > 7) && still && !lead.ride && !mate.ride && W.bal !== 1 && W.cgo !== 1 && W.ride !== 2 && W.ride !== 3 && !(onRaft(lead) && W.raft !== W.raftGo)) {
         far = lag = 0;
         const s = ph.support(lead.pos.x + 0.6, lead.pos.z, 0.2, lead.y + 0.2) > lead.y - 0.3 ? 0.6 : ph.support(lead.pos.x - 0.6, lead.pos.z, 0.2, lead.y + 0.2) > lead.y - 0.3 ? -0.6 : 0;
         mate.pos.set(lead.pos.x + s, 0, lead.pos.z + (s ? 0 : 0.5));
@@ -741,7 +1315,7 @@ export default {
       // 2. you are waiting by something only their tool can do: they do it from where they stand
       wait = lead.speed < 0.6 ? wait + dt : 0;
       helpT -= dt;
-      const riding = W.ride === 2;
+      const riding = W.ride === 2 || W.bal === 1 || W.cgo === 1;
       if (helpT > 0) return;
       let best = null;
       let bd = 11;

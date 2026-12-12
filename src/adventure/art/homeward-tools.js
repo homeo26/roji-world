@@ -110,6 +110,7 @@ export const magnet = {
       if (p.kind !== 'metal' || !p.tool || p.state.c > 0 || p.state.f > 0) continue;
       const d = Math.hypot(p.pos.x - actor.pos.x, p.pos.z - actor.pos.z);
       if (d > p.useRange || Math.abs(p.pos.y - actor.y) > p.useHigh) continue;
+      if (p.ready && !p.ready(actor)) continue; // nearer metal that cannot be pulled from here does not steal the pull
       if (d < bestD) {
         bestD = d;
         best = p;
@@ -194,7 +195,10 @@ export function glow(L, spec = {}) {
     name: spec.name || '',
     pos,
     state: { o: 0, t: 0 },
-    useRange: spec.range || 4.4,
+    // out of play (not live yet, or finished) it has no reach, so the button shows no prompt for it
+    get useRange() {
+      return p.tool ? spec.range || 4.4 : 0.001;
+    },
     useHigh: spec.high || 3.6,
     label: spec.label || 'Shine here',
     quick: !!spec.quick,
@@ -305,7 +309,9 @@ export function metal(L, spec = {}) {
     name: spec.name || '',
     pos,
     state: { o: 0, n: 0, f: 0, c: 0 },
-    useRange: spec.range || 3.6,
+    get useRange() {
+      return p.tool ? spec.range || 3.6 : 0.001;
+    },
     useHigh: spec.high || (anchor ? 6 : 3.4),
     label: spec.label || (anchor ? 'Pull yourself up' : 'Pull it'),
     quick: !!spec.quick,
@@ -321,6 +327,7 @@ export function metal(L, spec = {}) {
       if (p.state.c > 0 || p.state.f > 0) return false;
       return spec.want ? !!spec.want(p) : !anchor;
     },
+    ready: (actor) => !spec.can || !!spec.can(p, actor),
     done: () => (anchor ? p.state.o >= 1 : p.state.n >= need),
     reset() {
       Object.assign(p.state, { o: 0, n: 0, f: 0, c: 0 });

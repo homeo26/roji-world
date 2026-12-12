@@ -147,6 +147,10 @@ export const rec = {
   use(L, actor) {
     const g = L.ghost;
     if (!g) return false;
+    // A press that toggles is decided on one device. When the other player's device owns the pieces, their
+    // press has already changed them there and the new state is on its way: playing the press again here,
+    // a moment later, would toggle it a second time on this screen.
+    if (!L.owner && !L.moves(actor)) return false;
     // in a room both are people; alone, the one you are not playing is the partner on call
     const human = (L.host.net && L.host.net.live) || actor === L.host.me;
     if (!human) {

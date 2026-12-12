@@ -41,7 +41,7 @@ export async function runBot(adv, { log = () => {} } = {}) {
         if (i % 8 === 0) place(a, p, Math.min(1.6, Math.min(a.tool.range, p.useRange || a.tool.range) * 0.6));
         a.tool.use(L, a, 1 / 30, i === 0);
         p.update(L, 1 / 30, i / 30);
-        if (reached() >= 0.97) break;
+        if (reached() >= (p.kind === 'sprout' ? 1 : 0.97)) break; // a soak runs to full: other pieces wait for g >= 1
       }
       const got = reached();
       if (got > best) {

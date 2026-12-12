@@ -88,6 +88,15 @@ export function start(adv, { fast = true, from = 0, to = 99 } = {}) {
       }
       stop();
     },
+    // walk toward a spot until something happens (or the spot is reached)
+    async goUntil(x, z, fn, timeout = 12) {
+      const end = adv.time + timeout;
+      while (!fn() && steer(x, z) > 0.4) {
+        if (adv.time > end) fail(`could not walk to ${x},${z}`);
+        await frame();
+      }
+      stop();
+    },
     // jump up onto something: steer at it and jump, with the second jump if it is still above
     async climb(x, y, z, { timeout = 18, r = 1.1 } = {}) {
       const end = adv.time + timeout;
@@ -95,7 +104,7 @@ export function start(adv, { fast = true, from = 0, to = 99 } = {}) {
       for (;;) {
         const a = me();
         const d = steer(x, z);
-        if (a.y >= y - 0.2 && d < r + 0.5) break;
+        if (a.y >= y - 0.2 && a.y <= a.ground + 0.06 && d < r + 0.5) break; // standing on it, not passing over it
         if (adv.time > end) fail(`could not climb to ${x},${y},${z} (at y ${a.y.toFixed(2)})`);
         if (a.y <= a.ground + 0.02 && d < 3.4) {
           bot.pressed.add('jump');
@@ -142,8 +151,9 @@ export function start(adv, { fast = true, from = 0, to = 99 } = {}) {
           bot.pressed.add('call');
           next = adv.time + 1.2;
         }
-        if (beam) {
-          const b = typeof beam === 'function' ? beam() : beam;
+        const b = beam ? (typeof beam === 'function' ? beam() : beam) : null;
+        if (!b) bot.held.delete('action');
+        if (b) {
           const a = me();
           a.yaw = Math.atan2(b[0] - a.pos.x, b[2] - a.pos.z);
           bot.held.add('action');
@@ -222,7 +232,7 @@ export function start(adv, { fast = true, from = 0, to = 99 } = {}) {
         await B.light('side star', 0.5);
         await B.go(-8.4, -19.8, { r: 0.8, timeout: 14 });
         await B.go(-11.2, -19.8, { r: 0.8, timeout: 14 });
-        await B.until(() => adv.drops >= 1, 6, 'the photo strip');
+        await B.until(() => L.collects[0].got, 6, 'the photo strip');
         await B.read(2.4);
         await B.go(-6, -20.4, { timeout: 18 });
 
@@ -296,7 +306,7 @@ export function start(adv, { fast = true, from = 0, to = 99 } = {}) {
         await B.read(6.4);
         await B.go(0, -85.6, { r: 0.6 });
         await B.look(3.4);
-        const cat = [7, 4.6, -94];
+        const cat = () => { const d = B.named('Mishmish'); return [d.pos.x, d.pos.y, d.pos.z]; };
         await B.callMate(() => B.W.round >= 1, { beam: cat, timeout: 60, what: 'the ball dragged away' });
         await B.read(2.4);
         await B.go(-3, -92);
@@ -308,13 +318,23 @@ export function start(adv, { fast = true, from = 0, to = 99 } = {}) {
       async () => {
         await B.read(2.4);
         await B.look(3);
-        await B.go(-2, -100.4);
-        await B.callMate(() => B.W.round >= 2, { beam: [0, 4.6, -104.6], timeout: 40, what: 'the ball on his collar' });
+        const cat = () => { const d = B.named('Mishmish'); return [d.pos.x, d.pos.y, d.pos.z]; };
+        await B.callMate(() => B.W.round >= 2, { beam: cat, timeout: 40, what: 'the ball on his collar' });
         await B.read(2.6);
-        // cross the doorway between sweeps of the tail
-        await B.until(() => Math.abs(Math.sin(B.W.tail) * 10) > 6, 14, 'the tail out of the way');
+        await B.look(3);
+        await B.go(-2, -102.2, { timeout: 10 });
+        const end = adv.time + 45;
+        while (B.W.lure < 6) {
+          if (adv.time > end) fail('the cat never followed the light');
+          const p = B.named(`light dot ${B.W.lure + 1}`);
+          if (p && p.tool) await B.beam([p.pos.x, p.pos.y, p.pos.z], 0.4);
+          else await B.wait(0.3);
+        }
+        await B.read(2.4);
+        await B.wait(1.4); // he settles where the last dot was
+        await B.go(0, -102, { timeout: 14 });
         await B.go(0, -106.4, { timeout: 14 });
-        await B.go(0, -110);
+        await B.go(0, -107.6);
       },
     ],
     [
@@ -322,7 +342,7 @@ export function start(adv, { fast = true, from = 0, to = 99 } = {}) {
       async () => {
         await B.read(2.4);
         await B.look(3);
-        await B.climb(0, 0.95, -111.6, { timeout: 12, r: 2 });
+        await B.climb(0, 0.95, -111.6, { timeout: 12, r: 0.9 });
         await B.until(() => me().pos.z < -124 || B.W.round >= 3, 30, 'the wave to the end of the rug');
         await B.go(0, -126.8);
         await B.read(5);
@@ -333,11 +353,13 @@ export function start(adv, { fast = true, from = 0, to = 99 } = {}) {
       'The paperclip bridge',
       async () => {
         await B.look(3.6);
-        await B.light('leg star 1', 0.5);
-        await B.climb(-8.4, 1.6, -130.4);
-        await B.light('leg star 2', 0.5);
-        await B.climb(-8.4, 3.2, -130.4);
-        await B.climb(-8.4, 4.9, -131.8);
+        await B.go(-0.6, -128.9, { r: 0.4 });
+        await B.go(-3.6, -128.9, { r: 0.4, timeout: 12 });
+        await B.light('ruler mark 1', 0.5);
+        await B.go(-6.9, -128.9, { r: 0.4, timeout: 12 });
+        await B.light('ruler mark 2', 0.5);
+        await B.go(-10.4, -128.9, { r: 0.5, timeout: 12 });
+        await B.go(-9.6, -131.6, { timeout: 12 });
         await B.go(4.4, -131.6);
         await B.callMate(() => B.named('paperclips').state.n >= 3, { what: 'three paperclips', timeout: 34 });
         await B.read(2.6);
@@ -360,10 +382,22 @@ export function start(adv, { fast = true, from = 0, to = 99 } = {}) {
         await B.go(-8, -161);
         await B.callMate(() => B.named('bottle cap').state.n >= 1, { what: 'the bottle cap', timeout: 26 });
         await B.go(-9.2, -161, { r: 0.6 });
-        await B.until(() => adv.drops >= 2, 8, 'the bottle cap found');
+        await B.until(() => L.collects[1].got, 8, 'the bottle cap found');
         await B.read(2.4);
-        await B.go(-4, -170);
-        await B.go(4, -172.4);
+        await B.go(-2.6, -166.4);
+      },
+    ],
+    [
+      'The solar daisy',
+      async () => {
+        await B.read(5.2);
+        await B.look(3.4);
+        await B.go(-7.8, -168.6, { timeout: 10 });
+        await B.go(-7.9, -169.6, { r: 0.4, timeout: 6 });
+        const sun = B.named('solar daisy');
+        await B.callMate(() => B.W.corkHome >= 1, { beam: [sun.pos.x, sun.pos.y, sun.pos.z], timeout: 50, what: 'the cork pulled off the window seat' });
+        await B.read(2.6);
+        await B.go(3.4, -170.8, { timeout: 12 });
         await B.read(2.6);
       },
     ],
@@ -371,37 +405,69 @@ export function start(adv, { fast = true, from = 0, to = 99 } = {}) {
       'The watering can and the cork',
       async () => {
         await B.look(4);
-        await B.go(6.6, -176.6);
+        await B.go(3.6, -172.4);
         await B.callMate(() => B.W.tip > 0.4, { what: 'the can tipping', timeout: 26 });
         await B.read(2.2);
-        await B.go(9, -176, { r: 0.7 });
-        await B.until(() => me().y > 6.6, 26, 'the cork lift');
-        await B.beam([6.2, 7.5, -174.6], 0.6);
-        await B.climb(6.2, 7.5, -174.6, { timeout: 10, r: 1.6 });
-        await B.go(8.6, -177.4);
-        await B.go(10.6, -180.4, { r: 0.7 });
+        await B.climb(7, 1.5, -172.6, { r: 0.6 });
+        await B.until(() => me().y > 7.3, 26, 'the cork lift');
+        await B.look(1.6);
+        await B.light('shelf stripe', 0.5);
+        await B.go(7, -177.6, { timeout: 10 });
+        await B.go(12, -178);
+        await B.go(14.5, -180.9, { r: 0.5 });
         await B.act();
-        await B.until(() => !!B.named('bead chain', 0).state.on || !!L.pieces.find((p) => p.kind === 'lever').state.on, 6, 'the lever');
+        await B.until(() => !!L.pieces.find((p) => p.kind === 'lever').state.on, 6, 'the lever');
         await B.callMate(() => Math.abs(adv.mate.y - 7.5) < 0.9, { what: 'Homama up the bead chain', timeout: 26 });
         await B.read(2.2);
-        await B.go(7.4, -180.4);
+        await B.go(13, -178.6);
+      },
+    ],
+    [
+      'The wind chimes',
+      async () => {
+        await B.go(13, -180.4);
+        await B.read(5);
+        await B.look(3);
+        await B.callMate(() => B.W.chime > 0.9, { what: 'the chimes held to the wall', timeout: 24 });
+        await B.go(11.6, -186.4, { timeout: 8 });
+        await B.light('glow bead', 0.6); // so Homama can come under them too
+        await B.read(2.2);
+      },
+    ],
+    [
+      'The potting sink',
+      async () => {
+        await B.go(13, -187.2);
+        await B.read(5.2);
+        await B.look(3.4);
+        await B.callMate(() => adv.mate.pos.z < -195, { what: 'Homama over at the tap', timeout: 24 });
+        await B.go(6.4, -187, { timeout: 10 });
+        await B.go(6.5, -189, { r: 0.4, timeout: 8 });
+        await B.callMate(() => B.W.raft > 0.97, { what: 'the soap dish reeled across', timeout: 40 });
+        await B.read(2.4);
+      },
+    ],
+    [
+      'The gap to the doormat',
+      async () => {
+        await B.goUntil(11.6, -196.6, () => B.W.tug > 0);
+        // (the line is read while Homama goes: he is quicker than the sentence)
+        await B.callMate(() => me().pos.x < 4.6 && me().y < 7.6 && !B.W.tug, { what: 'Homama pulling her over', timeout: 30 });
+        await B.read(4.6);
       },
     ],
     [
       'The moth, the key and the cat flap',
       async () => {
-        await B.look(4);
-        await B.go(4.6, -190);
-        await B.go(4.6, -194.4);
+        await B.look(3);
+        await B.go(2.6, -197.4);
         await B.beam([-1.4, 11.8, -198.6], 2.6);
         await B.until(() => B.W.key >= 1, 10, 'the moth knocking the key off');
-        await B.read(2.4);
-        await B.callMate(() => B.W.key >= 2, { what: 'the key caught', timeout: 20 });
+        await B.callMate(() => B.W.key >= 2, { what: 'the key caught', timeout: 30, beam: () => (B.W.key === 0 ? [-1.4, 11.8, -198.6] : null) });
         await B.read(2.4);
         await B.callMate(() => B.W.flap > 0.5, { what: 'the key turned in the lock', timeout: 26 });
         await B.read(2.4);
-        await B.go(2.6, -197.6);
-        await B.climb(0, 7.4, -200.2, { timeout: 10, r: 1.6 });
+        await B.go(0, -198.4);
         await B.light('tunnel stripe', 0.6);
         await B.go(0, -203, { timeout: 12 });
         await B.go(0, -206, { timeout: 12 });
@@ -416,23 +482,47 @@ export function start(adv, { fast = true, from = 0, to = 99 } = {}) {
         await B.go(0, -211.6, { timeout: 16 });
         await B.go(0, -214);
         await B.read(2.4);
+        await B.go(0, -217.4);
         await B.light('chalk drawing', 0.5, 0);
         await B.go(0, -221, { timeout: 12 });
         await B.go(0, -228);
       },
     ],
     [
+      'The garden mirror',
+      async () => {
+        await B.go(0, -229.6);
+        await B.read(5.2);
+        await B.look(3.4);
+        const glass = [0, 4.2, -235];
+        await B.callMate(() => B.W.mir >= 1, { what: 'the mirror turned once', timeout: 24 });
+        await B.read(1.6);
+        await B.beam(glass, 0.8);
+        await B.read(2.4); // the wrong drawing lights up
+        await B.callMate(() => B.W.mir >= 2, { what: 'the mirror turned again', timeout: 24 });
+        await B.read(1.6);
+        await B.beam(glass, 0.8);
+        await B.go(-4.4, -231.4, { timeout: 8 });
+        await B.go(-7, -235, { timeout: 8 });
+        await B.look(2.4);
+        await B.callMate(() => B.W.mir >= 3, { what: 'the mirror turned a third time', timeout: 24 });
+        await B.read(1.6);
+        await B.beam(glass, 0.8);
+        await B.go(-4.4, -238.6, { timeout: 8 });
+        await B.go(0, -242, { timeout: 8 });
+        await B.look(3);
+      },
+    ],
+    [
       'The snail trail and the brass tacks',
       async () => {
-        await B.look(3.4);
-        await B.light('chalk drawing', 0.5, 1);
-        await B.go(0, -235, { timeout: 12 });
-        await B.go(0, -242);
-        await B.look(3);
+        await B.go(2, -247.2, { timeout: 14 });
         for (const [i, z] of [-252, -259, -266].entries()) {
           await B.light('chalk over the trail', 0.5, i);
-          await B.go(4.2, z, { timeout: 14, r: 0.7 });
+          await B.go(4.2, z, { timeout: 10, r: 0.6 });
+          await B.go(4.2, z - 2.4, { timeout: 8, r: 0.5 });
         }
+        await B.go(2, -268.6, { timeout: 14 });
         await B.go(0, -270.4, { timeout: 14 });
       },
     ],
@@ -440,14 +530,52 @@ export function start(adv, { fast = true, from = 0, to = 99 } = {}) {
       'The chalk heart and the fountain',
       async () => {
         await B.look(3.2);
+        await B.go(-2.8, -270.6);
+        await B.go(-3, -272.6);
         await B.light('chalk heart', 0.6);
-        await B.climb(0, 2.6, -276.6, { timeout: 12, r: 1.4 });
-        await B.until(() => adv.drops >= 3, 8, 'the chalk heart keepsake');
+        await B.climb(-3, 2.0, -275.6, { timeout: 12, r: 0.9 });
+        await B.go(-3, -275.6, { r: 0.3, timeout: 4 });
+        await B.until(() => L.collects[2].got, 8, 'the chalk heart keepsake');
         await B.read(2.4);
-        await B.go(0, -279, { timeout: 12 });
-        await B.climb(0, 8.2, -283.4, { timeout: 20, r: 2.2 });
-        await B.go(0, -284.4);
+        await B.go(-3, -272.4);
+        await B.go(-2.6, -269.4);
+        await B.go(0, -268, { r: 0.35 });
+        await B.look(3);
+        await B.go(0, -270.9, { r: 0.4, timeout: 12 });
+        await B.light('chalk leaf 1', 0.5);
+        await B.go(0, -275, { r: 0.4, timeout: 12 });
+        await B.light('chalk leaf 2', 0.5);
+        await B.go(0, -277.6, { r: 0.4, timeout: 12 });
+        await B.light('chalk leaf 3', 0.5);
+        await B.go(0, -279.6, { r: 0.4, timeout: 12 });
+        await B.go(0.6, -281, { timeout: 8 });
         await B.read(5.2);
+      },
+    ],
+    [
+      'The tin boat',
+      async () => {
+        await B.look(4);
+        await B.go(0, -281.6);
+        await B.callMate(() => B.W.boatIn >= 1, { what: 'the boat reeled in', timeout: 40 });
+        await B.read(2.6);
+        await B.go(0, -284.6, { r: 0.6, timeout: 8 });
+        const stern = () => { const c = B.named('solar motor'); return [c.pos.x, c.pos.y, c.pos.z]; };
+        await B.look(2.4);
+        // keep the light on the motor; Homama clears the can when the boat stops at it
+        const end = adv.time + 120;
+        while (B.W.boat > 0.02) {
+          if (adv.time > end) fail('the boat never reached the plinth');
+          await B.beam(stern(), 0.5);
+          if (!B.W.float && B.W.boat < 0.77) await B.callMate(() => B.W.float >= 1, { what: 'the first tin can pulled aside', timeout: 20 });
+          if (!B.W.float2 && B.W.boat < 0.5) await B.callMate(() => B.W.float2 >= 1, { what: 'the second tin can pulled aside', timeout: 20 });
+          if (!B.W.float3 && B.W.boat < 0.23) await B.callMate(() => B.W.float3 >= 1, { what: 'the third tin can pulled aside', timeout: 20 });
+        }
+        await B.go(-5, -303, { timeout: 10 });
+        await B.read(5.2);
+        await B.go(-4.2, -299.4, { timeout: 10 });
+        await B.go(3.6, -298.8, { timeout: 10 });
+        await B.go(0, -297.6, { timeout: 10 });
         await B.callMate(() => adv.done, { what: 'the exit with both of them on it', timeout: 26 });
       },
     ],
@@ -460,6 +588,10 @@ export function start(adv, { fast = true, from = 0, to = 99 } = {}) {
       try {
         await fn();
       } catch (e) {
+        if (e.message === 'done') {
+          yield { shot: name.toLowerCase().replace(/[^a-z0-9]+/g, '-'), name, t: adv.time, took: Math.round((adv.time - t0) * 10) / 10, drops: adv.drops, cp: adv.lastCp?.i };
+          break;
+        }
         yield { done: true, error: `${name}: ${e.message}`, t: adv.time, marks, drops: adv.drops, cp: adv.lastCp?.i };
         return;
       }

@@ -451,8 +451,22 @@ export class Level {
     this.host.say(who, text, ms);
     if (this.owner && this.net && this.net.live) this.net.tell('say', [who, String(text).slice(0, 200), ms || 0]);
   }
+  // Does this device move that character? Alone: both (the one you play and the partner on call). In a
+  // room: only your own; the other is drawn from what their device sends. A rule that pushes, throws or
+  // carries a character must run on the device that moves it: outside `if (L.owner)`, for the actors this
+  // answers true for, worked out from numbers in a piece's state (which both devices have).
+  moves(actor) {
+    const net = this.host.net;
+    return !(net && net.live) || actor.who === net.mine;
+  }
+
   sendBack(actor) {
+    const was = actor.respawn > 0;
     this.host.sendBack(actor);
+    // Online, a rule on the owner's device caught the other player's character (a live cable inside
+    // `if (L.owner)`): their own device moves them, so it is told once, and sends them back itself
+    const net = this.host.net;
+    if (!was && this.owner && net && net.live && actor.who === net.on.partner) net.tell('back', 1);
   }
   grew(piece) {
     this.host.grew?.(piece);
@@ -467,8 +481,17 @@ export class Level {
   }
 
   dispose() {
-    for (const t of this.textures || []) t.dispose();
-    for (const o of this.owned) o.dispose?.();
+    // every texture freed here, to look at again in a moment (see the end of this method)
+    const dead = new Set();
+    const drop = (t) => {
+      t.dispose();
+      dead.add(t);
+    };
+    for (const t of this.textures || []) drop(t);
+    for (const o of this.owned) {
+      o.dispose?.();
+      if (o && o.isTexture) dead.add(o);
+    }
     this.merger.dispose();
     // A level owns its geometry; materials are the game's shared ones. The host frees the textures of what is
     // still in the scene, and this group is about to leave it, so free the ones on its materials here (a
@@ -480,11 +503,38 @@ export class Level {
       const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
       for (const m of ms) {
         if (typeof m !== 'object') continue;
-        for (const v of Object.values(m)) if (v?.isTexture) v.dispose();
-        for (const u of Object.values(m.uniforms || {})) if (u?.value?.isTexture) u.value.dispose();
+        for (const v of Object.values(m)) if (v?.isTexture) drop(v);
+        for (const u of Object.values(m.uniforms || {})) if (u?.value?.isTexture) drop(u.value);
       }
     });
+    let scene = this.group;
+    while (scene.parent) scene = scene.parent;
     this.group.removeFromParent();
+    // The renderer draws every shadow with one depth material of its own, and that material's `map`
+    // uniform keeps the last texture a shadow caster had (it is set when a caster has a map and never
+    // cleared when the next one has none). When that last texture was one of this chapter's, the first
+    // shadow pass after the chapter ends uploads it again, freed or not, and nothing would ever free it a
+    // second time: one texture more alive after every visit. So a moment later, and once again, free any
+    // of them that nothing in the scene uses. Freeing one that was not brought back does nothing.
+    if (dead.size && scene !== this.group) {
+      const again = () => {
+        const used = new Set();
+        scene.traverse((o) => {
+          const ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
+          for (const m of ms) {
+            if (!m || typeof m !== 'object') continue;
+            for (const v of Object.values(m)) if (v?.isTexture) used.add(v);
+            for (const u of Object.values(m.uniforms || {})) if (u?.value?.isTexture) used.add(u.value);
+          }
+        });
+        for (const t of dead) if (!used.has(t)) t.dispose();
+      };
+      setTimeout(again, 1200);
+      setTimeout(() => {
+        again();
+        dead.clear();
+      }, 5000);
+    }
     this.pieces.length = 0;
     this.physics.colliders.length = 0;
   }

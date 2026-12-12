@@ -11,6 +11,7 @@
 // the test machine draws a few frames a second. The clock reported is the chapter's own (adv.time).
 
 import { END } from './kitchen-art.js';
+import { ZE, SPONGE } from './kitchen-beyond.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -519,11 +520,279 @@ async function* play(B, asH, resume = false) {
   B.hold(false);
   await B.until(() => W.ride === 4, 10, 'the spin across the sink');
   yield 'sink';
-  B.mark('8 the plug');
+  yield* beyond(B, asH);
+}
+
+// Past the sink: the three stretches at the far end of the counter
+const LO = [0.55, 1.8, 3];
+const HI = [1.5, 2.6, 9];
+async function pressOnce(B, p, what) {
+  await B.wait(0.4);
+  await B.until(() => !p.state.c, 6, `${what} cooling`);
+  B.hold(true);
+  await B.until(() => p.running, 3, `${what} did not run`);
+  B.hold(false);
+}
+async function* beyond(B, asH) {
+  const { W, adv } = B;
+  const me = B.me;
+  const tap = B.named('Tap');
+  const pond = B.named('sink water');
+  const cooker = B.named('Rice cooker');
+  const dry = B.named('Dishwasher');
+  const trayP = B.named('tray');
+  const hob = B.named('Hob');
+  const [SX, SZ] = SPONGE;
+
+  // ---- 8. the sink at high tide
+  B.mark('8 the sink at high tide');
   await B.wait(1.5);
   await B.go(66, END - 12.6);
-  await B.go(66, END - 15.6);
-  await B.until(() => adv.done, 20, 'both on the plug');
+  await B.wait(5); // two lines
+  await B.go(68.2, END - 18.4);
+  await B.wait(2.5); // the sign
+  await B.wait(4); // working out the plug, the tap and the sponge
+  await B.go(72.4, END - 19);
+  await B.go(72.6, END - 16);
+  for (let i = 0; i < 900 && W.plug < 1; i++) {
+    steerTo(B, 62, END - 16); // shoulder to the plug
+    await B.frames(1);
+  }
+  if (W.plug < 1) throw new Error(`the plug never went in: ${W.plug.toFixed(2)} me ${me().pos.x.toFixed(1)},${me().y.toFixed(2)},${me().pos.z.toFixed(1)} yaw ${me().yaw.toFixed(2)} mate ${B.mate().pos.x.toFixed(1)},${B.mate().pos.z.toFixed(1)} owner ${B.L.owner}`);
+  yield 'plug';
+  await B.wait(2.4); // a line
+  await B.go(64.8, SZ);
+  await B.hopTo(SX + (asH ? 0.6 : -0.9), SZ, 1.2);
+  if (asH) {
+    await B.go(SX + 0.6, SZ, { r: 0.25 });
+    await pressOnce(B, tap, 'tap');
+  } else await B.until(() => tap.running || W.tide > 0.2, 16, 'Homama running the tap');
+  await B.wait(2.5);
+  yield 'tap';
+  await B.until(() => W.tide > 0.97 && !tap.running, 12, 'the sink filling');
+  await B.wait(1.2);
+  yield 'tide';
+  if (asH) await B.until(() => pond.frozen, 9, 'Roji freezing the water');
+  else await B.use(64.6, SZ - 3.6, () => pond.frozen, 7, 'freeze the water');
+  yield 'ice';
+  await B.go(63.4, SZ - 4);
+  await B.go(62.4, END - 22.6);
+  await B.go(62.4, END - 25.4);
+  await B.go(62.5, -230.4);
+  yield 'rack';
+  await B.together(18);
+  await B.wait(5); // two lines
+
+  // ---- 9. the rice cooker, the dishwasher roof, the tray
+  B.mark('9 rice cooker, dishwasher roof, tray slide');
+  await B.go(62.6, -236.4);
+  await B.wait(5); // two lines
+  await B.wait(2.5); // the sign
+  await B.wait(4); // working out the hot plate and its dial
+  const plate = B.named('Hot plate');
+  const stat = B.named('thermostat');
+  await B.go(62.6, -238.6);
+  for (let k = 0; k < 4 && W.boil < 0.99; k++) {
+    await B.hopTo(62.6, -241.2, 3.95);
+    if (asH) {
+      await pressOnce(B, plate, 'hot plate');
+      await B.until(() => stat.frozen || !plate.running, 5, 'Roji chilling the thermostat');
+    } else {
+      await B.until(() => plate.running || W.boil > 0.03, 16, 'Homama switching the hot plate on');
+      await B.use(64, -239.1, () => stat.frozen || !plate.running, 5, 'chill the thermostat');
+    }
+    await B.until(() => W.boil > 0.99 || (!stat.frozen && !plate.running), 12, 'the pan lid rising');
+    if (W.boil < 0.99) await B.until(() => W.boil < 0.03 && me().y < 4.2, 8, 'the pan lid settling');
+  }
+  if (W.boil < 0.99) throw new Error('the pan lid never reached the cooker');
+  yield 'panlid';
+  await B.go(62.6, -244.2, { timeout: 6 });
+  await B.go(62.6, -245.4);
+  yield 'lid';
+  await B.wait(3); // looking at the lid and its ring
+  if (asH) {
+    await B.go(62.6, -246, { r: 0.3 });
+    await pressOnce(B, cooker, 'rice cooker');
+  } else await B.until(() => cooker.running || me().ride || me().y > 9, 16, 'Homama pressing the lid');
+  await B.until(() => !me().ride && me().y > 9 && me().pos.z < -255, 8, 'the throw');
+  yield 'roof';
+  await B.together(16);
+  await B.wait(5); // two lines
+  await B.go(62.6, -259.4);
+  await B.wait(2.5); // the sign
+  await B.wait(4); // working out the vent
+  if (asH) {
+    await B.go(65.6, -259.6);
+    for (let k = 0; k < 3 && W.snowTo < 1; k++) {
+      await pressOnce(B, dry, 'dishwasher');
+      await B.until(() => !dry.running || W.snowTo >= 1, 10, 'the drying cycle');
+    }
+  } else {
+    await B.go(67.4, -258.2);
+    for (let k = 0; k < 3 && W.snowTo < 1; k++) {
+      await B.until(() => dry.running, 16, 'Homama running the dishwasher');
+      await B.face(70.5, -256.6);
+      B.hold(true);
+      await B.until(() => !dry.running || W.snowTo >= 1, 10, 'the drying cycle');
+      B.hold(false);
+    }
+  }
+  if (W.snowTo < 1) throw new Error('the snow never drifted');
+  await B.until(() => W.snow > 0.99, 5, 'the drift settling');
+  yield 'snow';
+  await B.wait(1.5);
+  await B.go(70.5, -257.4);
+  await B.go(70.5, -262.6, { timeout: 8 });
+  await B.go(70.5, -263.6);
+  await B.wait(2.5); // the sign
+  yield 'books';
+  if (asH) await B.until(() => trayP.frozen, 14, 'Roji frosting the tray');
+  else await B.use(70.5, -265.4, () => trayP.frozen, 7, 'frost the tray');
+  for (let i = 0; i < 300 && !me().ride; i++) {
+    steerTo(B, 70.5, -267.4);
+    await B.frames(1);
+  }
+  if (!me().ride) throw new Error('the slide never started');
+  await B.frames(40);
+  yield 'slide';
+  await B.until(() => !me().ride, 6, 'the slide');
+  await B.wait(1.5);
+  yield 'pan';
+
+  // ---- 10. the frying pan and the hob
+  B.mark('10 the frying pan and the hob');
+  await B.together(16);
+  await B.wait(2.5); // the sign
+  await B.wait(3.5); // looking at the glass, the rings and the splash of water
+  const cubeP = B.named('pan water');
+  for (let k = 0; k < 4 && me().pos.z > -292.4; k++) {
+    await B.go(66.3 + (asH ? 0.6 : -0.6), -282.5);
+    if (asH) await B.until(() => cubeP.frozen, 16, 'Roji freezing the water');
+    else await B.use(66.3, -284.2, () => cubeP.frozen, 8, 'freeze the water in the pan');
+    await B.wait(0.8);
+    await B.hopTo(66.3 + (asH ? 0.45 : -0.45), -284.2, 4.5);
+    yield 'cube';
+    if (asH) await pressOnce(B, hob, 'hob');
+    await B.until(() => W.cgo === 1 || !cubeP.frozen, 16, 'the ring going up');
+    if (W.cgo === 1) await B.until(() => W.cgo !== 1, 6, 'the glide');
+    await B.wait(0.8);
+  }
+  if (me().pos.z > -292.4) throw new Error('the ice cube never crossed the hob');
+  await B.go(66.5, -295.4);
+  yield 'hob';
+  await B.together(18);
+
+  yield* ovenOn(B, asH);
+}
+// from the flag past the hob to the study door
+async function* ovenOn(B, asH) {
+  const { W, adv } = B;
+  const me = B.me;
+  const oven = B.named('Oven');
+  const pane = B.named('caramel');
+  const bell = B.named('Kitchen timer');
+  const buns = B.L.pieces.filter((p) => p.name === 'bun');
+  // ---- 11. the oven: buns for stairs, a pane of caramel
+  B.mark('11 the oven: buns and caramel');
+  await B.go(66.5, -296.6);
+  await B.wait(5); // two lines
+  await B.go(65, -298.6);
+  await B.wait(2.5); // the sign
+  await B.wait(5); // working out the buns
+  const all = () => buns.every((p) => p.frozen);
+  if (asH) {
+    await B.go(61.4, -300.8);
+    await B.wait(1.8);
+    for (let k = 0; k < 4 && !all(); k++) {
+      await B.until(() => buns.every((p) => p.frozen || p.state.h < 0.4), 9, 'the dough sinking back');
+      await pressOnce(B, oven, 'oven');
+      await B.until(() => !oven.running || all(), 10, 'the oven');
+      if (!all()) await B.wait(1);
+    }
+  } else {
+    await B.go(63.6, -302.6);
+    await B.face(66, -303);
+    for (let k = 0; k < 4 && !all(); k++) {
+      await B.until(() => oven.running && buns.some((p) => !p.frozen && p.state.h < 0.6), 24, 'Homama lighting the oven');
+      while (oven.running && !all()) {
+        const i = buns.findIndex((p) => !p.frozen);
+        const h = buns[i].state.h;
+        B.hold(h >= LO[i] + 0.12 && h <= HI[i]);
+        await B.frames(1);
+      }
+      B.hold(false);
+    }
+  }
+  if (!all()) throw new Error(`the buns never set: ${buns.map((p) => `${p.state.o}/${p.state.h.toFixed(2)}/${p.state.t.toFixed(0)}/${!!p.tool}`).join(' ')} me ${me().pos.x.toFixed(1)},${me().y.toFixed(1)},${me().pos.z.toFixed(1)} yaw ${me().yaw.toFixed(2)}`);
+  yield 'buns';
+  await B.wait(1);
+  const top = (i) => 3.85 + buns[i].state.h;
+  await B.go(63, -301.5);
+  await B.hopTo(64.7, -301.5, top(0), { double: true });
+  await B.hopTo(66, -304, top(1), { double: true });
+  await B.hopTo(67.3, -306.5, top(2), { double: true });
+  yield 'climb';
+  await B.hopTo(67.2, -309.4, 7.4, { double: true });
+  await B.go(66, -310.4);
+  yield 'ovenroof';
+  await B.together(18);
+  await B.wait(5); // two lines
+  await B.go(68.2, -311.2);
+  await B.wait(2.5); // the sign
+  await B.wait(3.5); // looking at the pane and the timer
+  if (asH) {
+    await B.go(62.6, -311.2);
+    for (let k = 0; k < 4 && !W.crack; k++) {
+      await B.until(() => pane.frozen, 14, 'Roji chilling the caramel');
+      await pressOnce(B, bell, 'timer');
+      await B.wait(2);
+    }
+  } else {
+    await B.go(66.2, -312.3);
+    for (let k = 0; k < 4 && !W.crack; k++) {
+      await B.use(66.2, -314.2, () => pane.frozen, 15, 'chill the caramel');
+      await B.until(() => W.crack || !pane.frozen, 14, 'the timer');
+    }
+  }
+  if (!W.crack) throw new Error('the caramel never broke');
+  yield 'caramel';
+  await B.wait(2.4); // a line
+
+  // ---- 12. the balloon to the last shelf
+  B.mark('12 the balloon');
+  await B.go(66.2, -316.7);
+  await B.wait(5); // two lines
+  await B.wait(2.5); // the sign
+  await B.wait(3); // looking at the case and the way ahead
+  await B.go(66 + (asH ? 0.9 : -0.7), -318.2);
+  yield 'case';
+  await B.until(() => W.bal === 1, 8, 'the balloon leaving');
+  const vent = B.named('Oven vent');
+  const chill = B.named('balloon');
+  let seen = 0;
+  while (W.bal === 1) {
+    if (asH) {
+      steerTo(B, 66.9, W.bz + 0.3);
+      B.hold(vent.assist !== false && !vent.state.c && !vent.state.o);
+    } else {
+      steerTo(B, 65.3, W.bz);
+      B.hold(chill.assist !== false);
+    }
+    await B.frames(3);
+    if (seen < 4 && W.bz < [-325, -333.5, -342, -357][seen]) {
+      seen++;
+      B.hold(false);
+      yield `flight-${seen}`;
+    }
+    if (adv.time > 900) throw new Error('the balloon never landed');
+  }
+  B.hold(false);
+  yield 'landed';
+  await B.wait(2.4); // a line
+  await B.go(66, -371);
+  await B.wait(5); // two lines
+  await B.go(66, ZE + 3.8);
+  await B.until(() => adv.done, 20, 'both at the study door');
 }
 // one frame's worth of stick toward a spot on the sled (the ride moves under them)
 function steerTo(B, x, z) {
@@ -549,4 +818,18 @@ export async function* kitchenH(B) {
 // after a reload at the pecan cake's flag (run.mjs ... walk 5): the rest of the chapter from there
 export async function* kitchenResume(B) {
   yield* play(B, false, true);
+}
+// from a reload at the sink's flag (run.mjs ... walk 8): only the far end of the counter
+export async function* kitchenNew(B) {
+  if (B.adv.playing !== 'roji') B.adv.swap();
+  yield* beyond(B, false);
+}
+export async function* kitchenNewH(B) {
+  if (B.adv.playing !== 'homama') B.adv.swap();
+  yield* beyond(B, true);
+}
+// from a reload at the flag past the hob (run.mjs ... walk 12)
+export async function* kitchenOven(B) {
+  if (B.adv.playing !== 'roji') B.adv.swap();
+  yield* ovenOn(B, false);
 }
