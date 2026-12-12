@@ -133,8 +133,7 @@ export default {
     box(-7.9, -9.6, 7.5, 0.3);
     box(8.9, -9.6, 6.1, 0.3);
     const w0 = L.pinwheel({ at: [-2.4, 1.4, -7.9], r: 0.7, facing: 0.3 });
-    let unlatched = false;
-    L.door({ at: [1.2, 0, -9.6], size: [3.3, 2.1, 0.35], on: () => (unlatched = unlatched || w0.spin() > 0.85), color: '#b98a58' });
+    L.door({ at: [1.2, 0, -9.6], size: [3.3, 2.1, 0.35], latch: true, on: () => w0.spin() > 0.85, color: '#b98a58' });
     L.sign({ at: [4.2, 0, -7.4], text: 'A gate on a pinwheel. Her fan turns it. Call her over.', facing: -0.5 });
     L.beat({ at: [1, 0, -6.6], r: 2.2, lines: [['roji', 'A gate. And a pinwheel I cannot turn.'], ['homama', 'That one is mine. Call me.']] });
     // a keepsake behind the grass, up on a stone
@@ -414,6 +413,12 @@ export default {
     ];
     L.every((L2, dt) => {
       if (L2.owner) {
+        // A device that becomes the owner mid-ride (the host left, or a partner joined and took over) picks
+        // the ride up where the seed is, instead of starting it again from the stem
+        if (seed.state.p > ride.p + 0.01) {
+          ride.p = seed.state.p;
+          ride.freed = true;
+        }
         if (!ride.freed && bloom.state.g >= 1 && loose.spin() > 0.9) {
           ride.freed = true;
           L2.burst(clock.position, ['#ffffff', '#fdfbf4', '#ffd98a'], 40);
@@ -512,8 +517,8 @@ export default {
     L.add(mat);
     const padL = L.plate({ at: [-5, STEP, -268.6], r: 1.0, label: 'Mat corner' });
     const padR = L.plate({ at: [5, STEP, -268.6], r: 1.0, label: 'Mat corner' });
-    let open = false;
-    const flap = L.door({ at: [0, STEP, -272.8], size: [5.2, 4.9, 0.4], on: () => (open = open || (!!padL.state.down && !!padR.state.down)), color: '#d9b07a' });
+    // latch: the door stays open once opened, and says so in its state, so the other device knows too
+    const flap = L.door({ at: [0, STEP, -272.8], size: [5.2, 4.9, 0.4], latch: true, on: () => !!padL.state.down && !!padR.state.down, color: '#d9b07a' });
     L.sign({ at: [0, STEP, -257.2], text: 'One on each end of the mat, both at once. Cross wide of the paw.' });
     // a flowerpot at the end of the step, and Mishmish's bell behind it
     d.put(new THREE.CylinderGeometry(2.6, 2, 4.4, 18).translate(0, 2.2, 0), ['#c9754f', '#e8a27c'], [9.6, STEP, -268]);
@@ -529,6 +534,7 @@ export default {
     let said = false;
     L.every((L2, dt, t) => {
       const T = L2.host.time % 6.4;
+      const open = !!flap.state.l;
       const out = open ? 0 : T < 0.6 ? T / 0.6 : T < 1.9 ? 1 : T < 2.4 ? 1 - (T - 1.9) / 0.5 : 0;
       const sx = Math.sin((T - 0.2) * 2.4) * 2.3 * out; // it can only reach the lane in front of the flap
       if (open && !said) {

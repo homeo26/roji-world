@@ -24,6 +24,8 @@
 import { Follow } from '../arena/coop/kit.js';
 
 const R2 = (v) => Math.round(v * 100) / 100;
+const R4 = (v) => Math.round(v * 10000) / 10000; // a piece's numbers: a ride 60 m long moves 6 mm a step, not 60 cm
+const MSG_ROOM = 620; // characters of pieces in one message (the room refuses a message over 760)
 const PIECES_EVERY = 0.16; // seconds between two piece updates
 const MAX_PIECES = 6; // per message, so one message stays well inside the 760-character limit
 const CARRY_MS = 180000; // a run carried across a restart is good for this long
@@ -62,6 +64,8 @@ export class Net {
     this.hiT = 0;
     this.hiN = 0;
     this.log = []; // the last few things that happened, for the two-page test
+    this.gliding = new Set(); // pieces on their way to a number the owner sent
+    this.cols = new Map(); // platform colliders by their build number, for riders
   }
 
   get live() {
@@ -99,10 +103,29 @@ export class Net {
       this.guard = 20;
       this.note('carried run restored');
     }
-    const feed = (d) => {
+    // What the owner sent goes into the pieces. A number a piece calls `smooth` (how far along a ride is,
+    // how far a plank has tipped) is not jumped to: it is an aim the piece glides to, so a platform fed
+    // six times a second still moves every frame on this screen. A big step (a reset) is taken at once.
+    const feed = (d, forced = false) => {
       for (const [id, st] of Object.entries(d)) {
         const p = this.ids.get(id);
-        if (p) Object.assign(p.state, st);
+        if (!p) continue;
+        const sm = !forced && p.smooth;
+        if (!sm) {
+          Object.assign(p.state, st);
+          if (p.aim) p.aim = null;
+          continue;
+        }
+        for (const k in st) {
+          const v = st[k];
+          if (typeof v === 'number' && sm[k] !== undefined && Math.abs(v - p.state[k]) < sm[k]) {
+            (p.aim ||= {})[k] = v;
+            this.gliding.add(p);
+          } else {
+            p.state[k] = v;
+            if (p.aim) delete p.aim[k];
+          }
+        }
       }
     };
     // The owner's piece states
@@ -111,7 +134,7 @@ export class Net {
     this.offs.push(
       this.on.on('pcsf', (d) => {
         if (!d || this.pushing) return;
-        feed(d);
+        feed(d, true);
         for (const id of Object.keys(d)) this.sent.delete(id);
       }),
     );
@@ -168,8 +191,22 @@ export class Net {
         this.guard = 0;
       }),
     );
+    // A line the owner's level said, and the other player pressing Call
+    this.offs.push(this.on.on('say', (d) => Array.isArray(d) && typeof d[1] === 'string' && host.say(d[0], d[1], d[2] || undefined)));
+    this.offs.push(
+      this.on.on('call', () => {
+        host.say(this.on.partner, 'Over here!', 1600);
+        this.ctx.sound?.ui('tick');
+      }),
+    );
     // The copy that handed over was not listening to the owner meanwhile: it asks for the pieces again
-    this.offs.push(this.on.on('want', () => this.sent.clear()));
+    // ... or for a few of them by name: the ones its own tool has just been used on (see push)
+    this.offs.push(
+      this.on.on('want', (d) => {
+        if (Array.isArray(d)) for (const id of d) this.sent.delete(id);
+        else this.sent.clear();
+      }),
+    );
     return this;
   }
 
@@ -237,27 +274,107 @@ export class Net {
       this.hi();
     }
     if (this.guard > 0 && live) this.guard -= dt;
+    // The pieces gliding to what the owner sent; the day this copy owns them itself, they stay where they are
+    if (this.gliding.size) {
+      const k = 1 - Math.exp(-dt * 16);
+      for (const p of this.gliding) {
+        let left = 0;
+        if (!this.owner && p.aim) {
+          for (const key in p.aim) {
+            const d = p.aim[key] - p.state[key];
+            if (Math.abs(d) < 1e-4) p.state[key] = p.aim[key];
+            else {
+              p.state[key] += d * k;
+              left++;
+            }
+          }
+        } else p.aim = null;
+        if (!left) this.gliding.delete(p);
+      }
+    }
     const a = host.actorOf(this.mine);
     if (!a) return;
     this.t += dt;
     // Our own character, about twelve times a second (the room writes no faster than that anyway)
     if ((this.shareT -= dt) <= 0) {
       this.shareT = 0.08;
-      this.on.share({ x: R2(a.pos.x), y: R2(a.y), z: R2(a.pos.z), w: R2(a.yaw), s: R2(a.speed), t: a.toolOn ? 1 : 0, h: a.holding ? 1 : 0, at: this.on.now() });
+      // Standing on something that moves (a raft, a sled, a seed in the wind): say which, and where on it.
+      // The other screen then draws this character on its own copy of that platform, so nobody is seen
+      // trailing behind their ride by the delay of the room.
+      const c = this.rideOf(a);
+      const s = (this.out ||= { x: 0, y: 0, z: 0, w: 0, s: 0, t: 0, h: 0, n: '', c: '', rx: 0, ry: 0, rz: 0, at: 0 });
+      s.x = R2(a.pos.x);
+      s.y = R2(a.y);
+      s.z = R2(a.pos.z);
+      s.w = R2(a.yaw);
+      s.s = R2(a.speed);
+      s.t = a.toolOn ? 1 : 0;
+      s.h = a.holding ? 1 : 0;
+      s.n = `p${a.presses || 0}`; // how often the tool button has gone down (a word, so it is not blended)
+      s.c = c ? `c${c.sid}` : '';
+      s.rx = c ? R2(a.pos.x - c.x) : 0;
+      s.ry = c ? R2(a.y - c.h) : 0;
+      s.rz = c ? R2(a.pos.z - c.z) : 0;
+      s.at = this.on.now();
+      this.on.share({ ...s });
+    }
+    // This copy does not own the pieces, but its own tool changes them here at once (so the spray feels
+    // instant) and on the owner a moment later, from what the owner sees of this character. The two can
+    // disagree (the edge of the tool's reach, a respawn in between), and the owner only sends what
+    // changes. So while the tool is on, and once more after it stops, ask the owner for the truth about
+    // the pieces in reach.
+    if (live && !this.owner && !this.pushing) {
+      if (a.toolOn) {
+        this.toolWas = true;
+        this.askT = (this.askT || 0) + dt;
+      } else if (this.toolWas) {
+        this.toolWas = false;
+        this.askT = 0.5; // half a second after letting go, when the owner has seen the end of it
+      }
+      if ((a.toolOn && this.askT > 1) || (!a.toolOn && this.askT > 0 && (this.askT += dt) > 1)) {
+        this.askT = 0;
+        const reach = ((a.tool && a.tool.range) || 3) + 2.5;
+        const ids = [];
+        for (const p of this.L.pieces) {
+          if (!('tool' in p) || ids.length >= 8) continue;
+          if (Math.hypot(p.pos.x - a.pos.x, p.pos.z - a.pos.z) < Math.min(reach, (p.useRange || reach) + 2.5)) ids.push(p.id);
+        }
+        if (ids.length) this.on.send('want', ids);
+      }
     }
     if (!live || (!this.owner && !this.pushing) || this.t < PIECES_EVERY) return;
     this.t = 0;
     const out = {};
     let n = 0;
-    for (const p of this.L.pieces) {
+    let room = MSG_ROOM;
+    const ps = this.L.pieces;
+    // Every second and a half a few pieces are sent again whether they changed or not, in turn, so
+    // anything the other copy got wrong on its own is put right within a quarter of a minute
+    if (!this.pushing && (this.beatT = (this.beatT || 0) + PIECES_EVERY) > 1.5) {
+      this.beatT = 0;
+      for (let i = 0; i < 4 && ps.length; i++) this.sent.delete(ps[(this.beatI = ((this.beatI || 0) + 1) % ps.length)].id);
+    }
+    // In turn, from where the last message stopped: a chapter with many things moving at once must not
+    // starve the pieces at the end of its list
+    const from = this.scanI || 0;
+    for (let j = 0; j < ps.length; j++) {
+      const p = ps[(from + j) % ps.length];
       const now = JSON.stringify(p.state);
       if (this.sent.get(p.id) === now) continue;
       const small = {};
-      for (const [k, v] of Object.entries(p.state)) small[k] = typeof v === 'number' ? R2(v) : v;
+      for (const [k, v] of Object.entries(p.state)) small[k] = typeof v === 'number' ? R4(v) : v;
+      // One message stays inside what the room takes: a piece that does not fit goes in the next one
+      const size = JSON.stringify(small).length + p.id.length + 4;
+      if (n && size > room) continue;
+      room -= size;
       out[p.id] = small;
       this.sent.set(p.id, now);
-      if (++n >= MAX_PIECES) break;
+      if (++n >= MAX_PIECES) {
+        this.scanI = (from + j + 1) % ps.length;
+        break;
+      }
     }
+    if (n < MAX_PIECES) this.scanI = 0;
     if (n) this.on.send(this.pushing ? 'pcsf' : 'pcs', out);
     else if (this.pushing) {
       this.pushing = false;
@@ -272,14 +389,64 @@ export class Net {
     if (s && Number.isFinite(s.at)) this.follow.push(s);
     const v = this.follow.sample(this.on.now());
     if (!v) return this.host.useTool(a, dt, false);
-    a.pos.x = v.x;
-    a.pos.z = v.z;
-    a.y = v.y;
-    a.ground = v.y;
+    const c = v.c ? this.colOf(v.c) : null;
+    if (c) {
+      // on a platform: where they stand on it, on this screen's copy of it
+      a.pos.x = c.x + v.rx;
+      a.pos.z = c.z + v.rz;
+      a.y = c.h + v.ry;
+    } else {
+      a.pos.x = v.x;
+      a.pos.z = v.z;
+      a.y = v.y;
+    }
+    a.ground = a.y;
     a.yaw = v.w;
     a.speed = v.s || 0;
     a.holding = !!v.h;
-    this.host.useTool(a, dt, !!v.t);
+    // Every press of their tool button happens here too, also a tap so short it fell between two messages
+    const on = !!v.t;
+    const n = typeof v.n === 'string' ? +v.n.slice(1) : NaN;
+    if (Number.isFinite(n)) {
+      if (this.seenN === undefined || n < this.seenN) this.seenN = n;
+      let missed = Math.min(4, n - this.seenN) - (on && !a.toolOn ? 1 : 0); // this frame's own press counts for one
+      this.seenN = n;
+      while (missed-- > 0) {
+        a.toolOn = false;
+        this.host.useTool(a, 0, true);
+      }
+    }
+    this.host.useTool(a, dt, on);
+  }
+
+  // The moving platform this character is standing on (or jumping about over), if any. Every collider has
+  // a number from the order the level was built in (Level stamps it), which is the same on both devices.
+  rideOf(a) {
+    const now = this.host.time;
+    let best = null;
+    for (const c of this.L.physics.colliders) {
+      if (c.sid === undefined || !Number.isFinite(c.h)) continue;
+      // has it moved lately?
+      if (c.px$ !== c.x || c.pz$ !== c.z || c.ph$ !== c.h) {
+        if (c.px$ !== undefined) c.mv$ = now;
+        c.px$ = c.x;
+        c.pz$ = c.z;
+        c.ph$ = c.h;
+      }
+      if (!(now - c.mv$ < 1.5)) continue;
+      if (a.y < c.h - 0.4 || a.y > c.h + 2.6) continue;
+      const inside = c.type === 'circle' ? Math.hypot(a.pos.x - c.x, a.pos.z - c.z) < c.r + 0.3 : Math.abs(a.pos.x - c.x) < c.hw + 0.3 && Math.abs(a.pos.z - c.z) < c.hd + 0.3;
+      if (inside && (!best || c.h > best.h)) best = c;
+    }
+    return best;
+  }
+  colOf(id) {
+    let c = this.cols.get(id);
+    if (c === undefined) {
+      c = this.L.physics.colliders.find((x) => `c${x.sid}` === id) || null;
+      if (c) this.cols.set(id, c);
+    }
+    return c;
   }
 
   stop() {

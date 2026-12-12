@@ -1,5 +1,6 @@
 import { THREE, mat, umat, mesh, box, rbox, cyl, sph, tor, at, rot, canvasTexture, heartGeo, FONT, roundRect } from './kit.js';
 import { rng } from '../../util.js';
+import { keepsakeShelf } from '../../adventure/art/ending-shelf.js';
 
 // Study: Homama's software engineering desk (two monitors with scrolling code) and Roji's doctor desk
 // (medical books, stethoscope, heart model, a little skeleton, lab coat and her diploma).
@@ -370,6 +371,9 @@ export function buildStudy(R) {
   add(at(rbox(3.4, 0.012, 1.4, '#cfe8d6', 0.006), 13.1, 0.006, -2.25));
   add(at(rbox(3.1, 0.004, 1.1, '#e3f3e8', 0.004), 13.1, 0.014, -2.25));
   R.windowAt(13.1, 2.4, 0.8, 0.6, '#c7e8d2');
+
+  // The keepsake shelf, which finishing Side by Side unlocks: nothing is built before then
+  keepsakeShelf(R, 13.0, ZB);
 
   // ---------------------------------------------------------------- study together
   const book = new THREE.Group();

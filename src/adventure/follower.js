@@ -24,6 +24,12 @@ export class Follower {
     this.blocked = 0; // seconds it has been walking into something
     this.away = 0; // seconds it has been left behind
     this.saidAt = -100;
+    this.falls = 0; // how often it has just been sent back to a flag: twice in a row means it cannot follow
+    this.fellSeen = 0;
+    this.wait = 0; // seconds the player has stood still on safe ground while it could not follow
+    this.jobStuck = 0; // seconds it has been walking at a job and getting nowhere
+    this.lost = 0; // seconds it has been on its way to a job it cannot get to
+    this.board = 0; // seconds the player has been on a ride for two without it
   }
 
   // The player pressed Call: answer at once, with the job if there is one
@@ -68,11 +74,12 @@ export class Follower {
   }
 
   // Everything this character could usefully do now, nearest first
-  jobs(a) {
+  jobs(a, byCall = false) {
     const L = this.host.L;
     const out = [];
     for (const p of L.pieces) {
       if (p.assist === false) continue;
+      if (p.onCall && !byCall) continue; // this one only when the player presses Call
       let want = null;
       if (p.avoid > this.host.time) continue; // it tried this one and got nowhere: something else first
       if (p.tool && a.tool && p.tool === a.tool.id && a.tool.kinds.includes(p.kind)) {
@@ -82,7 +89,7 @@ export class Follower {
         // `quick: true` on a piece means it is only open for a moment: it is used from where the partner
         // stands, as far as the tool reaches, instead of walking up to it first
         const reach = Math.min(a.tool.range, p.useRange || a.tool.range);
-        if (!done) want = { p, kind: 'tool', range: p.quick ? reach : reach * 0.9 };
+        if (!done) want = { p, kind: 'tool', range: p.quick ? reach : reach * 0.9, reach };
       } else if (p.kind === 'plate' && !p.state.down) want = { p, kind: 'stand', range: p.r * 0.45 };
       else if (p.kind === 'lever' && p.hold && !p.state.on) want = { p, kind: 'hold', range: 0.75 };
       else if (p.kind === 'exit') want = { p, kind: 'stand', range: p.r * 0.5 };
@@ -105,7 +112,7 @@ export class Follower {
   // Pick a job: the one the player is standing beside, else the nearest
   choose(a, byCall = false) {
     const host = this.host;
-    const list = this.jobs(a);
+    const list = this.jobs(a, byCall);
     if (!list.length) return null;
     const lead = host.me;
     const byLead = list.filter((j) => Math.hypot(j.p.pos.x - lead.pos.x, j.p.pos.z - lead.pos.z) < 4.5);
@@ -120,6 +127,29 @@ export class Follower {
     const host = this.host;
     const L = host.L;
     const lead = host.me;
+    // On a line or a rail of the level's own: the level moves it, the follower keeps its hands off
+    if (a.ride) {
+      a.ride(a, dt);
+      a.holding = false;
+      return host.useTool(a, dt, false);
+    }
+    // Sent back to a flag twice in a row (a crossing it cannot time, a hazard in the lane): it will not
+    // make it on foot. When the player stops on safe ground, it hops over to them, job or no job.
+    if ((a.fell || 0) !== this.fellSeen) {
+      this.fellSeen = a.fell || 0;
+      this.falls += 1;
+    }
+    this.falls = Math.max(0, this.falls - dt / 16); // two falls within about eight seconds
+    // The player is on a ride: the partner is working the thing that carries them, or will come after
+    const carried = !!host.carrierOf(lead) || !!lead.ride;
+    const safe = !carried && lead.y <= lead.ground + 0.02 && !(lead.respawn > 0);
+    const gap = Math.hypot(lead.pos.x - a.pos.x, lead.pos.z - a.pos.z);
+    this.wait = this.falls >= 1.5 && safe && lead.speed < 0.6 && gap > 2.5 ? this.wait + dt : 0;
+    if (this.wait > 1.2) {
+      this.job = null;
+      this.falls = this.wait = 0;
+      return this.catchUp(a, lead);
+    }
     // Still useful? A finished job is dropped at once, so it never stands watering a grown sprout
     if (this.job) {
       const j = this.job;
@@ -150,11 +180,22 @@ export class Follower {
       tx = this.job.spot ? this.job.spot[0] : p.pos.x;
       tz = this.job.spot ? this.job.spot[1] : p.pos.z;
       const d = Math.hypot(tx - a.pos.x, tz - a.pos.z);
-      if (d < this.job.range + 0.15) {
+      // In reach: never past what the tool itself reaches (a tool that checks its own range exactly)
+      const near = this.job.kind === 'tool' ? Math.min(this.job.range + 0.15, this.job.reach - 0.1) : this.job.range + 0.15;
+      if (d < near) {
         want = 0;
         if (this.job.kind === 'hold') hold = true;
         if (this.job.kind === 'tool') tool = true;
-      } else if (this.job.kind === 'tool' && d < (this.job.range + 0.15) * 1.6) want = 0.35;
+      } else if (this.job.kind === 'tool' && d < near * 1.6) want = 0.35;
+      // On its way to a job it cannot get to (a pad a storey up, an exit past a ledge) while the player
+      // stands above it or far off: after a few seconds it gives the job up and comes to the player
+      const far0 = Math.hypot(lead.pos.x - a.pos.x, lead.pos.z - a.pos.z);
+      this.lost = want > 0 && (lead.y - a.y > 1.5 || (this.job.kind !== 'tool' && far0 > 8)) ? this.lost + dt : 0;
+      if (this.lost > 3.2 && safe) {
+        this.job = null;
+        this.lost = 0;
+        return this.catchUp(a, lead);
+      }
     } else {
       // Following: a step behind the player, and it stops rather than shoving them about
       tx = lead.pos.x - Math.sin(lead.yaw) * NEAR;
@@ -162,6 +203,28 @@ export class Follower {
       const d = Math.hypot(tx - a.pos.x, tz - a.pos.z);
       want = d < 0.45 ? 0 : Math.min(1, d / 2.2);
       if (Math.hypot(lead.pos.x - a.pos.x, lead.pos.z - a.pos.z) > 7) want = 1; // left far behind: hurry
+      // The player is on a ride that says `together: true` (a small car, a tray): the partner's place is
+      // on it too, beside the player, and it hops aboard rather than being left on the platform
+      const car = host.carrierOf(lead);
+      if (car && car.together) {
+        const ox = lead.pos.x - car.col.x;
+        const oz = lead.pos.z - car.col.z;
+        const off = Math.hypot(ox, oz) > 0.3;
+        tx = off ? car.col.x - ox * 0.7 : car.col.x + 0.55;
+        tz = off ? car.col.z - oz * 0.7 : car.col.z;
+        const dd = Math.hypot(tx - a.pos.x, tz - a.pos.z);
+        want = dd < 0.3 ? 0 : Math.min(1, dd / 1.2);
+        this.board = host.carrierOf(a) === car ? 0 : this.board + dt;
+        if (this.board > 0.8) {
+          this.board = 0;
+          host.ctx.fx?.burst(a.kid.root.position, ['#ffd7e8', '#ffffff'], 10);
+          a.pos.set(tx, 0, tz);
+          a.y = a.ground = car.col.h;
+          a.vy = 0;
+          a.vel.set(0, 0, 0);
+          this.speak(a, 'Room for two.');
+        }
+      } else this.board = 0;
     }
 
     const dx = tx - a.pos.x;
@@ -181,7 +244,15 @@ export class Follower {
     const far = Math.hypot(lead.pos.x - a.pos.x, lead.pos.z - a.pos.z);
     this.blocked = !this.job && want > 0.2 && moved < 0.012 ? this.blocked + dt : Math.max(0, this.blocked - dt * 0.5);
     this.away = !this.job && (far > 6.5 || Math.abs(lead.y - a.y) > 2.6) ? this.away + dt : 0;
-    if ((this.blocked > 2 || this.away > 5) && lead.y <= lead.ground + 0.02 && !(lead.respawn > 0) && far > 2.2) return this.catchUp(a, lead);
+    if (carried) this.blocked = this.away = 0; // never while the player is being carried
+    if ((this.blocked > 2 || this.away > 5) && safe && (far > 2.2 || Math.abs(lead.y - a.y) > 2.6)) return this.catchUp(a, lead); // also one left straight below
+    // Walking at a job and getting nowhere for three seconds (a gap, a ledge): let it go, try something else
+    this.jobStuck = this.job && want > 0.2 && moved < 0.012 ? this.jobStuck + dt : 0;
+    if (this.jobStuck > 3) {
+      this.job.p.avoid = host.time + 8;
+      this.job = null;
+      this.jobStuck = 0;
+    }
     const ahead = L.physics.support(a.pos.x + Math.sin(a.yaw) * 0.8, a.pos.z + Math.cos(a.yaw) * 0.8, 0.3, a.y + 2.4, 0);
     const climb = ahead > a.y + 0.3 && ahead < a.y + 2.4;
     const chase = !this.job && lead.y > a.y + 0.6 && dist < 3.5;
