@@ -19,6 +19,7 @@ export default {
   id: 'sidebyside',
   title: 'Side by Side',
   tagline: 'A story for two',
+  story: true, // the place card puts it first, with its tagline, not among the minigames
   how: 'Walk the garden together. One of you waters, the other fans, and nothing opens alone.',
   keys: 'WASD to walk, Space to jump twice, E for your tool, C to call, Tab to swap who you are',
   touch: 'Stick to walk, Jump, A for your tool, the name button to call them over',
