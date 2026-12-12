@@ -36,7 +36,10 @@ export class Follower {
   called() {
     const host = this.host;
     const a = host.mate;
-    this.job = this.choose(a, true);
+    // A pinwheel it is already turning is never finished, so it is not among the jobs to choose from:
+    // a Call keeps the partner on it instead of sending it to the nearest other job
+    const j = this.job;
+    if (!(j && j.kind === 'tool' && j.p.kind === 'pinwheel' && j.p.assist !== false)) this.job = this.choose(a, true);
     this.speak(a, this.job ? this.lineFor(a, this.job) : 'Coming!');
   }
 
@@ -158,7 +161,7 @@ export class Follower {
       // it and leave that piece alone for a while. A pinwheel is never finished, it is kept turning.
       j.t = (j.t || 0) + dt;
       if (j.p.assist === false) this.job = null; // the piece says it does not want help now
-      const tired = j.kind === 'tool' && j.p.kind !== 'pinwheel' && j.t > 8;
+      const tired = j.kind === 'tool' && j.p.kind !== 'pinwheel' && !j.p.patient && j.t > 8; // `patient: true`: a job that waits on the other tool
       if (tired) j.p.avoid = host.time + 10;
       if (gone || tired || (j.kind === 'tool' && toolDone(j.p))) this.job = null;
     }

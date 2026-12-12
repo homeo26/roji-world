@@ -410,7 +410,9 @@ export default {
       }
       return false;
     };
-    line({ name: 't12', a: [0, 14.3, -206.4], b: [0, 20.25, -212.4], range: 2.6, speed: 4, can: starNear }, 'button', 'hook');
+    // the bot keeps off this one: it only strings while a star of the turning mobile is near, and the bot's
+    // eight tries do not wait for the mobile (it passed or failed with how busy the test machine was)
+    line({ name: 't12', a: [0, 14.3, -206.4], b: [0, 20.25, -212.4], range: 2.6, speed: 4, can: starNear }, 'button', 'hook').botSkip = true;
     L.checkpoint({ at: [0, 19, -214], name: 'The star mobile', r: 1.5 });
     L.beat({ at: [0, 19, -214], r: 2.2, cam: [0, 9.5, -218], lines: [['roji', 'The little bed is still waiting.'], ['homama', 'A girl, I think. You say a boy.'], ['roji', 'We will find out. No rush at all.']] });
     // keepsake 3: a knitted bootee on the hub
@@ -475,8 +477,13 @@ export default {
     L.dress(A.pillow(8.6, 3.4, 5.4), [-2, P, -237.1]);
     solid(-6, 2, -239.6, -234.6, P + 3.4);
     foldStairs([5.6, P, -237], [2, P + 3.4, -237], 2.4, 14, A.C.white, { name: 'f43', at: [6.6, P, -235.6], turn: Math.PI / 2 });
-    L.dress(A.cushions(18, 6.4), [0, P, -240.3]);
-    solid(-9, 9, -241, -239.6, P + 6.4);
+    // the cushion row is bounced over; once both are past it, it settles low, so it does not fill the
+    // bottom of the screen at Roji's pillow (the camera sits just this side of it)
+    const cushRow = A.cushions(18, 6.4);
+    cushRow.position.set(0, P, -240.3);
+    L.add(L.live(cushRow));
+    const cushCol = solid(-9, 9, -241, -239.6, P + 6.4);
+    let cushK = 0;
     line({ name: 't43', mode: 'tramp', a: [-3.5, P + 3.95, -236.4], b: [-0.5, P + 3.95, -236.4], foot: 0.55, range: 3, power: () => 13.5, push: () => [0, -4.5] }, 'peg', 'peg');
     L.checkpoint({ at: [0, P, -245], name: "Roji's pillow" });
     L.dress(A.gift(mats, 3.6, 2.5, 3.6), [2.4, P, -254.4]);
@@ -749,6 +756,13 @@ export default {
         L2.ctx.sound?.ui('pop');
       }
 
+      // ---- the cushion row settles once both are past it (worked out on each device from where the two are)
+      const past = acts.every((a) => a.pos.z < -241.8 && !(a.respawn > 0));
+      if (cushK !== (past ? 1 : 0)) {
+        cushK = past ? Math.min(1, cushK + dt * 1.6) : Math.max(0, cushK - dt * 2.4);
+        cushRow.scale.y = 1 - 0.85 * cushK;
+        cushCol.h = P + 6.4 * (1 - 0.85 * cushK);
+      }
       // ---- Roji's pillow
       bigPillow.rotation.z = caseFold.k * 0.035 + W.haul * 0.3;
       ring.visible = !!haulLine.state.o && W.haul < 1;

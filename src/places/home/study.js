@@ -373,7 +373,7 @@ export function buildStudy(R) {
   R.windowAt(13.1, 2.4, 0.8, 0.6, '#c7e8d2');
 
   // The keepsake shelf, which finishing Side by Side unlocks: nothing is built before then
-  keepsakeShelf(R, 13.0, ZB);
+  keepsakeShelf(R, 14.2, ZB); // on the wall above her desk, clear of the lab coat and the window
 
   // ---------------------------------------------------------------- study together
   const book = new THREE.Group();

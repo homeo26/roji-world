@@ -53,6 +53,8 @@ export default {
     const rec = L.ctx.load?.('progress', null) || {};
     const found = {};
     let total = 0;
+    let shown = 0;
+    let seen = 0; // seconds this visit has run: nothing sparkles for what was laid before a reload
     for (const [id] of CHAPTERS) {
       const ch = (rec.chapters || {})[id] || {};
       found[id] = (ch.drops || []).length;
@@ -181,13 +183,18 @@ export default {
 
     // ------------------------------------------------------------ the frame
     L.every((L2, dt, t) => {
+      seen += dt;
       // a pedestal keeps what was laid on it, and says its line once
       for (const p of pads) {
         const bit = 1 << p.i;
-        if (p.plate.state.down && !(W.laid & bit)) {
-          if (L2.owner) W.laid |= bit;
+        // the owner lays it and says the line (which reaches the other device); each device shows its own sparks once
+        if (L2.owner && p.plate.state.down && !(W.laid & bit)) {
+          W.laid |= bit;
           L2.say(p.i % 2 ? 'homama' : 'roji', found[p.id] ? p.line : `${p.place}. We will come back for that one.`, 2600);
-          L2.burst(V.set(p.x, 9.6, p.z), ['#ffe9a8', '#ffffff', '#ffd7e8'], 16);
+        }
+        if (W.laid & bit && !(shown & bit)) {
+          shown |= bit;
+          if (seen > 1) L2.burst(V.set(p.x, 9.6, p.z), ['#ffe9a8', '#ffffff', '#ffd7e8'], 16); // not for what was laid before a reload
         }
         E.showPedestal(p.ped, !!(W.laid & bit), t);
       }

@@ -59,6 +59,10 @@ export const tape = {
     return g;
   },
   use(L, actor) {
+    // A press that toggles is decided on one device. When the other player's device owns the pieces, their
+    // press has already changed them there and the new state is on its way: playing the press again here,
+    // a moment later, would toggle it a second time on this screen.
+    if (!L.owner && !L.moves(actor)) return false;
     const p = target(L, actor, tape);
     return p ? p.shoot(L, actor) : false;
   },
@@ -88,6 +92,10 @@ export const iron = {
     return g;
   },
   use(L, actor) {
+    // A press that toggles is decided on one device. When the other player's device owns the pieces, their
+    // press has already changed them there and the new state is on its way: playing the press again here,
+    // a moment later, would toggle it a second time on this screen.
+    if (!L.owner && !L.moves(actor)) return false;
     const p = target(L, actor, iron);
     // one press is one fold: the button has to come up before the same crease moves again
     if (!p || actor.ironed === p) return false;
@@ -271,6 +279,9 @@ export function flings(L) {
 // (true: do not spring back), look(p, k, t), on(p, s, L), want(p), can(p, actor), range, name.
 const glowGeo = new THREE.BoxGeometry(1.3, 0.05, 0.14);
 const glowMat = util.umat('#ffe9a8', { emissive: '#ffc65a', ei: 0.9 });
+// a fold that springs back says how long it has left: a ring over the crease that closes as the seconds go
+const timerGeo = new THREE.TorusGeometry(0.55, 0.07, 6, 28);
+const timerMat = new THREE.MeshBasicMaterial({ color: '#ffb637', transparent: true, opacity: 0.9, depthTest: false });
 export function crease(L, spec = {}) {
   const at = spec.at || [0, 0, 0];
   const pos = new THREE.Vector3(at[0], at[1], at[2]);
@@ -279,6 +290,15 @@ export function crease(L, spec = {}) {
   glow.position.set(at[0], at[1] + 0.06, at[2]);
   glow.rotation.y = spec.turn || 0;
   L.add(glow);
+  let timer = null;
+  if (spec.hold) {
+    timer = util.mesh(timerGeo, timerMat, { cast: false, receive: false });
+    timer.rotation.x = Math.PI / 2;
+    timer.position.set(at[0], at[1] + 1.5, at[2]);
+    timer.renderOrder = 5;
+    timer.visible = false;
+    L.live(L.add(timer));
+  }
   const p = {
     id: L.nextId('crease'),
     kind: 'crease',
@@ -330,6 +350,12 @@ export function crease(L, spec = {}) {
       const sp = (spec.speed || 1.6) * dt;
       s.k = s.k < s.s ? Math.min(s.s, s.k + sp) : Math.max(s.s, s.k - sp);
       s.o = s.s > 0 && s.k >= s.s - 0.03 ? 1 : 0;
+      if (timer) {
+        // the owner counts `t` down and sends it; the last second blinks
+        const left = s.s > 0 && s.t > 0 ? s.t / spec.hold : 0;
+        timer.visible = left > 0 && (s.t > 1 || Math.sin(t * 22) > -0.3);
+        if (left > 0) timer.scale.setScalar(0.35 + 0.65 * left);
+      }
       glow.material = glowMat;
       glow.scale.x = 0.85 + Math.sin(t * 4 + at[0]) * 0.12;
       spec.look?.(p, s.k, t);

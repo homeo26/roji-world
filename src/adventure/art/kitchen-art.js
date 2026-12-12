@@ -704,28 +704,20 @@ export function buildGalley(L) {
     L.add(m);
     out.rapids.push({ m, foamGeo, rampGeo, foamMat, rampMat });
   }
-  // the sink: steel basin, tap, plug, the latte falling in, and the study door glowing beyond
+  // the sink: steel basin, tap, plug, the latte falling in
   const s = makeSet(L);
   put(s, box(15.8, 0.6, 26, C.steel, { rough: 0.35 }), 66.2, 0.3, -163).castShadow = false;
-  put(s, box(15.8, 12, 0.6, C.wall), 66.2, 6, -176.2).castShadow = false;
+  put(s, box(15.8, 2.7, 0.6, C.steel, { rough: 0.35 }), 66.2, 1.65, -176.2).castShadow = false; // the sink's back; the counter goes on beyond it (kitchen-beyond.js)
   put(s, box(0.5, 20, 26, C.wall), 74.4, 10, -163).castShadow = false;
   put(s, box(0.5, 20, 26, C.wall), 58.05, 10, -163).castShadow = false;
   put(s, box(5, 2.7, 0.3, C.latte, { rough: 0.3 }), 66, 1.9, -150.2).castShadow = false;
-  put(s, cyl(1.5, 1.5, 0.3, '#3b3f4a', 20), 66, 0.75, -166);
-  put(s, tor(0.5, 0.1, '#8e9aa3', {}), 66, 1.1, -166);
+  put(s, cyl(1.5, 1.5, 0.3, '#3b3f4a', 20), 66, 0.5, -166).castShadow = false; // the drain; the plug is in kitchen-beyond.js
   put(s, cyl(0.7, 0.9, 6, C.steel, 12, { rough: 0.3 }), 66, 6.2, -174.5);
   put(s, tor(2.2, 0.55, C.steel, { rough: 0.3 }, Math.PI), 66, 9.2, -172.3, 0, Math.PI / 2, 0);
   for (const k of [-1, 1]) put(s, cyl(0.6, 0.6, 1, k < 0 ? '#5aa7d8' : C.red, 10), 66 + k * 3, 3.9, -174.8);
   put(s, box(15.8, 0.6, 3, C.stone), 66.2, 3.0, -175);
-  put(s, box(6.6, 8.6, 0.2, '#8a6239'), 70, 8.3, -175.8).castShadow = false; // the door to the study, ajar
-  put(s, cyl(0.2, 0.2, 2.4, '#4a3340', 6), 71.2, 6.4, -175.4).castShadow = false; // a desk lamp's outline in it
-  put(s, cyl(0.4, 1.1, 1, '#4a3340', 10), 71.2, 8, -175.4).castShadow = false;
-  put(s, box(4.4, 0.3, 0.3, '#4a3340'), 70, 5.2, -175.4).castShadow = false;
   s.position.z = END + 150; // the sink was drawn for a counter ending at -150
   bake(s);
-  const glow = mesh(track(L, new THREE.PlaneGeometry(5.8, 7.8)), track(L, umat('#ffe9b8', { emissive: '#ffcf7a', ei: 0.9 })), { cast: false, receive: false });
-  glow.position.set(70, 8.3, -175.65 + END + 150);
-  L.add(glow);
   // the knocked glass the river comes from
   const cup = new THREE.Group();
   put(cup, cyl(2.6, 2, 6.4, '#eaf6fb', 20, { rough: 0.2 }), 0, 3.2, 0);

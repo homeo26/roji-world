@@ -473,14 +473,14 @@ export function buildSunroom(L, { z0 = -138, z1 = -196 } = {}) {
   g.add(at(box(0.8, 10, z0 - z1, '#4a4170'), -17.4, 5, mid));
   g.add(at(box(0.8, 14, z0 - z1, C.wall), 17.4, 7, mid));
   // the window seat: a long low bench with a cushion, the toy stash underneath
-  g.add(at(rbox(7.4, 3.4, 22, C.wood, 0.4), -13, 1.7, -150));
-  g.add(at(rbox(7, 1.1, 21, '#c2a0b8', 0.5), -13, 3.9, -150));
-  g.add(at(box(7.4, 1.5, 22, '#3a3023'), -13, 0.8, -150.4));
+  g.add(at(rbox(7.4, 3.4, 22, C.wood, 0.4), -13, 1.7, -161));
+  g.add(at(rbox(7, 1.1, 21, '#c2a0b8', 0.5), -13, 3.9, -161));
+  g.add(at(box(7.4, 1.5, 22, '#3a3023'), -13, 0.8, -161.4));
   colorBake(g);
   // three plants in pots, with stakes
   const plants = new THREE.Group();
-  for (const [i, pz] of [-156, -170, -184].entries()) {
-    const px = i === 1 ? 9.5 : 11.5;
+  for (const [i, pz] of [-154, -163.4, -186].entries()) {
+    const px = i === 2 ? -12.6 : 12.4;
     plants.add(at(cyl(3.4, 2.6, 4.2 + i, C.pot, 16), px, (4.2 + i) / 2, pz));
     plants.add(at(cyl(3.5, 3.5, 0.5, C.clay, 16), px, 4.3 + i, pz));
     const h = 4.4 + i;

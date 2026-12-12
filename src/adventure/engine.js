@@ -188,8 +188,11 @@ export class Adventure {
     const live = !!(this.net && this.net.live);
     const tool = this.me.tool;
     const verb = tool ? tool.verb || 'Use' : 'Use';
-    if (live) this.ctx.hud.hint(`You are ${NAME[this.net.mine]}. WASD to walk, Space to jump, E to ${verb.toLowerCase()}, C to call ${other}`, `You are ${NAME[this.net.mine]}. ${verb} with the red button`);
-    else this.ctx.hud.hint(`WASD to walk, Space to jump, E to ${verb.toLowerCase()}, C to call ${other}, Tab to swap`, `${verb} with the red button. Call brings ${other}, Swap makes you ${other}`);
+    // No tool yet (the prologue): the bar does not name a button that is not there
+    const key = tool ? `, E to ${verb.toLowerCase()}` : '';
+    const red = tool ? `${verb} with the red button. ` : '';
+    if (live) this.ctx.hud.hint(`You are ${NAME[this.net.mine]}. WASD to walk, Space to jump${key}, C to call ${other}`, tool ? `You are ${NAME[this.net.mine]}. ${verb} with the red button` : `You are ${NAME[this.net.mine]}. Call shows ${other} where you are`);
+    else this.ctx.hud.hint(`WASD to walk, Space to jump${key}, C to call ${other}, Tab to swap`, `${red}Call brings ${other}, Swap makes you ${other}`);
   }
 
   // What the action button would do right now, said where the player is looking: beside a lever "Pull",

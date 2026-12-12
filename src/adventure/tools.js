@@ -31,6 +31,7 @@ export function target(L, actor, tool) {
   for (const p of L.pieces) {
     if (!tool.kinds.includes(p.kind)) continue;
     if (p.state.g >= 1 && p.kind === 'sprout') continue; // already grown
+    if ('tool' in p && !p.tool) continue; // a piece that says it takes no tool now (not live yet, or finished)
     const dx = p.pos.x - actor.pos.x;
     const dz = p.pos.z - actor.pos.z;
     const d = Math.hypot(dx, dz);

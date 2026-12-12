@@ -187,6 +187,8 @@ What a chapter must do:
 | piece `onCall: true` | the partner takes this job only when the player presses Call |
 | piece `together: true` (on one that carries) | the partner rides with the player: its follow spot is on the piece, and it hops aboard |
 | piece `botSkip: true` | the test bot leaves it alone |
+| piece `patient: true` | the partner never gives this job up for being slow (it does after eight seconds otherwise, and keeps off the piece for ten): a job that only moves on while the player's own tool is on it too |
+| `L.moves(actor)` | does this device move that character? Alone: both. In a room: only your own. See "Rules that move a character" below |
 | `L.door({ latch: true })` | stays open once what opens it has been on; the latch is in its state |
 | `exit.assist = false` | an exit that is not open yet: the partner does not go and stand on it |
 
@@ -225,3 +227,24 @@ localStorage. That key is a progress key by `src/online/profile.js`, so while th
 game's own save mirror puts it at `rooms/<CODE>/save/` and merges it back. Nothing new is needed in the
 database rules. The record is
 `{ chapters: { <id>: { cp, drops: [i], time, done } }, done: [<id>], last, at }`.
+
+## Rules that move a character (online)
+
+Each device moves its own character; the other one is drawn from what its device sends. A rule inside
+`if (L.owner)` that pushes, blows, throws or carries a character therefore only ever reaches the owner's
+own character: the guest walks through the paw, the fan and the throw. Write such a rule like this:
+
+- **Outside `if (L.owner)`**, on every device, from numbers in a piece's `state` or `L.shared` (the owner
+  keeps the clock; both devices have the number), and only for `L.actors` that `L.moves(a)` is true for.
+  Alone it is true for both, so the same code plays offline. A clock both devices must run through from
+  the start (a three-second throw) is best a local `let` started when the shared number goes above zero:
+  the shared one arrives six times a second.
+- **Numbers that move steadily** (a paw's sweep, a beat clock) should be listed in the piece's `smooth`,
+  so the fed device glides instead of stepping.
+- **`L.sendBack(actor)` needs nothing**: called on the owner's device for the other player's character it
+  tells their device, which sends them back itself. `actor.ride`, a moving collider under the feet and the
+  stock pieces need nothing either.
+- **A tool whose press toggles something** (a recorder, a folding iron) starts its `use` with
+  `if (!L.owner && !L.moves(actor)) return false;`: when the other player's device owns the pieces, their press
+  has already been decided there, and playing it again on this screen would toggle it twice. A tool that is
+  held (a spray, a pulse) needs nothing.

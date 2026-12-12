@@ -33,7 +33,7 @@ const FX = 75.5; // where the diploma hangs along the wall shelf
 KINDS.sworld = () => {
   const state = { brake: 0, chair: 1, latch: 0, dr: 0, g0: 0, g2: 0, pin: 0, zap: 0, frame: 0, hb: 0, pw: 0, plug: 0, px: -3.6, book: 0, bz: -68.5, fly: 0, flips: 0, kn: 0, flower: 0, pen: 0, go: 0, beat: 0, tail: 0, tailDone: 0, launch: 0, arm: 0, said: 0 };
   const zero = { ...state };
-  return { id: 'sworld', kind: 'sworld', pos: new THREE.Vector3(0, -50, 0), state, reset: () => Object.assign(state, zero), update() {} };
+  return { id: 'sworld', kind: 'sworld', pos: new THREE.Vector3(0, -50, 0), state, smooth: { beat: 0.5, hb: 0.5, pw: 0.5, tail: 0.5, chair: 0.2, dr: 0.3, g2: 0.3, frame: 0.2, arm: 0.2, px: 0.5, bz: 0.5 }, reset: () => Object.assign(state, zero), update() {} };
 };
 
 export default {
@@ -386,6 +386,7 @@ export default {
     let knKick = 0;
     let lag = 0;
     let frames = 0;
+    let fly = 0; // this device's own clock of Enter's throw
     const enter = { x: -10.6, z: ROWS[3].z };
     const from = [new THREE.Vector3(), new THREE.Vector3()];
     // small helpers made once, so the rules below allocate nothing per frame
@@ -489,35 +490,16 @@ export default {
           const on = onEnter;
           if (solo() ? on(me) : L2.actors.every(on)) {
             W.launch = 0.001;
-            for (let i = 0; i < 2; i++) {
-              const a = L2.actors[i];
-              on(a) ? from[i].set(a.pos.x, a.y, a.pos.z) : from[i].set(enter.x + 0.4, 14.9, enter.z + 0.3);
-            }
             L2.ctx.sound?.ui('coin');
           }
         } else if (W.launch > 0) {
           W.launch += dt;
-          const u = clamp((W.launch - 0.6) / 2.6, 0, 1);
-          for (let i = 0; i < 2; i++) {
-            const a = L2.actors[i];
-            if (a.respawn > 0) continue;
-            const f = from[i];
-            const tx = MUG[0] + (i ? 0.7 : -0.7);
-            const tz = MUG[2] + 0.6;
-            a.pos.set(f.x + (tx - f.x) * u, 0, f.z + (tz - f.z) * u);
-            a.y = f.y + (12 - f.y) * u + Math.sin(u * Math.PI) * 5 - (u === 0 ? Math.min(0.25, W.launch * 0.5) : 0);
-            a.ground = u > 0 && u < 1 ? a.y - 1 : a.y;
-            a.vy = 0;
-            a.vel.set(0, 0, 0);
-            a.yaw = Math.PI;
-          }
-          if (u >= 1) {
+          if (W.launch >= 3.2) {
             W.launch = -1;
             L2.burst(V.set(MUG[0], 12.5, MUG[2] + 0.6), ['#ffd257', '#ffffff', '#f58fb4'], 24);
           }
         }
         aboard2 = L2.actors.some(onLift) ? aboard2 + dt : 0;
-        for (const f of fans) if (!f[0].state.o) for (const a of L2.actors) if (Math.abs(a.pos.x - f[1]) < f[2] && a.pos.z < -184.2 && a.y > 13.6 && a.y < 17) a.pos.z += dt * 6.5;
         if (W.frame < 1) W.frame = clamp(W.frame + (pinL.state.o && pinR.state.o && stand.state.o ? dt * 0.3 : -dt * 0.3), 0, 1);
         W.hb += dt;
         // 8. the skeleton's arm comes down across the gap while his hand is held
@@ -553,17 +535,6 @@ export default {
         // whoever it meets outside a solid nook (playing alone, only the one you are playing)
         W.pw += dt;
         if (W.pw >= (bell.state.o ? 6.2 : 4.2)) W.pw = 0;
-        if (W.pw < 3.4) {
-          const px = 57 - (W.pw / 3.4) * 23;
-          for (const a of L2.actors) {
-            if ((solo() && a !== me) || a.respawn > 0 || a.y < 13.5 || a.pos.x < 35 || a.pos.x > 55.6 || a.pos.z > -183) continue;
-            if (Math.abs(a.pos.x - px) < 1.3 && !sheltered(a)) {
-              a.pos.x = Math.max(34.2, px - 1.3);
-              a.vel.set(0, 0, 0);
-              once(256, 'roji', 'Mishmish! That tickles. Back we go.');
-            }
-          }
-        }
         if (any && ride.state.p < 0.1 && crank.state.o && aboard > 1.2) once(32, 'homama', 'A ruler for a railway. Hold on.');
         if (any && shaken()) once(64, 'roji', 'That speaker shakes the rail. Hush.');
         empty7 = any ? 0 : empty7 + dt;
@@ -578,6 +549,48 @@ export default {
           if (lag > 3.2 && me.y <= me.ground + 0.02) {
             lag = 0;
             host.follower.catchUp(mate, me);
+          }
+        }
+      }
+
+      // ---- what moves a character. Each device moves its own (alone, both), so these run on every device,
+      // from the numbers, and only for the characters this device moves (L.moves)
+      if (W.launch > 0 && !fly) {
+        fly = 0.001;
+        for (let i = 0; i < 2; i++) {
+          const a = L2.actors[i];
+          onEnter(a) ? from[i].set(a.pos.x, a.y, a.pos.z) : from[i].set(enter.x + 0.4, 14.9, enter.z + 0.3);
+        }
+      }
+      if (fly > 0) {
+        fly = own && W.launch > 0 ? W.launch : fly + dt;
+        const u = clamp((fly - 0.6) / 2.6, 0, 1);
+        for (let i = 0; i < 2; i++) {
+          const a = L2.actors[i];
+          if (a.respawn > 0 || !L2.moves(a)) continue;
+          const f = from[i];
+          const tx = MUG[0] + (i ? 0.7 : -0.7);
+          const tz = MUG[2] + 0.6;
+          a.pos.set(f.x + (tx - f.x) * u, 0, f.z + (tz - f.z) * u);
+          a.y = f.y + (12 - f.y) * u + Math.sin(u * Math.PI) * 5 - (u === 0 ? Math.min(0.25, fly * 0.5) : 0);
+          a.ground = u > 0 && u < 1 ? a.y - 1 : a.y;
+          a.vy = 0;
+          a.vel.set(0, 0, 0);
+          a.yaw = Math.PI;
+        }
+        if (u >= 1) fly = -1;
+      } else if (fly < 0 && W.launch <= 0) fly = 0;
+      for (const f of fans) if (!f[0].state.o) for (const a of L2.actors) if (L2.moves(a) && Math.abs(a.pos.x - f[1]) < f[2] && a.pos.z < -184.2 && a.y > 13.6 && a.y < 17) a.pos.z += dt * 6.5;
+      if (W.pw < 3.4) {
+        const px = 57 - (W.pw / 3.4) * 23;
+        for (const a of L2.actors) {
+          if ((solo() && a !== me) || a.respawn > 0 || a.y < 13.5 || a.pos.x < 35 || a.pos.x > 55.6 || a.pos.z > -183) continue;
+          if (Math.abs(a.pos.x - px) < 1.3 && !sheltered(a)) {
+            if (L2.moves(a)) {
+              a.pos.x = Math.max(34.2, px - 1.3);
+              a.vel.set(0, 0, 0);
+            }
+            once(256, 'roji', 'Mishmish! That tickles. Back we go.');
           }
         }
       }

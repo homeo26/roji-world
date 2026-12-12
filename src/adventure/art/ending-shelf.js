@@ -15,8 +15,8 @@ const KEY = 'roji-arena-sidebyside-progress';
 const ROWS = [
   ['garden', 'The Garden', ['A seed packet', 'A lost trowel', 'A snail shell']],
   ['kitchen', 'The Kitchen', ['A sticky note', 'Two coffee beans', 'A foil heart']],
-  ['study', 'The Study', ['Keepsake one', 'Keepsake two', 'Keepsake three']],
-  ['bedroom', 'The Bedroom', ['Keepsake one', 'Keepsake two', 'Keepsake three']],
+  ['study', 'The Study', ['A pressed flower', 'A paper crane', 'A memory stick']],
+  ['bedroom', 'The Bedroom', ['An earring', 'A ticket stub', 'A knitted bootee']],
   ['home', 'The Long Way Home', ['A photo strip', 'A bottle cap', 'A chalk heart']],
 ];
 
@@ -77,7 +77,7 @@ function plate(n) {
 function token(id, i, got) {
   const c = ['#f58fb4', '#bfe0dc', '#ffe680', '#f3a6b5', '#ffe9f2'][i % 5];
   if (!got) {
-    const ring = cyl(0.016, 0.016, 0.004, '#d7cbb6', 10);
+    const ring = cyl(0.016, 0.016, 0.004, '#b9a88a', 10); // an empty place, darker than the wallpaper
     ring.rotation.x = Math.PI / 2;
     return ring;
   }
@@ -100,15 +100,16 @@ export function keepsakeShelf(R, x = 11.4, z = 0) {
   const g = new THREE.Group();
   for (const [row, [id, title, names]] of ROWS.entries()) {
     const y = 1.98 - row * 0.19;
-    add(at(rbox(0.52, 0.016, 0.1, mat('#e2c29a', { rough: 0.75 }), 0.006), x, y, z + 0.08));
+    add(at(rbox(0.52, 0.016, 0.1, mat('#e2c29a', { rough: 0.75 }), 0.006), x, y, z + 0.17));
     for (const [i, nm] of names.entries()) {
       const got = !!(p.got[id] && p.got[id].has(i));
       const o = token(id, i, got);
-      add(at(o, x - 0.16 + i * 0.16, y + 0.022, z + 0.08));
+      o.scale.setScalar(3); // big enough to tell apart from across the room
+      add(at(o, x - 0.16 + i * 0.16, y + 0.055, z + 0.18));
     }
   }
   const tex = plate(p.n);
-  add(at(rbox(0.3, 0.46, 0.012, mat('#f4c24f', { metal: 0.3, rough: 0.4 }), 0.01), x + 0.42, 1.74, z + 0.02));
-  add(at(mesh(new THREE.PlaneGeometry(0.26, 0.4), umat('#ffffff', { rough: 0.85, map: tex }), { cast: false }), x + 0.42, 1.74, z + 0.035));
+  add(at(rbox(0.3, 0.46, 0.012, mat('#f4c24f', { metal: 0.3, rough: 0.4 }), 0.01), x + 0.42, 1.74, z + 0.13));
+  add(at(mesh(new THREE.PlaneGeometry(0.26, 0.4), umat('#ffffff', { rough: 0.85, map: tex }), { cast: false }), x + 0.42, 1.74, z + 0.142));
   return g;
 }

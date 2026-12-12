@@ -102,16 +102,18 @@ export default {
         net?.push(dt);
         if (result && !ended) {
           ended = true;
+          // A level with nothing to find (the ending) has no count line and three stars
+          const none = !result.total;
           const total = result.total || 1;
-          const stars = result.drops >= total ? 3 : result.drops >= Math.ceil(total / 2) ? 2 : 1;
+          const stars = none || result.drops >= total ? 3 : result.drops >= Math.ceil(total / 2) ? 2 : 1;
           const after = nextChapter(new Set([...(store.get().done || [])]));
           ctx.finish({
             win: true,
             stars,
             title: `${chapter.title} - together`,
-            text: `${result.drops} of ${total} ${adv.findName} found, in ${clock(result.time)}.${after ? ` Next: ${after.title}.` : scr.whole ? ' That is the whole story.' : ' That is every chapter built so far.'}`,
-            goal: `Find all the ${adv.findName} in the chapter for three stars`,
-            best: { value: result.drops, text: `${result.drops} of ${total} ${adv.findName}` },
+            text: `${none ? `Finished in ${clock(result.time)}.` : `${result.drops} of ${total} ${adv.findName} found, in ${clock(result.time)}.`}${after ? ` Next: ${after.title}.` : scr.whole ? ' That is the whole story.' : ' That is every chapter built so far.'}`,
+            goal: none ? '' : `Find all the ${adv.findName} in the chapter for three stars`,
+            best: none ? { value: 1, text: 'Finished' } : { value: result.drops, text: `${result.drops} of ${total} ${adv.findName}` },
           });
         }
       },

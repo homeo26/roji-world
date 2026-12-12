@@ -111,6 +111,7 @@ export class Net {
         const p = this.ids.get(id);
         if (!p) continue;
         const sm = !forced && p.smooth;
+        (this.fed ||= new Map()).set(id, st); // what the owner last said, to notice what this copy changed on its own
         if (!sm) {
           Object.assign(p.state, st);
           if (p.aim) p.aim = null;
@@ -189,6 +190,14 @@ export class Net {
         if (m && Array.isArray(d.q)) host.place(m, d.q);
         if (Number.isFinite(d.g)) this.age0 += d.g - this.age();
         this.guard = 0;
+      }),
+    );
+    // A rule on the other device caught this device's own character (a live cable, a paw): back to the flag
+    this.offs.push(
+      this.on.on('back', () => {
+        const a = host.actorOf(this.mine);
+        // not twice for one fall: this device may have sent them back itself a moment ago
+        if (a && host.time - (this.backAt ?? -9) > 1.2) host.sendBack(a);
       }),
     );
     // A line the owner's level said, and the other player pressing Call
@@ -294,6 +303,7 @@ export class Net {
     }
     const a = host.actorOf(this.mine);
     if (!a) return;
+    if (a.respawn > 0) this.backAt = host.time;
     this.t += dt;
     // Our own character, about twelve times a second (the room writes no faster than that anyway)
     if ((this.shareT -= dt) <= 0) {
@@ -324,23 +334,12 @@ export class Net {
     // changes. So while the tool is on, and once more after it stops, ask the owner for the truth about
     // the pieces in reach.
     if (live && !this.owner && !this.pushing) {
-      if (a.toolOn) {
-        this.toolWas = true;
-        this.askT = (this.askT || 0) + dt;
-      } else if (this.toolWas) {
-        this.toolWas = false;
-        this.askT = 0.5; // half a second after letting go, when the owner has seen the end of it
-      }
-      if ((a.toolOn && this.askT > 1) || (!a.toolOn && this.askT > 0 && (this.askT += dt) > 1)) {
-        this.askT = 0;
-        const reach = ((a.tool && a.tool.range) || 3) + 2.5;
-        const ids = [];
-        for (const p of this.L.pieces) {
-          if (!('tool' in p) || ids.length >= 8) continue;
-          if (Math.hypot(p.pos.x - a.pos.x, p.pos.z - a.pos.z) < Math.min(reach, (p.useRange || reach) + 2.5)) ids.push(p.id);
-        }
-        if (ids.length) this.on.send('want', ids);
-      }
+      this.askAround(a, 'askMine', dt);
+      // The partner's tool is played here from where this screen draws them, a moment behind and a little
+      // off: a pulse at the edge of its ring can light a step on this copy that the owner's never lit, and
+      // the owner, whose step did not change, would never say so. Ask about those pieces as well.
+      const m = host.actorOf(this.on.partner);
+      if (m) this.askAround(m, 'askTheirs', dt);
     }
     if (!live || (!this.owner && !this.pushing) || this.t < PIECES_EVERY) return;
     this.t = 0;
@@ -376,11 +375,53 @@ export class Net {
     }
     if (n < MAX_PIECES) this.scanI = 0;
     if (n) this.on.send(this.pushing ? 'pcsf' : 'pcs', out);
-    else if (this.pushing) {
+    // A hand-over is over once every piece has gone once. A chapter with a clock among its pieces always
+    // has something new to send, and waiting for a quiet moment kept it handing over for good (no beat).
+    if (this.pushing && (!n || this.sent.size >= ps.length)) {
       this.pushing = false;
       this.note('handed over');
       if (!this.owner) this.on.send('want', null);
     }
+  }
+
+  // While a character's tool is on (every second), and once half a second after it stops, ask the owner
+  // for the truth about the pieces in its reach
+  askAround(a, key, dt) {
+    const q = (this[key] ||= { was: false, t: 0 });
+    if (a.toolOn) {
+      q.was = true;
+      q.t += dt;
+    } else if (q.was) {
+      q.was = false;
+      q.t = 0.5; // half a second after letting go, when the owner has seen the end of it
+    }
+    if (!((a.toolOn && q.t > 1) || (!a.toolOn && q.t > 0 && (q.t += dt) > 1))) return;
+    q.t = 0;
+    const reach = ((a.tool && a.tool.range) || 3) + 2.5;
+    const ids = [];
+    for (const p of this.L.pieces) {
+      if (!('tool' in p) || ids.length >= 12) continue;
+      if (Math.hypot(p.pos.x - a.pos.x, p.pos.z - a.pos.z) < Math.min(reach, (p.useRange || reach) + 2.5)) ids.push(p.id);
+    }
+    // ... and about any piece this copy has changed on its own since the owner last spoke of it (a toggle
+    // played twice, a recorded ghost): not the numbers that glide, and not more than a few at a time
+    if (this.fed) {
+      for (const [id, st] of this.fed) {
+        if (ids.length >= 16) break;
+        const p = this.ids.get(id);
+        if (!p || ids.includes(id)) continue;
+        for (const k in st) {
+          if (p.smooth && p.smooth[k] !== undefined) continue;
+          const v = st[k];
+          const w = p.state[k];
+          if (typeof v === 'number' && typeof w === 'number' ? Math.abs(v - w) > 0.05 : v !== w) {
+            ids.push(id);
+            break;
+          }
+        }
+      }
+    }
+    if (ids.length) this.on.send('want', ids);
   }
 
   // Draw the other player's character from what their device sent, a little behind, blended
