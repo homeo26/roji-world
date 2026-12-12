@@ -11,6 +11,7 @@ import * as util from '../util.js';
 import { Physics } from '../engine/physics.js';
 import * as P from './pieces.js';
 import { Merger } from './merge.js';
+import { makeActor, syncKid } from '../engine/movement.js';
 
 const V = new THREE.Vector3();
 
@@ -25,6 +26,16 @@ export class Level {
     this.pal = P.palette();
     this.group = new THREE.Group();
     this.physics = new Physics([]);
+    // Every collider gets a number in build order, the same on both devices, so a player standing on a
+    // moving one can be drawn on the other screen's copy of it (net.js)
+    const add = this.physics.add.bind(this.physics);
+    let sid = 0;
+    this.overs = []; // colliders with an underside (`from`): see viewFor
+    this.physics.add = (c) => {
+      if (c && c.sid === undefined) c.sid = sid++;
+      if (c && Number.isFinite(c.from) && !this.overs.includes(c)) this.overs.push(c);
+      return add(c);
+    };
     this.pieces = [];
     this.loose = []; // the pieces that move about on their own (carried and pushed things)
     this.checkpoints = [];
@@ -34,6 +45,8 @@ export class Level {
     this.zones = [];
     this.owned = [];
     this.actors = [];
+    this.extras = []; // actor-like things a chapter added with L.body(): a recorded ghost, a weight
+    this.bodies = this.actors; // the two and the extras: what plates, held levers, seesaws and falling platforms count
     this.ids = new Map();
     this.owner = true; // this device drives the pieces (offline always; online the host)
     this.net = null;
@@ -147,6 +160,7 @@ export class Level {
     const p = make(this, spec);
     for (let i = before; i < this.group.children.length; i++) this.merger.live(this.group.children[i]); // a piece is never scenery
     if (spec.key) p.id = spec.key; // a level may name a piece, to hook others to it
+    if (spec.model) this.skin(p, spec.model, spec.modelAt); // the chapter's own look for a stock piece
     this.pieces.push(p);
     if (p.loose) this.loose.push(p);
     return p;
@@ -233,6 +247,113 @@ export class Level {
     const z = { x0: Math.min(x0, x1), x1: Math.max(x0, x1), z0: Math.min(z0, z1), z1: Math.max(z0, z1), below };
     this.zones.push(z);
     return z;
+  }
+
+  // A collider is a column from the ground up, so a platform high over open space is a pillar to anybody
+  // underneath. Give the collider `from` (the height of its underside) when you add it and it is only
+  // there for somebody whose head has reached it: they walk beneath it, and stand on it from above.
+  // The engine calls this before it moves each character, and with null afterwards (for the pieces and
+  // the camera the platform is where it is). Keep `h` as the top; move it by setting `c.h` and `c.from`.
+  viewFor(a) {
+    for (const c of this.overs) {
+      if (a === null) {
+        if (c.h$ !== undefined) c.h = c.h$;
+        c.h$ = undefined;
+        continue;
+      }
+      if (c.h$ === undefined) c.h$ = c.h;
+      c.h = a.y + 1 >= c.from ? c.h$ : -40;
+    }
+  }
+
+  // A character-like figure of the chapter's own (a recorded ghost, an echo): one of the two kids' models,
+  // moved by the level. `material` paints it in one material. It counts as somebody for plates, held
+  // levers, seesaws and rides (L.body) unless `body: false`, and it goes when the chapter does.
+  //   const g = L.figure('homama', { material });  g.show(x, y, z, yaw, speed, dt, t);  g.holding = true;  g.hide();
+  figure(who, { material = null, body = true } = {}) {
+    const kid = this.ctx.makeKid(who);
+    kid.root.scale.setScalar(1);
+    if (material) kid.root.traverse((o) => o.isMesh && (o.material = material));
+    kid.root.visible = false;
+    this.ctx.scene.add(kid.root);
+    const a = makeActor(who, kid, 0, 0, 0);
+    a.who = who;
+    a.figure = true;
+    a.holding = false;
+    a.w = 1;
+    a.show = (x, y, z, yaw = a.yaw, speed = 0, dt = 1 / 60, t = this.host.time) => {
+      a.pos.set(x, 0, z);
+      a.y = a.ground = y;
+      a.yaw = yaw;
+      a.speed = speed;
+      kid.root.visible = true;
+      if (body && !this.extras.includes(a)) this.body(a);
+      syncKid(a, dt, t);
+    };
+    a.hide = () => {
+      kid.root.visible = false;
+      this.unbody(a);
+    };
+    this.own({
+      dispose: () => {
+        this.unbody(a);
+        kid.root.removeFromParent();
+        kid.dispose?.();
+      },
+    });
+    return a;
+  }
+
+  // Give a stock piece a look of the chapter's own: its meshes stop drawing and `model` (any Object3D)
+  // rides on it instead. Also what `model:` in a piece's spec does. `at` is [x, y, z] inside the piece.
+  skin(piece, model, at = null) {
+    const root = piece.mesh;
+    if (!root || !model) return null;
+    const hide = (this.hideMat ||= this.own(new THREE.MeshBasicMaterial({ visible: false })));
+    root.traverse((o) => {
+      if (o.isMesh) o.material = hide;
+    });
+    if (at) model.position.set(at[0], at[1], at[2]);
+    root.add(model);
+    piece.model = model;
+    return model;
+  }
+
+  // Water: wading in puts you back at the last flag. A disc when `round`, else a rectangle; `dry(L)`
+  // drains it; `below` is how deep counts (default: 0.3 above the surface, so a leaf 0.4 up is safe).
+  water({ at = [0, 0, 0], size = [6, 6], round = true, dry = null, below = null, color = '#7fd2e8' } = {}) {
+    return this.piece('hazard', { at, size, kind: 'water', round, dry, color, below: below === null ? at[1] + 0.3 : below });
+  }
+
+  // An actor-like thing of the chapter's own that the stock pieces should count as somebody: a recorded
+  // ghost, a wind-up toy, a weight. Plates, held levers, seesaws, falling platforms and rides that need a
+  // rider all count it. It needs `pos` (a Vector3) and `y`; `holding` true makes it hold a lever.
+  // Returns the body; `L.unbody(b)` takes it out again.
+  body(b) {
+    if (!b || !b.pos) return b;
+    if (!Number.isFinite(b.y)) b.y = b.pos.y || 0;
+    this.extras.push(b);
+    this.bodies = this.actors.concat(this.extras);
+    return b;
+  }
+  unbody(b) {
+    const i = this.extras.indexOf(b);
+    if (i >= 0) this.extras.splice(i, 1);
+    this.bodies = this.extras.length ? this.actors.concat(this.extras) : this.actors;
+  }
+
+  // A few plain numbers of the chapter's own that both devices must agree on (how far a ride has gone,
+  // which doors a story step opened, a recorded ghost's clock). Write them only when `L.owner` is true;
+  // the other device is sent them like any piece's state, and a partner who joins late or reloads gets
+  // them too. Keep them numbers (or short strings), and few.
+  // `smooth: { key: step }` names the numbers that move steadily (a ride's distance): the other device
+  // glides to them instead of stepping, unless the change is bigger than `step`.
+  shared(key, init = {}, { smooth = null } = {}) {
+    const state = { ...init };
+    const zero = { ...init };
+    const p = { id: key, kind: 'shared', pos: new THREE.Vector3(0, -60, 0), state, smooth, reset: () => Object.assign(state, zero), update() {} };
+    this.pieces.push(p);
+    return state;
   }
 
   // Anything of the chapter's own with a dispose(): a geometry, a material, a texture, a pool. It goes
@@ -324,8 +445,11 @@ export class Level {
   burst(pos, colors, n = 22) {
     this.ctx.fx?.burst(V.copy(pos), colors, n);
   }
+  // A line from the level. Online, a line the owner's device says is shown on the other device too, so a
+  // line said inside `if (L.owner)` is not lost on the guest.
   say(who, text, ms) {
     this.host.say(who, text, ms);
+    if (this.owner && this.net && this.net.live) this.net.tell('say', [who, String(text).slice(0, 200), ms || 0]);
   }
   sendBack(actor) {
     this.host.sendBack(actor);
@@ -346,7 +470,20 @@ export class Level {
     for (const t of this.textures || []) t.dispose();
     for (const o of this.owned) o.dispose?.();
     this.merger.dispose();
-    this.group.traverse((o) => o.geometry?.dispose?.()); // a level owns its geometry; materials are the game's shared ones
+    // A level owns its geometry; materials are the game's shared ones. The host frees the textures of what is
+    // still in the scene, and this group is about to leave it, so free the ones on its materials here (a
+    // shared one is simply uploaded again the next time it is drawn).
+    this.group.traverse((o) => {
+      o.geometry?.dispose?.();
+      if (o.isLight) o.dispose?.(); // a level's own lamp: frees its shadow map
+      o.skeleton?.dispose?.();
+      const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+      for (const m of ms) {
+        if (typeof m !== 'object') continue;
+        for (const v of Object.values(m)) if (v?.isTexture) v.dispose();
+        for (const u of Object.values(m.uniforms || {})) if (u?.value?.isTexture) u.value.dispose();
+      }
+    });
     this.group.removeFromParent();
     this.pieces.length = 0;
     this.physics.colliders.length = 0;

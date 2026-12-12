@@ -19,6 +19,12 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const damp = (a, b, rate, dt) => b + (a - b) * Math.exp(-rate * dt);
 const V = new THREE.Vector3(); // scratch, so nothing is allocated per frame
 
+// Is somebody standing on this platform? (a ride with `needsRider` only moves when this says yes)
+export function ridden(L, col, r = 1.5) {
+  for (const a of L.bodies || L.actors) if (!(a.respawn > 0) && Math.abs(a.y - col.h) < 0.45 && Math.hypot(a.pos.x - col.x, a.pos.z - col.z) < r) return true;
+  return false;
+}
+
 // Wood, leaf and metal looks shared by the pieces, made once per level (materials are cheap to share and
 // sharing them keeps the draw calls down).
 export function palette() {
@@ -65,7 +71,7 @@ export function plate(L, { at = [0, 0, 0], r = 0.7, needs = 1, color = '#d8c9a8'
     // What is resting on it: actors whose feet are on the pad, plus any loose thing sitting there
     weight(L2) {
       let w = 0;
-      for (const a of L2.actors) if (Math.abs(a.y - (at[1] + 0.1)) < 0.35 && (a.pos.x - at[0]) ** 2 + (a.pos.z - at[2]) ** 2 < r * r) w++;
+      for (const a of L2.bodies || L2.actors) if (Math.abs(a.y - (at[1] + 0.1)) < 0.35 && (a.pos.x - at[0]) ** 2 + (a.pos.z - at[2]) ** 2 < r * r) w += a.w || 1;
       for (const o of L2.loose) if (!o.state.held && Math.abs(o.state.y - (at[1] + 0.1)) < 0.4 && (o.state.x - at[0]) ** 2 + (o.state.z - at[2]) ** 2 < r * r) w += o.weight || 1;
       return w;
     },
@@ -124,7 +130,7 @@ export function lever(L, { at = [0, 0, 0], hold = false, color = '#c8d3db', labe
     update(L2, dt) {
       if (hold && L2.owner) {
         let held = 0;
-        for (const a of L2.actors) if (a.holding && (a.pos.x - at[0]) ** 2 + (a.pos.z - at[2]) ** 2 < p.r * p.r) held = 1;
+        for (const a of L2.bodies || L2.actors) if (a.holding && (a.pos.x - at[0]) ** 2 + (a.pos.z - at[2]) ** 2 < p.r * p.r) held = 1;
         p.state.on = held;
       }
       pivot.rotation.x = damp(pivot.rotation.x, p.state.on ? -0.95 : 0.55, 13, dt);
@@ -136,7 +142,7 @@ export function lever(L, { at = [0, 0, 0], hold = false, color = '#c8d3db', labe
 
 // ------------------------------------------------------------------ door / gate
 // `on(L)` says whether it should be open. It slides up out of the way, and its collider goes with it.
-export function door(L, { at = [0, 0, 0], size = [2.2, 1.8, 0.3], on = () => false, color = '#8a6239' } = {}) {
+export function door(L, { at = [0, 0, 0], size = [2.2, 1.8, 0.3], on = () => false, color = '#8a6239', latch = false } = {}) {
   const g = new THREE.Group();
   g.position.set(at[0], at[1], at[2]);
   const slab = util.mesh(new THREE.BoxGeometry(size[0], size[1], size[2]), util.mat(color, { rough: 0.9 }));
@@ -150,14 +156,21 @@ export function door(L, { at = [0, 0, 0], size = [2.2, 1.8, 0.3], on = () => fal
     id: L.nextId('door'),
     kind: 'door',
     pos: g.position,
-    state: { k: 0 },
+    // `latch: true`: once what opens it has been on, it stays open. The latch is `state.l`, so both devices
+    // and a partner who arrives later all know (a `let` in the level would live on one device only).
+    state: latch ? { k: 0, l: 0 } : { k: 0 },
     mesh: g,
     on,
     reset() {
       p.state.k = 0;
+      if (latch) p.state.l = 0;
     },
     update(L2, dt) {
-      if (L2.owner) p.state.k = clamp(p.state.k + (on(L2) ? 2.2 : -2.2) * dt, 0, 1);
+      if (L2.owner) {
+        const want = on(L2) || (latch && !!p.state.l);
+        if (latch && want) p.state.l = 1;
+        p.state.k = clamp(p.state.k + (want ? 2.2 : -2.2) * dt, 0, 1);
+      }
       g.position.y = at[1] + p.state.k * (size[1] + 0.1);
       // Out of the way once it is most of the way up: the pass through has to be clear before it looks open
       if (p.state.k > 0.8 && col.hw) {
@@ -177,7 +190,7 @@ export function door(L, { at = [0, 0, 0], size = [2.2, 1.8, 0.3], on = () => fal
 // ------------------------------------------------------------------ moving platform
 // Rides between waypoints. `drive(L)` returning 0..1 makes it a platform something else powers (a
 // pinwheel the fan spins); without it the platform keeps going by itself, back and forth.
-export function mover(L, { path = [[0, 1, 0], [4, 1, 0]], size = [1.6, 0.3, 1.6], speed = 1.1, drive = null, color = '#b3844f', loop = false } = {}) {
+export function mover(L, { path = [[0, 1, 0], [4, 1, 0]], size = [1.6, 0.3, 1.6], speed = 1.1, drive = null, color = '#b3844f', loop = false, needsRider = false } = {}) {
   const mesh = util.mesh(new THREE.BoxGeometry(size[0], size[1], size[2]), util.mat(color, { rough: 0.88 }));
   const trim = util.mesh(new THREE.BoxGeometry(size[0] * 1.04, 0.07, size[2] * 1.04), L.pal.leafDeep, { cast: false });
   trim.position.y = size[1] / 2;
@@ -190,6 +203,7 @@ export function mover(L, { path = [[0, 1, 0], [4, 1, 0]], size = [1.6, 0.3, 1.6]
     kind: 'mover',
     pos: mesh.position,
     state: { p: 0, dir: 1 },
+    smooth: { p: 0.3 }, // online, the other device glides to the owner's number instead of stepping
     col,
     mesh,
     size,
@@ -207,9 +221,12 @@ export function mover(L, { path = [[0, 1, 0], [4, 1, 0]], size = [1.6, 0.3, 1.6]
       V.set(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f);
       return V;
     },
+    // Somebody is standing on it
+    ridden: (L2) => ridden(L2, col, Math.max(size[0], size[2]) / 2 + 0.35),
     update(L2, dt) {
-      if (L2.owner) {
-        const k = drive ? drive(L2) : 1;
+      if (L2.owner && !(needsRider && !drive && !p.ridden(L2))) {
+        // A ride that needs its rider does not leave without one, whoever is working it
+        const k = drive ? (needsRider && !p.ridden(L2) ? 0 : drive(L2)) : 1;
         if (drive) p.state.p = clamp(p.state.p + (k > 0.05 ? k * speed : -speed * 0.35) * dt, 0, 1);
         else p.state.p += speed * dt * p.state.dir * 0.25;
         if (!drive && loop) {
@@ -261,7 +278,7 @@ export function faller(L, { at = [0, 1.2, 0], size = [1.3, 0.25, 1.3], hold = 0.
     update(L2, dt) {
       if (L2.owner) {
         let on = false;
-        for (const a of L2.actors) if (Math.abs(a.y - col.h) < 0.3 && Math.abs(a.pos.x - at[0]) < size[0] / 2 + 0.3 && Math.abs(a.pos.z - at[2]) < size[2] / 2 + 0.3) on = true;
+        for (const a of L2.bodies || L2.actors) if (Math.abs(a.y - col.h) < 0.3 && Math.abs(a.pos.x - at[0]) < size[0] / 2 + 0.3 && Math.abs(a.pos.z - at[2]) < size[2] / 2 + 0.3) on = true;
         if (p.state.f) {
           p.state.t += dt;
           if (p.state.t > back) {
@@ -440,7 +457,13 @@ export function pushable(L, { at = [0, 0, 0], size = [0.9, 0.9, 0.9], color = '#
 // other. The colliders under it are columns, so the plank is a run of them, each at the height of the
 // plank above it; there are enough of them that the steepest tilt still steps up less than STEP_UP, which
 // is to say the plank walks as a slope and not as a staircase. Whoever stands on it rides it up and down.
-export function seesaw(L, { at = [0, 0.5, 0], len = 4.4, wide = 1.2, color = '#b3844f', maxTilt = 0.42 } = {}) {
+export function seesaw(L, { at = [0, 0.5, 0], len = 4.4, wide = 1.2, color = '#b3844f', maxTilt = 0, ratio = false, low = null } = {}) {
+  // `low: 'left' | 'right'` rests that end on the ground when nobody is on the plank, so there is a way
+  // onto it, and tilts just far enough for an end to touch the ground. `ratio: true` tilts by how the two
+  // ends' weights compare instead of by their difference, so one against one, one of them nearer the
+  // middle, already swings it most of the way.
+  const rest = low === 'left' ? 1 : low === 'right' ? -1 : 0;
+  if (!maxTilt) maxTilt = low ? Math.min(0.6, Math.atan((at[1] + 0.09) / (len / 2))) : 0.42;
   const g = new THREE.Group();
   g.position.set(at[0], at[1], at[2]);
   const post = util.mesh(new THREE.CylinderGeometry(0.2, 0.3, at[1], 12), L.pal.stone);
@@ -460,6 +483,7 @@ export function seesaw(L, { at = [0, 0.5, 0], len = 4.4, wide = 1.2, color = '#b
     kind: 'seesaw',
     pos: g.position,
     state: { a: 0 },
+    smooth: { a: 1 },
     mesh: g,
     carries: true,
     size: [len, 0.22, wide],
@@ -479,11 +503,13 @@ export function seesaw(L, { at = [0, 0.5, 0], len = 4.4, wide = 1.2, color = '#b
     update(L2, dt) {
       if (L2.owner) {
         let torque = 0;
-        for (const a of L2.actors) {
+        let gross = 0;
+        for (const a of L2.bodies || L2.actors) {
           const d = (a.pos.x - at[0]) * Math.cos(0) + 0;
           if (Math.abs(a.pos.z - at[2]) > wide / 2 + 0.4 || Math.abs(d) > len / 2 + 0.3) continue;
           if (Math.abs(a.y - p.heightAt(d)) > 0.4) continue;
           torque += d;
+          gross += Math.abs(d);
         }
         for (const o of L2.loose) {
           if (o.state.held) continue;
@@ -491,9 +517,10 @@ export function seesaw(L, { at = [0, 0.5, 0], len = 4.4, wide = 1.2, color = '#b
           if (Math.abs(o.state.z - at[2]) > wide / 2 + 0.4 || Math.abs(d) > len / 2 + 0.3) continue;
           if (Math.abs(o.state.y - p.heightAt(d)) > 0.6) continue;
           torque += d * (o.weight || 1);
+          gross += Math.abs(d) * (o.weight || 1);
         }
         // The heavy end goes down, so the other end carries somebody up
-        const want = clamp(-torque * 0.16, -maxTilt, maxTilt);
+        const want = gross < 0.05 ? rest * maxTilt : ratio ? clamp((-torque / gross) * 2.4, -1, 1) * maxTilt : clamp(-torque * 0.16, -maxTilt, maxTilt);
         p.state.a = damp(p.state.a, want, 4.5, dt);
       }
       tilt.rotation.z = -p.state.a;
@@ -583,7 +610,10 @@ export function bounce(L, { at = [0, 0, 0], r = 0.75, power = 12, color = '#f58f
 // ------------------------------------------------------------------ hazard
 // A thorn patch, a puddle, a crawling beetle: touching it puts you back at the last checkpoint, cheerfully.
 // There is no fail state and no lives; a hazard only costs a few seconds.
-export function hazard(L, { at = [0, 0, 0], size = [2, 2], kind = 'thorn', path = null, speed = 1.4 } = {}) {
+export function hazard(L, { at = [0, 0, 0], size = [2, 2], kind = 'thorn', path = null, speed = 1.4, round = false, dry = null, below = null, mesh = null, color = '#7fd2e8' } = {}) {
+  // kind 'water' is a pool (a disc when `round`, else a rectangle); kind 'none' has no look of its own
+  // (`mesh` is yours). `round` tests a circle of diameter size[0] instead of a box, `dry(L)` switches the
+  // hazard off while it returns true, and `below` only catches feet under that height (wading, not crossing).
   const g = new THREE.Group();
   g.position.set(at[0], at[1], at[2]);
   if (kind === 'thorn') {
@@ -598,6 +628,13 @@ export function hazard(L, { at = [0, 0, 0], size = [2, 2], kind = 'thorn', path 
       g.add(sp);
     }
     fuse(g); // nine thorns, one mesh
+  } else if (kind === 'water') {
+    const pool = util.mesh(round ? new THREE.CircleGeometry(size[0] / 2, 36) : new THREE.PlaneGeometry(size[0], size[1]), util.mat(color, { rough: 0.18, transparent: true, opacity: 0.82 }), { cast: false });
+    pool.rotation.x = -Math.PI / 2;
+    pool.position.y = 0.05;
+    g.add(pool);
+  } else if (kind === 'none') {
+    if (mesh) g.add(mesh);
   } else {
     const body = util.mesh(new THREE.SphereGeometry(0.4, 14, 10), util.mat('#7e5aa8', { rough: 0.6 }));
     body.scale.set(1.2, 0.8, 1);
@@ -636,10 +673,14 @@ export function hazard(L, { at = [0, 0, 0], size = [2, 2], kind = 'thorn', path 
         g.position.set(a[0] + (b[0] - a[0]) * p.state.p, (a[1] + (b[1] - a[1]) * p.state.p) + 0.4, a[2] + (b[2] - a[2]) * p.state.p);
         g.rotation.y = Math.atan2(b[0] - a[0], b[2] - a[2]) + (p.state.dir < 0 ? Math.PI : 0);
       }
+      const off = dry ? !!dry(L2) : false;
+      if (dry) g.visible = !off;
+      if (off) return;
       for (const a of L2.actors) {
-        if (Math.abs(a.y - g.position.y) > 1) continue;
-        if (Math.abs(a.pos.x - g.position.x) > size[0] / 2 && Math.abs(a.pos.z - g.position.z) > size[1] / 2) continue;
-        if (Math.abs(a.pos.x - g.position.x) > size[0] / 2 || Math.abs(a.pos.z - g.position.z) > size[1] / 2) continue;
+        if (below !== null ? a.y > below : Math.abs(a.y - g.position.y) > 1) continue;
+        if (round) {
+          if (Math.hypot(a.pos.x - g.position.x, a.pos.z - g.position.z) > size[0] / 2) continue;
+        } else if (Math.abs(a.pos.x - g.position.x) > size[0] / 2 || Math.abs(a.pos.z - g.position.z) > size[1] / 2) continue;
         L2.sendBack(a);
       }
     },
@@ -763,7 +804,7 @@ export function pinwheel(L, { at = [0, 1, 0], r = 0.65, color = '#f0b24a', decay
 // ------------------------------------------------------------------ dandelion puff (the fan's ride)
 // Fanned, it lifts and drifts along its path with whoever is standing on it. The two have to take turns:
 // one fans, the other rides, then the rider fans from the far side.
-export function puff(L, { path = [[0, 0.6, 0], [0, 3, 8]], r = 0.85, speed = 0.42, fall = 0.1 } = {}) {
+export function puff(L, { path = [[0, 0.6, 0], [0, 3, 8]], r = 0.85, speed = 0.42, fall = 0.1, needsRider = false } = {}) {
   const g = new THREE.Group();
   const stalk = util.mesh(new THREE.CylinderGeometry(0.05, 0.07, 0.5, 8), L.pal.leafDeep);
   stalk.position.y = -0.3;
@@ -787,6 +828,7 @@ export function puff(L, { path = [[0, 0.6, 0], [0, 3, 8]], r = 0.85, speed = 0.4
     kind: 'puff',
     pos: g.position,
     state: { p: 0 },
+    smooth: { p: 0.3 },
     r,
     useRange: 9, // it is blown along from the bank, not walked up to: the rider is standing on it
     tool: 'fan',
@@ -797,7 +839,9 @@ export function puff(L, { path = [[0, 0.6, 0], [0, 3, 8]], r = 0.85, speed = 0.4
     reset() {
       p.state.p = 0;
     },
+    ridden: (L2) => ridden(L2, col, r + 0.6),
     blow(L2, dt, strength = 1) {
+      if (needsRider && !p.ridden(L2)) return false; // it waits for whoever is going to ride it
       p.state.p = clamp(p.state.p + dt * speed * strength, 0, 1);
       return true;
     },

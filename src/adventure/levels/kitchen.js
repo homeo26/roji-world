@@ -26,11 +26,13 @@ const { END, RAPIDS, LADLES } = A;
 KINDS.kworld = (L) => {
   const state = { raft: 1, raftGo: 1, raftFrom: 1, raftWait: 0, peel: 0, prop: 0, bread: 0, flap: 0, wedge: 0, drawer: 0, tip: 0, ride: 0, sx: 61.8, sz: -60, sy: 0, air: 0, spin: 0, lad: 0, ladT: 0, said: 0 };
   const zero = { ...state };
-  return { id: 'kworld', kind: 'kworld', pos: new THREE.Vector3(0, -50, 0), state, reset: () => Object.assign(state, zero), update() {} };
+  // smooth: the other device eases these numbers between the owner's sends, so the sled glides instead of stepping
+  return { id: 'kworld', kind: 'kworld', pos: new THREE.Vector3(0, -50, 0), state, smooth: { sz: 2, sy: 1.5, sx: 1, raft: 0.5 }, reset: () => Object.assign(state, zero), update() {} };
 };
 
 export default {
   id: 'kitchen',
+  finds: 'keepsakes',
   chapter: 2,
   title: 'The Kitchen and the Fridge',
   tagline: 'Side by Side, chapter 2',

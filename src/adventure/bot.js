@@ -22,7 +22,8 @@ function place(a, p, dist) {
 export async function runBot(adv, { log = () => {} } = {}) {
   const L = adv.L;
   const out = { chapter: adv.mod.id, pieces: [], failed: [], drops: 0, cps: 0 };
-  const byTool = L.pieces.filter((p) => p.tool && p.kind !== 'exit');
+  // `botSkip: true` on a piece keeps the bot off it (a door that a story step opens, a one-off)
+  const byTool = L.pieces.filter((p) => p.tool && p.kind !== 'exit' && !p.botSkip);
   // 1. every piece a tool acts on, tried by each of the two in turn
   for (const p of byTool) {
     // A kind may say for itself when a tool has finished with it (p.botDone()); otherwise its own number
@@ -34,10 +35,11 @@ export async function runBot(adv, { log = () => {} } = {}) {
       if (!a.tool || !a.tool.kinds.includes(p.kind)) continue;
       p.reset();
       place(a, p, Math.min(1.6, Math.min(a.tool.range, p.useRange || a.tool.range) * 0.6));
+      a.tool.press?.(L, a); // one press of the button, then held
       for (let i = 0; i < 240; i++) {
         // A piece that drifts away (a dandelion puff) is kept in reach, the way a player keeps facing it
         if (i % 8 === 0) place(a, p, Math.min(1.6, Math.min(a.tool.range, p.useRange || a.tool.range) * 0.6));
-        a.tool.use(L, a, 1 / 30);
+        a.tool.use(L, a, 1 / 30, i === 0);
         p.update(L, 1 / 30, i / 30);
         if (reached() >= 0.97) break;
       }
@@ -51,7 +53,7 @@ export async function runBot(adv, { log = () => {} } = {}) {
     if (best < 0.97) out.failed.push(`${p.id} (${p.kind}) only reached ${Math.round(best * 100)}%`);
   }
   // 2. every plate and every lever, from each of the two
-  for (const p of L.pieces.filter((x) => (x.kind === 'plate' || x.kind === 'lever') && x.reset)) {
+  for (const p of L.pieces.filter((x) => (x.kind === 'plate' || x.kind === 'lever') && x.reset && !x.botSkip)) {
     let ok = false;
     for (const a of adv.actors) {
       p.reset();
@@ -59,6 +61,11 @@ export async function runBot(adv, { log = () => {} } = {}) {
         a.pos.set(p.pos.x, 0, p.pos.z);
         a.y = a.ground = p.pos.y + 0.1;
         for (const o of L.loose) if ((p.needs || 1) > 1) Object.assign(o.state, { x: p.pos.x, y: p.pos.y + 0.12, z: p.pos.z, held: 0 });
+        // a pad for two with nothing loose to put on it: both of them stand on it
+        if ((p.needs || 1) > 1 && !L.loose.length) for (const b of adv.actors) if (b !== a) {
+          b.pos.set(p.pos.x, 0, p.pos.z);
+          b.y = b.ground = p.pos.y + 0.1;
+        }
         p.update(L, 1 / 30, 0);
         ok = ok || !!p.state.down;
       } else {
@@ -76,7 +83,7 @@ export async function runBot(adv, { log = () => {} } = {}) {
     if (!ok) out.failed.push(`${p.id} (${p.kind}) never went on`);
   }
   // 3. every door opens once what drives it is on
-  for (const p of L.pieces.filter((x) => x.kind === 'door')) {
+  for (const p of L.pieces.filter((x) => x.kind === 'door' && !x.botSkip)) {
     for (let i = 0; i < 90; i++) p.update(L, 1 / 30, 0);
     out.pieces.push({ id: p.id, kind: 'door', open: Math.round(p.state.k * 100) / 100 });
     if (p.state.k < 0.9) out.failed.push(`${p.id} (door) stayed shut with its drivers on`);

@@ -10,7 +10,8 @@
 
 import { Adventure } from '../adventure/engine.js';
 import { Net, keep } from '../adventure/net.js';
-import { CHAPTERS, PLANNED, chapterById, nextChapter } from '../adventure/chapters.js';
+import { CHAPTERS, chapterById, nextChapter } from '../adventure/chapters.js';
+import { chapterScreen, clock } from '../adventure/screen.js';
 
 const NAME = { roji: 'Roji', homama: 'Homama' };
 
@@ -29,26 +30,20 @@ export default {
       set: (v) => ctx.save('progress', v),
     };
     // ------------------------------------------------------------ the chapter screen
-    // One card per chapter, the locked ones too: what was found, the time played and the flag reached.
-    // Continue is first, so one tap goes on from where the two stopped.
-    const st = store.get();
-    const doneList = new Set(st.done || []);
-    const open = (c, i) => i === 0 || doneList.has(CHAPTERS[i - 1].id) || doneList.has(c.id) || !!(st.chapters || {})[c.id];
-    const cont = chapterById(st.last && !doneList.has(st.last) ? st.last : nextChapter(doneList)?.id) || CHAPTERS[0];
-    const started = !!(st.chapters || {})[cont.id];
-    const opts = [{ id: cont.id, label: `${doneList.has(cont.id) ? 'Play again' : started ? 'Continue' : 'Start'}: ${cont.title}`, sub: subFor(cont, st) }];
-    for (const [i, c] of CHAPTERS.entries()) {
-      if (c.id === cont.id) continue;
-      if (open(c, i)) opts.push({ id: c.id, label: c.title, sub: subFor(c, st) });
-      else opts.push({ id: `lock:${c.id}`, label: c.title, sub: `Locked. Finish ${CHAPTERS[i - 1].title.replace(/^[^:]*: /, '')} first` });
-    }
-    for (const c of PLANNED) if (!chapterById(c.id)) opts.push({ id: `lock:${c.id}`, label: c.title, sub: 'Locked. Still being built' });
-    let pick = await ctx.hud.choose({ title: 'Side by Side', text: foundLine(st), options: opts.slice(0, 8) });
+    // One card per chapter of the whole story, the locked ones too: where it stands, what was found, the
+    // time played. Continue is first and wide, so one tap goes on from where the two stopped
+    // (src/adventure/screen.js works out what the screen says from the saved record alone).
+    const scr = chapterScreen(store.get());
+    const css = document.createElement('style');
+    css.textContent = `.choose .c-opts button:first-child { grid-column: 1 / -1; } .choose .c-opts button[data-c^="lock:"] { opacity: .55; }`;
+    document.head.appendChild(css);
+    let pick = await ctx.hud.choose({ title: 'Side by Side', text: scr.text, options: scr.options.slice(0, 10) });
+    css.remove();
     if (pick === null) {
       ctx.end({ quit: true });
       return { update() {} };
     }
-    if (String(pick).startsWith('lock:')) pick = cont.id;
+    if (String(pick).startsWith('lock:')) pick = scr.cont.id;
     const chapter = chapterById(pick) || CHAPTERS[0];
     const mod = (await chapter.load()).default;
 
@@ -114,7 +109,7 @@ export default {
             win: true,
             stars,
             title: `${chapter.title} - together`,
-            text: `${result.drops} of ${total} ${adv.findName} found, in ${mmss(result.time)}.${after ? ` Next: ${after.title}.` : ' That is every chapter built so far.'}`,
+            text: `${result.drops} of ${total} ${adv.findName} found, in ${clock(result.time)}.${after ? ` Next: ${after.title}.` : scr.whole ? ' That is the whole story.' : ' That is every chapter built so far.'}`,
             goal: `Find all the ${adv.findName} in the chapter for three stars`,
             best: { value: result.drops, text: `${result.drops} of ${total} ${adv.findName}` },
           });
@@ -129,25 +124,3 @@ export default {
     };
   },
 };
-
-const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
-
-// One line under a chapter's name: where it stands, what was found, how long it has been played
-function subFor(c, st) {
-  const r = (st.chapters || {})[c.id];
-  const done = (st.done || []).includes(c.id);
-  if (!r && !done) return c.sub || 'Not started';
-  const rec = r || {};
-  const n = (rec.drops || []).length;
-  const what = rec.what || 'dewdrops';
-  const found = rec.of ? `${n} of ${rec.of} ${what}` : `${n} ${what}`;
-  const where = done ? 'Finished' : rec.cps ? `Flag ${Math.min(rec.cps, (rec.cp || 0) + 1)} of ${rec.cps}` : rec.cp ? 'At the last flag' : 'Started';
-  return `${where}, ${found}${rec.time ? `, ${mmss(rec.time)}` : ''}`;
-}
-
-function foundLine(st) {
-  const drops = Object.values(st.chapters || {}).reduce((n, c) => n + (c.drops || []).length, 0);
-  const secs = Object.values(st.chapters || {}).reduce((n, c) => n + (c.time || 0), 0);
-  const done = (st.done || []).length;
-  return done || drops ? `${done} chapter${done === 1 ? '' : 's'} finished, ${drops} found, ${mmss(secs)} played together.` : 'Roji and Homama, a wish at the fountain, and a garden the size of a country.';
-}

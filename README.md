@@ -97,7 +97,17 @@ A co-op story adventure for two, opened from Roji's Home. Roji and Homama wish a
 - **Alone:** you play one of the two and swap at any time. The other follows and does their half of a puzzle when you call.
 - **Together:** in an online room, each plays their own character on their own device. A player who drops is taken over until they return.
 - **Progress:** checkpoints, keepsakes and finished chapters are saved on the device, and in the room's save when you play together.
-- **Built so far:** the prologue, chapter 1 (The Garden: a watering can and a hand fan) and chapter 2 (The Kitchen and the Fridge: a cold spray and an appliance remote). Chapters 3 to 5 show as locked on the chapter screen.
+- **The story:** a prologue, five chapters and an ending.
+
+| Chapter | Place | Roji's tool | Homama's tool |
+|---|---|---|---|
+| 1 | The Garden | Watering can | Hand fan |
+| 2 | The Kitchen and the Fridge | Cold spray | Appliance remote |
+| 3 | The Study | Stethoscope pulse | Ghost recorder |
+| 4 | The Bedroom and the Wardrobe | Bandage line | Folding iron |
+| 5 | The Long Way Home | Penlight | Magnet |
+
+Finishing the story puts a keepsake shelf in the study at home, with what the two found along the way.
 
 ## Minigames
 

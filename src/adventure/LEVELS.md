@@ -100,13 +100,21 @@ thorns of a thorn bed, the leaves of a sprout pad, the vanes of a pinwheel).
 
 ## What the chapter screen shows
 
-The screen reads the saved record, not the chapter, so a chapter says what it wants called what:
+`src/adventure/screen.js` works the whole screen out from the saved record (`chapterScreen(saved)`), and
+`src/arena/sidebyside.js` draws it. The story is every entry of `CHAPTERS`, in order, then the entries of
+`PLANNED` that are not built yet (shown "Locked. Still being built"). So a chapter is on the screen the day
+its line is in `CHAPTERS`, and the ending is one more line (`id: 'ending'`) if it is a level of its own.
 
-- `finds: 'keepsakes'` on the level module names what there is to find (`dewdrops` by default, and
-  `keepsakes` by itself if any `L.collect` is given a `kind` of its own). It is used in the HUD, on the
-  result card and on the chapter screen.
-- A chapter that is being built, and so is not in `CHAPTERS` yet, belongs in `PLANNED` in `chapters.js`:
-  the screen shows it locked, with the story's own title, so the two can see how far the story goes.
+- The first card is wide and is where one tap should go: `Continue:` the chapter under way (a finished
+  chapter being played again counts once it is past its first flag), else `Start:` the first chapter not
+  finished, else, with everything finished, `Play again:` the ending (or the last chapter).
+- Each card says where it stands ("Flag 3 of 9", "Finished", "Finished. Playing again, flag 4 of 9"), what
+  was found out of how many, and the time played. A chapter is open when the one before it is finished.
+- The line across the top: "3 of 7 chapters finished, 8 of 18 found, 14:09 played together", and "The whole
+  story, finished. 15 of 18 found, 44:14 played together." when every chapter is built and finished. The
+  total to find counts 3 for a chapter that has never been opened; say `keeps: n` on its `CHAPTERS` line
+  if it has another number (`keeps: 0` for an ending with nothing to find).
+- `finds: 'keepsakes'` on the level module is the word used on the HUD, the result card and the cards.
 
 ## The camera
 
@@ -132,6 +140,62 @@ Both read the same whether a second player or the follower does the other half: 
 job it can see (a piece its own tool acts on, a plate that is not down, a `hold` lever, the far end of a
 seesaw) when you press Call, and also by itself when you stop moving beside one.
 
+## Online: what a chapter gets for free, and the three things it must do
+
+Two players, one character each, in the game's own room. Each device moves its own character; one device
+(the owner: the host, or whoever is left) runs the pieces and sends their `state`; the other is fed it.
+
+For free:
+
+- **Every piece's `state`** (plain numbers and short strings) reaches the other device, also when a partner
+  joins late, reloads, or leaves and comes back.
+- **A rider is drawn on the other screen's copy of the platform.** Anybody standing on a collider that
+  moves (a stock mover, a puff, a seesaw, or a collider of your own that your level moves by hand: a sled,
+  a raft, a zipline seat) is sent as "on that collider, here", so nobody is seen trailing behind their
+  ride. Nothing to declare: colliders are numbered in build order, which is the same on both devices, so
+  add your colliders during `build(L)` and move those objects rather than making new ones later.
+- **Numbers that move steadily glide.** A piece may say `smooth: { p: 0.3 }`: the fed device glides to the
+  owner's number for `p` instead of stepping six times a second, unless the change is bigger than 0.3 (a
+  reset), which is taken at once. The stock mover, puff and seesaw do. Never mark a flag, a count or a
+  bit mask as smooth.
+
+What a chapter must do:
+
+1. **Keep what both devices must agree on in a piece's `state`, not in a `let`.** A closure variable lives
+   on one device only and is lost when the owner changes. `const W = L.shared('myworld', { ride: 0, x: 0 },
+   { smooth: { x: 2 } })` gives you such a state with no piece to write: write it only when `L.owner`.
+2. **Write shared numbers only when `L.owner` is true**, and read them everywhere.
+3. **Do not key a rule on `host.me` alone**: on the owner's device that is the owner's own character, so
+   "is the player near" must ask about either of `L.actors`.
+
+## Wave 3 helpers (all optional)
+
+| helper | what it is for |
+| --- | --- |
+| `needsRider: true` on a mover or a puff | the ride only moves with somebody standing on it, whoever is working it; `piece.ridden(L)` asks |
+| `L.seesaw({ low: 'left', ratio: true })` | `low` rests that end on the ground when the plank is empty (a way on) and sizes the tilt so an end touches the ground; `ratio` tilts by how the two ends compare, so one against one swings it when one stands nearer the middle |
+| `model: obj` (and `modelAt: [x, y, z]`) in any piece's spec, or `L.skin(piece, obj)` | the chapter's own look for a stock piece: its stock meshes stop drawing |
+| `L.water({ at, size, round, dry, below })` | a pool that sends a wader back to the last flag; `dry(L)` drains it. Also `L.hazard({ kind: 'water' | 'none', round, dry, below, mesh })` |
+| `L.shared(key, init, { smooth })` | a few numbers of the chapter's own, the same on both devices (see above) |
+| `L.body(b)` / `L.unbody(b)` | an actor-like thing of your own (`{ pos: Vector3, y, holding }`) that plates, held levers, seesaws, falling platforms and rides that need a rider count as somebody: a recorded ghost, a wind-up toy |
+| `host.carrierOf(actor)` | the stock piece carrying that character now, or null |
+
+| `actor.ride = (a, dt) => {}` | a line, a rail, a slide: the level moves that character itself until it sets `ride` back to null; the follower and the regroup rules keep off |
+| `tool.press(L, actor)`, `use(L, actor, dt, pressed)` | one call on the frame the button goes down; replayed press for press on the other device |
+| collider `from` | the underside of a platform over open space: walk beneath it, stand on it (give it when you add the collider) |
+| `L.figure(who, { material })` | a kid model of the chapter's own that the level moves: `show(x, y, z, yaw, speed, dt, t)`, `hide()`, `holding` |
+| piece `onCall: true` | the partner takes this job only when the player presses Call |
+| piece `together: true` (on one that carries) | the partner rides with the player: its follow spot is on the piece, and it hops aboard |
+| piece `botSkip: true` | the test bot leaves it alone |
+| `L.door({ latch: true })` | stays open once what opens it has been on; the latch is in its state |
+| `exit.assist = false` | an exit that is not open yet: the partner does not go and stand on it |
+
+The follower, alone: it comes to a player from straight below as well as from far off; on its way to a job
+it cannot reach while the player is above it or far away, it gives the job up after about three seconds
+and comes; it hops over to a player who has stopped on safe ground after it was sent back to a
+flag twice in a row (a crossing it cannot time), never while the player is being carried by a piece, and
+it lets go of a job it has been walking at for three seconds without getting anywhere.
+
 ## The tool interface
 
 ```js
@@ -143,7 +207,8 @@ export const can = {
   kinds: ['sprout', 'bounce'],// the piece kinds it acts on
   build(pal) { return <Object3D>; },        // what it looks like in the hand
   start(L) { /* particles, pools: once per chapter */ },
-  use(L, actor, dt) { /* true when it did something */ },
+  use(L, actor, dt, pressed) { /* true when it did something; pressed: the button went down this frame */ },
+  press(L, actor) { /* optional: once per press of the button */ },
   update(L, actor, dt, t, on) { /* the spray, the swing */ },
   dispose() {},
 };

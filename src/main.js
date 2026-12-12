@@ -125,8 +125,24 @@ const DEV = ['127.0.0.1', 'localhost'].includes(location.hostname) || params.has
 renderer.debug.checkShaderErrors = DEV;
 // Compile shaders ahead of time (in parallel where the browser can) so nothing stalls when it first shows up
 const PARALLEL = renderer.extensions.has('KHR_parallel_shader_compile');
+// three's compile throws half-way on a drawn object whose material is not a material (a colour passed where
+// a material was meant), and a compile that throws leaves the scene held by the renderer for good. Such an
+// object is also never drawn. Give it a plain material so it shows, compiles and is freed like the rest.
+let plainMat = null;
+const isMat = (m) => !!m && m.isMaterial === true;
+function mendMaterials(root) {
+  root?.traverse?.((o) => {
+    if (!(o.isMesh || o.isPoints || o.isLine || o.isSprite) || o.material == null) return;
+    if (Array.isArray(o.material) ? o.material.every(isMat) : isMat(o.material)) return;
+    if (DEV) console.warn('not a material on', o.name || o.type, o.material);
+    plainMat ||= new THREE.MeshStandardMaterial({ color: '#f1e3d3', roughness: 0.9 });
+    o.material = Array.isArray(o.material) ? o.material.map((m) => (isMat(m) ? m : plainMat)) : plainMat;
+  });
+}
 const compileNow = (root, cam, target) => {
   try {
+    mendMaterials(root);
+    if (target && target !== root) mendMaterials(target);
     if (PARALLEL) return renderer.compileAsync(root, cam, target);
     renderer.compile(root, cam, target); // the browser compiles without telling when it is done: start it now
   } catch (e) {

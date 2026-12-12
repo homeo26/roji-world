@@ -72,6 +72,7 @@ export class Adventure {
       this.actors.push(a);
     }
     L.actors = this.actors;
+    L.bodies = this.actors;
     mod.build(L);
     L.seal(); // scenery that shares a material becomes one mesh per stretch
     // The tools, one each. Each actor gets its own copy of the tool, so two chapters in a row never share
@@ -249,6 +250,12 @@ export class Adventure {
     this.called = !this.called;
     this.ctx.sound?.ui(this.called ? 'tick' : 'pop');
     if (this.called && !(this.net && this.net.live)) this.follower.called();
+    // Online there is nobody to send: the other player hears it and sees who called
+    if (this.net && this.net.live && this.time - (this.calledAt || -9) > 1.5) {
+      this.calledAt = this.time;
+      this.net.tell('call', 1);
+      this.say(this.playing, 'Over here!', 1200);
+    }
   }
 
   // ------------------------------------------------------------------ story beats
@@ -317,6 +324,8 @@ body.touch #sbs-say { bottom: 23%; font-size: .86rem; padding: 8px 13px; }
   sendBack(a) {
     if (a.respawn > 0) return;
     a.respawn = 0.45;
+    a.ride = null; // whatever was carrying them has let go
+    a.fell = (a.fell || 0) + 1; // the follower counts these: twice in a row means it cannot make that crossing
     this.ctx.fx?.burst(a.kid.root.position, ['#ffd7e8', '#ffffff'], 18);
     this.ctx.sound?.ui('pop');
   }
@@ -381,6 +390,16 @@ body.touch #sbs-say { bottom: 23%; font-size: .86rem; padding: 8px 13px; }
     this.camSnap = true;
   }
 
+  // The piece carrying this character just now (a raft, a leaf, a seed in the wind), or null
+  carrierOf(a) {
+    for (const p of this.L.pieces) {
+      if (!p.carries || !p.col) continue;
+      const r = (p.size ? Math.max(p.size[0], p.size[2]) / 2 : p.r || 0.8) + 0.25;
+      if (Math.abs(a.y - p.col.h) < 0.35 && Math.abs(a.pos.x - p.col.x) < r && Math.abs(a.pos.z - p.col.z) < r) return p;
+    }
+    return null;
+  }
+
   // Online: this device plays the character the room gave it
   become(who) {
     this.playing = who;
@@ -396,6 +415,7 @@ body.touch #sbs-say { bottom: 23%; font-size: .86rem; padding: 8px 13px; }
   // One record for the whole adventure, saved through ctx.save, so it lands in localStorage offline and in
   // the room's Firebase save while playing online (src/online/save.js mirrors every roji- progress key).
   persist(extra = {}) {
+    if (this.done) return; // a finished chapter's record is written once, by finishChapter: playing it again starts at the start
     const st = this.store.get() || {};
     const chapters = { ...(st.chapters || {}) };
     const got = this.L.collects.filter((c) => c.got).map((c) => c.i);
@@ -457,11 +477,13 @@ body.touch #sbs-say { bottom: 23%; font-size: .86rem; padding: 8px 13px; }
         continue;
       }
       a.kid.root.visible = true;
+      L.viewFor(a); // a platform with an underside is not there for somebody walking beneath it
       if (own) this.drive(a, dt);
       else if (!this.net || !this.net.live) this.follower.drive(a, dt);
       else this.net.apply(a, dt);
     }
 
+    L.viewFor(null);
     // The level's pieces: the owner runs them, the other device is fed their state by the net layer
     L.physics.tick(dt);
     for (const p of L.pieces) p.update(L, dt, t);
@@ -503,6 +525,13 @@ body.touch #sbs-say { bottom: 23%; font-size: .86rem; padding: 8px 13px; }
   // One character's own movement: the town's walker, jump and double jump, plus the tool
   drive(a, dt) {
     const ctx = this.ctx;
+    // On a line, a monorail, a slide: the level moves this character itself (actor.ride = (a, dt) => ...)
+    // until it sets actor.ride back to null. The tool still works.
+    if (a.ride) {
+      a.ride(a, dt);
+      a.holding = ctx.input.held('action') || !!this.testHold;
+      return this.useTool(a, dt, a.holding);
+    }
     const ax = ctx.input.axis();
     const run = ctx.input.held('run');
     const intent = Math.min(1, Math.hypot(ax.x, ax.y));
@@ -541,7 +570,14 @@ body.touch #sbs-say { bottom: 23%; font-size: .86rem; padding: 8px 13px; }
 
   useTool(a, dt, on) {
     if (!a.tool) return;
-    const did = on && a.tool.use(this.L, a, dt);
+    // The frame the button goes down is a press: `tool.press(L, actor)` if the tool has one, and `use` is
+    // told so in its fourth argument. Presses are counted, so the other device replays every one of them.
+    const pressed = !!on && !a.toolOn;
+    if (pressed) {
+      a.presses = (a.presses || 0) + 1;
+      a.tool.press?.(this.L, a);
+    }
+    const did = on && a.tool.use(this.L, a, dt, pressed);
     a.tool.update(this.L, a, dt, this.time, on);
     a.toolOn = !!on;
     if (did && !a.toolSfx) {

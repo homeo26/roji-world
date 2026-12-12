@@ -101,7 +101,9 @@ export class Together {
     this.pending = null;
     if (this.sess?.mode === 'watch') this.sess.close({ quit: true }); // we play now, so we stop watching
     if (p && p.inv.id === id && performance.now() - p.at < 25000) return this.use(new Session(this, { ...p.inv, host: false, where }));
-    if (!this.live()) return null;
+    // Just back in the room (a reload): the other player is connected but their first state has not come
+    // yet. That is a moment, not "alone", so the game still opens in the room and invites them when it has.
+    if (!this.live() && !(this.o.otherHere && !this.o.liveWaits)) return null;
     return this.use(new Session(this, { sid: newSid(), id, title: this.h.gameTitle(id), opts: cleanOpts(opts), host: true, where, seed: (Math.random() * 2 ** 31) >>> 0 }));
   }
 
@@ -494,6 +496,8 @@ class Session {
     clearTimeout(this.inviteTimer);
     if (this.invited || this.closed || !this.host) return;
     if (!this.T.live()) {
+      // the link is still coming up (see begin): ask again shortly, for about eight seconds
+      if (this.T.o.otherHere && (this.inviteTries = (this.inviteTries || 0) + 1) <= 12) return void (this.inviteTimer = setTimeout(() => this.invite(), 700));
       this.pState = 'away';
       return this.T.ui.refresh(this);
     }
