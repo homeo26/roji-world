@@ -245,7 +245,7 @@ export class ArenaHost {
 
   meta(id) {
     const m = this.mods[id];
-    return m ? { id, title: m.title, tagline: m.tagline || '', place: ARENAS.find((a) => a.id === id)?.place } : null;
+    return m ? { id, title: m.title, tagline: m.tagline || '', story: !!m.story, place: ARENAS.find((a) => a.id === id)?.place } : null;
   }
 
   // ---------------------------------------------------------------- the start card

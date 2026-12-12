@@ -497,6 +497,14 @@ export class UI {
     }
     if (o.inside && stop.kind !== 'start') btns.push(`<button class="btn ${o.insideLocked ? '' : 'primary'}" data-act="enter">${svgIcon(o.insideLocked ? 'lock' : 'door', 18)} ${esc(o.insideLocked || 'Go inside')}</button>`);
     if (o.ride) btns.push(`<button class="btn primary" data-act="ride">${svgIcon('horse', 18)} Ride the pony</button>`);
+    // A story (Side by Side) is not one more minigame: it goes first, so the compact card on a phone
+    // shows it beside the place's name instead of keeping it behind More, and it says what it is
+    const story = (station.unlocked || stop.kind) && o.games.find((g) => g.story);
+    if (story) {
+      if (btns[0]) btns[0] = btns[0].replace('class="btn primary"', 'class="btn"'); // one filled button a card
+      btns.unshift(`<button class="btn primary story" data-act="game:${story.id}">${svgIcon('game', 18)} <span class="story-t">${esc(story.title)}<small>${esc(story.tagline)}</small></span></button>`);
+      o = { ...o, games: o.games.filter((g) => g !== story) };
+    }
     if (station.unlocked || stop.kind) {
       if (o.games.length === 1) btns.push(`<button class="btn game" data-act="game:${o.games[0].id}">${svgIcon('game', 18)} ${esc(o.games[0].title)} ${starsHtml(o.games[0].id)}</button>`);
       else if (o.games.length > 1) btns.push(`<button class="btn game" data-act="games">${svgIcon('game', 18)} Play games <span class="pill">${o.games.length}</span> ${starsTotal(o.games.map((g) => g.id))}</button>`);

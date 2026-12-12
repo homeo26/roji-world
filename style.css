@@ -506,6 +506,13 @@ body.night-time #minimap {
   opacity: 0;
   visibility: hidden;
 }
+/* Its cards make themselves visible again (body.boot-done .intro-ready), which a hidden parent does not
+   undo: faded to nothing, they still lay over the middle of the screen and took every touch there, so a
+   pinch did not zoom and a tap did not walk. Nothing in a start screen that is gone takes a pointer. */
+#intro.gone,
+#intro.gone * {
+  pointer-events: none !important;
+}
 .intro-card {
   width: min(560px, 100%);
   text-align: center;
@@ -1157,6 +1164,18 @@ body.card-open .prompt {
 }
 .btn.game {
   background: color-mix(in srgb, var(--c, var(--rose)) 14%, #fff);
+}
+/* The story for two (Side by Side): the place card's first button, with a line that says what it is */
+.story-t {
+  display: grid;
+  text-align: left;
+  line-height: 1.05;
+}
+.story-t small {
+  font-size: 0.72em;
+  font-weight: 600;
+  opacity: 0.92;
+  letter-spacing: 0.01em;
 }
 .pill {
   display: inline-grid;

@@ -2059,6 +2059,8 @@ function start() {
   const goText = !joinAtStart && GO_MSG[go?.msg]?.(go); // what just happened to the room, after a reload out of it
   if (ui.touch) goFullscreen();
   introEl.classList.add('gone');
+  introEl.inert = true; // nothing in it can be touched, focused or read out from here on
+  setTimeout(() => (introEl.style.display = 'none'), 1200); // after the fade: out of the page, so its animations stop too
   document.body.classList.add('playing');
   input.enabled = true;
   tweens.add(2.4, (k) => (introBlend = k), (x) => x, () => setShadowBox(20));
