@@ -29,7 +29,9 @@ export const PROP = {
   legFlare: 0.9,
   // The hand, a rounded mitten with a thumb: 1 is about 13 cm long, 11.5 cm wide and 8.5 cm thick
   // (a fifth of the head's width seen from the front, a third seen from the side)
-  hand: 1.7,
+  // 1.7 read as too big once the hand had real fingers (the owner: "the hands look big"); 1.5 is one
+  // step down, 1.4 and 1.3 were looked at beside it
+  hand: 1.5,
   // How much further the arms hang from the body (radians), so the bigger hands clear the hips and skirt
   armOut: 0.07,
   // The shoe's size (it grows from the ground up, about the ankle's spot on the floor)
