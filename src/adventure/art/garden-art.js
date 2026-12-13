@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as util from '../../util.js';
+import { waterGeo } from '../pieces.js';
 
 const M4 = new THREE.Matrix4();
 const Q = new THREE.Quaternion();
@@ -439,8 +440,8 @@ export function skin(L, piece, geo, { y = 0, yaw = 0, s = 1 } = {}) {
 // Water: a pool that sends whoever wades in back to the last flag, unless `dry(L)` says it has drained.
 // It sits a little under the ground it is drawn on, so a leaf or a cap 0.4 m up is safe to stand on.
 export function water(L, { at = [0, 0, 0], size = [6, 6], dry = null, round = true, color = '#7fd2e8' } = {}) {
-  const geo = keep(L, round ? new THREE.CircleGeometry(0.5, 36) : new THREE.PlaneGeometry(1, 1));
-  const mat = L.gardenWater || (L.gardenWater = keep(L, new THREE.MeshStandardMaterial({ color, roughness: 0.18, transparent: true, opacity: 0.82 })));
+  const geo = keep(L, waterGeo(round, size[0], size[1], color));
+  const mat = L.gardenWater || (L.gardenWater = keep(L, new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.18, transparent: true, opacity: 0.86 })));
   const m = new THREE.Mesh(geo, mat);
   m.rotation.x = -Math.PI / 2;
   m.scale.set(size[0], size[1], 1);
@@ -456,6 +457,14 @@ export function water(L, { at = [0, 0, 0], size = [6, 6], dry = null, round = tr
     size,
     reset() {
       p.state.d = 0;
+    },
+    // Water: the engine asks where the splash goes
+    wet: true,
+    wetAt(x, y, z) {
+      if (p.state.d > 0.6) return false;
+      const dx = (x - at[0]) / (size[0] / 2);
+      const dz = (z - at[2]) / (size[1] / 2);
+      return round ? dx * dx + dz * dz < 1 : Math.abs(dx) < 1 && Math.abs(dz) < 1;
     },
     // Would somebody standing at (x, z) with their feet at y be sent back? (asked by the follower, if the
     // engine has the rule: see _reports/engine-requests.md, soloA)

@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { cyl, colorBake } from '../../places/home/kit.js';
 import { C } from './homeward-art.js';
+import { waterGeo } from '../pieces.js';
 
 const at = (o, x, y, z) => (o.position.set(x, y, z), o);
 
@@ -44,8 +45,11 @@ export function makePot() {
 }
 
 export function makeDew({ w = 15.4, z0 = -218.8, z1 = -267 } = {}) {
-  const mat = new THREE.MeshStandardMaterial({ color: '#cdeaf2', transparent: true, opacity: 0.5, roughness: 0.08, metalness: 0.2, depthWrite: false });
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, z0 - z1), mat);
+  // Stepping in sends you back, so it has the edge of water: a white line where it begins (waterGeo). The
+  // middle keeps its own pale colour: the chalk under it must still be seen.
+  const mat = new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, transparent: true, opacity: 0.55, roughness: 0.08, metalness: 0.2, depthWrite: false });
+  const mesh = new THREE.Mesh(waterGeo(false, w, z0 - z1, '#cdeaf2', '#ffffff'), mat);
+  mesh.scale.set(w, z0 - z1, 1);
   mesh.rotation.x = -Math.PI / 2;
   mesh.position.set(0, 0.42, (z0 + z1) / 2);
   mesh.castShadow = false;

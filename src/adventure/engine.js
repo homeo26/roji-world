@@ -18,10 +18,27 @@ import * as util from '../util.js';
 import { Level } from './level.js';
 import { toolById, target } from './tools.js';
 import { Follower } from './follower.js';
+import { Splash } from '../feel/splash.js';
 import { makeActor, stepWalker, stepVertical, tryJump, faceTo, syncKid, airOf } from '../engine/movement.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const damp = (a, b, rate, dt) => b + (a - b) * Math.exp(-rate * dt);
+// One exact step of a critically damped spring: o[k] glides to `goal` at rate w, its speed is kept in o[vk].
+// Whatever the goal does, what comes out has no kink in it, and the step is the same at any frame rate.
+const glide = (o, k, vk, goal, w, dt) => {
+  const e = Math.exp(-w * dt);
+  const off = o[k] - goal;
+  const g = (o[vk] + w * off) * dt;
+  o[k] = goal + (off + g) * e;
+  o[vk] = (o[vk] - w * g) * e;
+};
+// Being sent back, in seconds: the character sinks or pops where it happened, then the view travels to
+// where they land. BACK_ALL is what it always was (0.45 s from the splash to control again): the chapters'
+// set pieces and the partner are timed against it. With 0.62 s the walk of chapter 5 led by Homama ended
+// with both of them on the soap dish and nobody at the tap (see _reports/water-report.md).
+const BACK_SINK = 0.17;
+const BACK_ALL = 0.45;
+const BACK_SETTLE = 1.5; // after the landing the view widens to both again over this long
 const OTHER = { roji: 'homama', homama: 'roji' };
 const NAME = { roji: 'Roji', homama: 'Homama' };
 const V = new THREE.Vector3();
@@ -35,7 +52,9 @@ export class Adventure {
     this.actors = [];
     this.kids = {};
     this.playing = 'roji';
-    this.cam = { x: 0, y: 8, z: 11, lx: 0, ly: 1, lz: 0, sep: 0 };
+    // The camera's state (camStep): where it is and aims, the eased point it hangs from and what shapes the view
+    this.cam = { x: 0, y: 8, z: 11, lx: 0, ly: 1, lz: 0, live: false, A: { x: 0, z: 0, f: 0, stood: 0, hid: 0 }, B: { x: 0, z: 0, f: 0, stood: 0, hid: 0 }, ax: 0, az: 0, px: 0, pz: 0,
+      mx: 0, my: 0, mz: 0, gx: 0, gy: 0, gz: 0, vmx: 0, vmy: 0, vmz: 0, sep: 0, vsep: 0, far: 0, vfar: 0, pull: 0, pl: 0, vpl: 0, lift: 0, vlift: 0, rise: 0, vrise: 0, in: 0, vin: 0, wl: 0, wr: 0, wi: 0, fresh: true };
     this.say$ = null;
     this.keys = new Set();
     this.called = false;
@@ -55,6 +74,9 @@ export class Adventure {
     this.net = net;
     this.playing = playing;
     const L = (this.L = new Level(mod, ctx, this));
+    this.splash = new Splash(ctx.scene); // the splash and the puff of being sent back
+    // Two devices: each sends its own character back, and says where and how, so the other screen shows the splash too
+    if (net && net.on && net.offs) net.offs.push(net.on.on('fell', (d) => this.sawFall(d)));
     L.net = net;
     L.owner = !net || net.owner;
     this.env = mod.sky ? ctx.env.outdoor(mod.sky) : ctx.env.outdoor({ shadow: 22 });
@@ -371,13 +393,168 @@ body.touch #sbs-say { bottom: 23%; font-size: .86rem; padding: 8px 13px; }
   }
 
   // ------------------------------------------------------------------ checkpoints and respawn
-  sendBack(a) {
+  // Sent back to the last flag (water, a drop, a thorn, a paw), or with `to` = [x, y, z] moved somewhere
+  // else (the partner catching up). Always the same small moment, for both characters and on both
+  // devices: a splash or a puff where it happened while the character sinks or pops, the view travels to
+  // where they land (backView), and they land with a hop, already steerable. The level need not say what
+  // it was: water is found from where they stand (a piece or a zone marked `wet`); `a.backHow` ('water', 'fall', 'pop') and `a.backTop` override.
+  sendBack(a, to = null) {
     if (a.respawn > 0) return;
-    a.respawn = 0.45;
+    a.respawn = BACK_ALL;
     a.ride = null; // whatever was carrying them has let go
-    a.fell = (a.fell || 0) + 1; // the follower counts these: twice in a row means it cannot make that crossing
-    this.ctx.fx?.burst(a.kid.root.position, ['#ffd7e8', '#ffffff'], 18);
-    this.ctx.sound?.ui('pop');
+    if (!to) a.fell = (a.fell || 0) + 1; // the follower counts these: twice in a row means it cannot make that crossing
+    const b = (a.bk ||= { how: '', x0: 0, y0: 0, z0: 0, x1: 0, y1: 0, z1: 0, hx: 0, hy: 0, hz: 0, yaw: 0, settle: 0, ow: 0, ox: 0, oy: 0, oz: 0 });
+    b.settle = 0;
+    const top = a.backTop ?? this.wetTop(a); // a.backTop: the level says where the surface is
+    a.backTop = null;
+    b.how = a.backHow || (top != null ? 'water' : a.vy < -5 ? 'fall' : 'pop');
+    a.backHow = null;
+    b.x0 = a.pos.x;
+    b.y0 = a.y;
+    b.z0 = a.pos.z;
+    b.yaw = a.yaw; // they land facing the way they faced (the partner takes its place from it)
+    const cp = this.lastCp;
+    b.x1 = to ? to[0] : cp.at[0] + (a.who === 'roji' ? -0.8 : 0.8);
+    b.y1 = to ? to[1] : cp.at[1] || 0;
+    b.z1 = to ? to[2] : cp.at[2];
+    a.vel.set(0, 0, 0);
+    a.speed = 0;
+    if (this.net && this.net.live && a.who === this.net.mine) {
+      const f = (this.fellMsg ||= [0, 0, 0, 0]);
+      f[0] = b.how === 'water' ? 1 : 0;
+      f[1] = Math.round(b.x0 * 10) / 10;
+      f[2] = Math.round((b.how === 'water' ? top ?? b.y0 : b.y0) * 10) / 10;
+      f[3] = Math.round(b.z0 * 10) / 10;
+      this.net.tell('fell', f);
+    }
+    if (b.how === 'water') {
+      this.splash.wet(b.x0, top ?? b.y0, b.z0);
+      this.ctx.sound?.ui('swoosh');
+    } else {
+      if (b.how === 'pop') this.splash.puff(b.x0, b.y0 + 0.05, b.z0, 0.8);
+      this.ctx.sound?.ui('pop');
+    }
+  }
+
+  // The other device's word: their character went into water (d[0] = 1) or popped, at (d[1], d[2], d[3]).
+  // Only what is seen: their character is drawn from what their device sends (it sinks there, and lands at
+  // the flag with a puff: see the frame, `net.apply`).
+  sawFall(d) {
+    if (!Array.isArray(d) || d.length < 4 || !d.every(Number.isFinite)) return;
+    if (d[0]) this.splash.wet(d[1], d[2], d[3]);
+    else this.splash.puff(d[1], d[2] + 0.05, d[3], 0.8);
+  }
+
+  // The surface of the water this character stands in, or null: a hazard piece or a zone marked `wet`
+  wetTop(a) {
+    const L = this.L;
+    const x = a.pos.x;
+    const z = a.pos.z;
+    for (let i = 0; i < L.pieces.length; i++) {
+      const p = L.pieces[i];
+      if (p.wet && p.wetAt(x, a.y, z)) return p.top ?? p.pos.y;
+    }
+    for (let i = 0; i < L.zones.length; i++) {
+      const k = L.zones[i];
+      if (k.wet && x >= k.x0 && x <= k.x1 && z >= k.z0 && z <= k.z1) return k.top ?? (k.below !== undefined ? k.below - 0.35 : a.y);
+    }
+    return null;
+  }
+
+  // One frame of somebody being sent back
+  backStep(a, dt) {
+    const b = a.bk;
+    a.respawn -= dt;
+    if (a.respawn <= 0) {
+      a.respawn = 0;
+      b.settle = BACK_SETTLE;
+      a.pos.set(b.x1, 0, b.z1);
+      a.y = b.y1;
+      a.yaw = b.yaw;
+      a.vy = 4.6; // back with a little hop, and theirs to steer from this frame on
+      a.jumps = 1;
+      a.vel.set(0, 0, 0);
+      a.kid.root.visible = true;
+      this.splash.puff(b.x1, b.y1 + 0.05, b.z1, 0.9);
+      this.ctx.sound?.ui('pop');
+      if (a.kid.pose === 'stand') a.kid.emote?.('cheer');
+      return;
+    }
+    const el = BACK_ALL - a.respawn;
+    if (el < BACK_SINK) {
+      const u = el / BACK_SINK;
+      if (b.how === 'water') a.y = b.y0 - 1.1 * u * u; // under they go
+      else if (b.how === 'fall') {
+        a.vy -= 20 * dt;
+        a.y += a.vy * dt; // still falling
+      } else {
+        a.y = b.y0 + 0.4 * Math.sin(u * Math.PI * 0.5); // a small startled hop and a twirl
+        a.yaw += dt * 16;
+      }
+    } else if (a.kid.root.visible) {
+      a.kid.root.visible = false;
+      if (b.how !== 'water') this.splash.puff(a.pos.x, a.y + 0.3, a.pos.z);
+    }
+  }
+
+  // The camera is aimed at the two characters. While one is on the way back it is aimed at where they
+  // are headed instead, eased from the splash to the landing, so the view travels and never cuts. When it
+  // is this device's own character, the other one counts for the camera as nearly beside the landing
+  // until a moment after it, so the landing is seen close and in the middle and not at the edge of a wide
+  // view of two far apart; then the view widens to both again. Only what the camera is told changes:
+  // on = true before the camera's step, false after it (everybody's real place is put back).
+  backView(on, dt = 0) {
+    const lead = this.net && this.net.live ? this.actorOf(this.net.mine) : this.me;
+    for (let i = 0; i < this.actors.length; i++) {
+      const a = this.actors[i];
+      const b = a.bk;
+      if (!b) continue;
+      const back = a.respawn > 0;
+      if (!back && !(b.settle > 0)) continue;
+      const o = this.actors[1 - i];
+      if (!on) {
+        if (back) {
+          a.pos.x = b.hx;
+          a.y = b.hy;
+          a.pos.z = b.hz;
+        }
+        if (b.ow) {
+          o.pos.x = b.ox;
+          o.y = b.oy;
+          o.pos.z = b.oz;
+          b.ow = 0;
+        }
+        continue;
+      }
+      let w = 0;
+      if (back) {
+        // the view sets off while they sink and is there a little before they are, so they land in view
+        const t0 = BACK_SINK * 0.35;
+        const u = clamp((BACK_ALL - a.respawn - t0) / (BACK_ALL * 0.82 - t0), 0, 1);
+        const s = u * u * (3 - 2 * u);
+        const e = 1 - (1 - s) * (1 - s);
+        b.hx = a.pos.x;
+        b.hy = a.y;
+        b.hz = a.pos.z;
+        a.pos.x = b.x0 + (b.x1 - b.x0) * e;
+        a.y = b.y0 + (b.y1 - b.y0) * e;
+        a.pos.z = b.z0 + (b.z1 - b.z0) * e;
+        w = e;
+      } else {
+        b.settle -= dt;
+        const s = clamp(b.settle / BACK_SETTLE, 0, 1);
+        w = s * s * (3 - 2 * s);
+      }
+      if (a !== lead || !o || o.respawn > 0 || w <= 0) continue;
+      const k = w * 0.8;
+      b.ow = 1;
+      b.ox = o.pos.x;
+      b.oy = o.y;
+      b.oz = o.pos.z;
+      o.pos.x += (a.pos.x + (o.pos.x > a.pos.x ? 1.4 : -1.4) - o.pos.x) * k;
+      o.y += (a.y - o.y) * k;
+      o.pos.z += (a.pos.z - o.pos.z) * k;
+    }
   }
 
   reachCp(c, heard = false) {
@@ -521,26 +698,20 @@ body.touch #sbs-say { bottom: 23%; font-size: .86rem; padding: 8px 13px; }
       const own = this.net && this.net.live ? a.who === this.net.mine : a === mine;
       a.own = own;
       if (a.respawn > 0) {
-        a.respawn -= dt;
-        if (a.respawn <= 0) {
-          const cp = this.lastCp;
-          a.pos.set(cp.at[0] + (a.who === 'roji' ? -0.8 : 0.8), 0, cp.at[2]);
-          a.y = cp.at[1] || 0;
-          a.vy = 4.6; // back with a little hop
-          a.jumps = 1;
-          a.vel.set(0, 0, 0);
-          ctx.fx?.burst(V.set(a.pos.x, a.y + 0.6, a.pos.z), ['#ffffff', '#ffd98a', '#ffd7e8'], 18);
-          ctx.sound?.ui('pop');
-          if (a.kid.pose === 'stand') a.kid.emote?.('cheer');
-        }
-        a.kid.root.visible = a.respawn <= 0;
-        continue;
+        this.backStep(a, dt);
+        if (a.respawn > 0) continue;
       }
       a.kid.root.visible = true;
       L.viewFor(a); // a platform with an underside is not there for somebody walking beneath it
       if (own) this.drive(a, dt);
       else if (!this.net || !this.net.live) this.follower.drive(a, dt);
-      else this.net.apply(a, dt);
+      else {
+        const ox = a.pos.x;
+        const oz = a.pos.z;
+        this.net.apply(a, dt);
+        // the other player's character was sent back on their device: here it lands with a puff, not unseen
+        if (Math.abs(a.pos.x - ox) + Math.abs(a.pos.z - oz) > 5) this.splash.puff(a.pos.x, a.y + 0.05, a.pos.z, 0.9);
+      }
     }
 
     L.viewFor(null);
@@ -576,7 +747,10 @@ body.touch #sbs-say { bottom: 23%; font-size: .86rem; padding: 8px 13px; }
     this.beatStep(dt);
     this.marksStep(t);
     this.promptStep(dt);
+    this.splash.update(dt);
+    this.backView(true, dt);
     this.camStep(dt);
+    this.backView(false);
     // Past the far edge of the fog everything is exactly the colour of the sky behind it, so the camera
     // need not look further: whole stretches of the level ahead drop out of the frame's work
     const sc = ctx.scene;
@@ -742,11 +916,14 @@ body.touch #sbs-say { bottom: 23%; font-size: .86rem; padding: 8px 13px; }
   //   - frame: both are kept inside the picture, and on a phone clear of the stick and the buttons; when
   //     one drifts out, it pulls back a little more.
   //   - it is never inside a collider itself.
+  // All of it is eased: the picture never moves by a rule from one frame to the next.
   // How steeply the camera must look down for its line to this character to clear what stands between
-  sightSlope(a, cx, cz) {
+  // (`foot`: the height they count as standing at; the camera passes their footing, so a hop or a fall
+  // does not change what is in the way)
+  sightSlope(a, cx, cz, foot = a.y) {
     const px = a.pos.x;
     const pz = a.pos.z;
-    const chest = a.y + 0.9;
+    const chest = foot + 0.9;
     let dx = cx - px;
     let dz = cz - pz;
     const len = Math.hypot(dx, dz);
@@ -819,93 +996,184 @@ body.touch #sbs-say { bottom: 23%; font-size: .86rem; padding: 8px 13px; }
     const b = this.actors[1];
     const cam = this.ctx.camera;
     const lead = this.net && this.net.live ? this.actorOf(this.net.mine) : this.me;
-    const mx = (a.pos.x + b.pos.x) / 2 * 0.45 + lead.pos.x * 0.55;
-    const mz = (a.pos.z + b.pos.z) / 2 * 0.45 + lead.pos.z * 0.55;
-    const my = (a.y + b.y) * 0.5;
-    const sep = Math.hypot(a.pos.x - b.pos.x, a.pos.z - b.pos.z);
     const c = this.cam;
     const view = this.mod.camera || {};
-    const snap = this.camSnap;
-    let back = (view.back ?? 9.5) + sep * 0.42 + (c.pull || 0);
-    let high = (view.height ?? 6.4) + sep * 0.2 + (c.pull || 0) * 0.66;
+    // Where each of the two counts as standing. Somebody on their way back to a flag keeps the height they
+    // were last seen at until they land there, and a hop does not count: the footing is the height they last stood
+    // at, followed down a fall (2.5 m at most, not into the pit) and up only past a high bounce.
+    for (let i = 0; i < 2; i++) {
+      const p = this.actors[i];
+      const k = i ? c.B : c.A;
+      k.x = p.pos.x;
+      k.z = p.pos.z;
+      if (p.respawn > 0 && c.live) continue; // (their height waits for the landing; where they are may travel meanwhile)
+      if (!c.live || p.y <= p.ground + 0.02) k.f = k.stood = p.y;
+      else k.f = Math.max(k.stood - 2.5, Math.min(k.f, p.y), p.y - 2.4);
+    }
+    const A = c.A;
+    const B = c.B;
+    const L1 = lead === a ? A : B;
+    // A little room ahead of the one who leads: the view leans the way they walk, and takes its time
+    const run = lead.respawn > 0 ? 0 : Math.hypot(lead.vel.x, lead.vel.z);
+    // (0.65 s of their walk, 2.8 m at most: the spring trails by 0.29 s of it and the partner behind holds
+    // the view back a little, so at a steady walk they sit about a metre behind the middle, with the wider
+    // half of the picture in front of them)
+    const lk = run > 2.8 / 0.65 ? 2.8 / run : 0.65;
+    c.ax = damp(c.ax, lead.respawn > 0 ? 0 : lead.vel.x * lk, 2.4, dt);
+    c.az = damp(c.az, lead.respawn > 0 ? 0 : lead.vel.z * lk, 2.4, dt);
+    let gx = (A.x + B.x) / 2 * 0.45 + L1.x * 0.55 + c.ax;
+    let gz = (A.z + B.z) / 2 * 0.45 + L1.z * 0.55 + c.az;
+    let gy = (A.f + B.f) * 0.5;
+    const sep = Math.hypot(A.x - B.x, A.z - B.z);
+    // A beat may hold the camera on what just happened: it leans toward that point without letting go of
+    // the two, who can still walk
+    let far = 0;
+    if (this.beatCam) {
+      const p = this.beatCam;
+      const d = Math.hypot(p[0] - gx, p[2] - gz);
+      const k = d < 14 ? 0.5 : 0.25;
+      gx += (p[0] - gx) * k;
+      gz += (p[2] - gz) * k;
+      gy += (p[1] - gy) * k;
+      far = d * k;
+    }
+    // A cut only where there is nothing to glide from: the first frame, or the two set down far away
+    const cut = !c.live || (this.camSnap && Math.hypot(gx - c.mx, gy - c.my, gz - c.mz) > 30);
+    this.camSnap = false;
+    if (cut) {
+      c.live = true;
+      c.mx = c.gx = gx;
+      c.my = c.gy = gy;
+      c.mz = c.gz = gz;
+      c.sep = sep;
+      c.far = far;
+      c.pull = c.pl = 0;
+      c.vmx = c.vmy = c.vmz = c.vsep = c.vfar = c.vpl = c.vlift = c.vrise = c.vin = 0;
+      c.fresh = true; // the sight lift and the collider rule start where they are worked out below
+    }
+    // The point the camera hangs from follows the two on a critically damped spring, each frame solved
+    // exactly, toward where its goal was in the middle of the frame: the same walk draws the same path at
+    // 30, 60 and 120 frames a second, and a goal that jumps (a swap, a flag, the partner set down beside
+    // the player) is glided to, never copied. Everything that shapes the view is eased the same way.
+    // (The goal itself travels at 12 m/s at most, 9 up and down, or half as fast again as the one who leads
+    // is carried: a flag far behind or a beat's point is panned to, not whipped to.)
+    const sp = Math.max(12, Math.min(40, (Math.hypot(L1.x - c.px, L1.z - c.pz) / Math.max(dt, 1e-4)) * 1.5)) * dt;
+    c.px = L1.x;
+    c.pz = L1.z;
+    const hx = gx - c.gx;
+    const hz = gz - c.gz;
+    const hd = Math.hypot(hx, hz);
+    const hk = hd > sp ? sp / hd : 1;
+    const sx = c.gx + hx * hk;
+    const sz = c.gz + hz * hk;
+    const sy = c.gy + clamp(gy - c.gy, -9 * dt, 9 * dt);
+    glide(c, 'mx', 'vmx', (c.gx + sx) / 2, 7, dt);
+    glide(c, 'my', 'vmy', (c.gy + sy) / 2, 4.5, dt);
+    glide(c, 'mz', 'vmz', (c.gz + sz) / 2, 7, dt);
+    c.gx = sx;
+    c.gy = sy;
+    c.gz = sz;
+    glide(c, 'sep', 'vsep', sep, 2.6, dt); // the partner stopping and starting does not make the view breathe
+    glide(c, 'far', 'vfar', far, 3, dt);
+    glide(c, 'pl', 'vpl', c.pull, 3, dt);
+    let back = (view.back ?? 9.5) + c.sep * 0.42 + c.pl + c.far * 0.9;
+    let high = (view.height ?? 6.4) + c.sep * 0.2 + c.pl * 0.66 + c.far * 0.55;
     // Sight: climb until the line to each of them clears what is in the way
     const CAP = 2.3; // about 66 degrees: steeper than this stops reading as a side view
     const base = high / back;
-    const sa = this.sightSlope(a, mx, mz + back);
-    const sb = this.sightSlope(b, mx, mz + back);
-    const want = Math.max(0, Math.min(CAP, Math.max(sa, sb)) - base);
-    c.lift = snap ? want : damp(c.lift || 0, want, want > (c.lift || 0) ? 5 : 1.4, dt);
-    if (c.lift > 0.01) {
-      const dist = Math.hypot(back, high);
-      const ang = Math.atan(base + c.lift);
-      back = dist * Math.cos(ang);
-      high = dist * Math.sin(ang);
+    // Only for what stays in the way: the one who leads hidden for a third of a second, the other for a
+    // full second. Walking past a trunk, a hop, a fall or the partner cutting behind a post does not swing
+    // the view; the ring shows them meanwhile.
+    const sa = this.sightSlope(a, c.mx, c.mz + back, A.f);
+    const sb = this.sightSlope(b, c.mx, c.mz + back, B.f);
+    const na = a.respawn > 0 ? 0 : Math.min(CAP, sa) - base;
+    const nb = b.respawn > 0 ? 0 : Math.min(CAP, sb) - base;
+    A.hid = na > 0.02 ? A.hid + dt : 0;
+    B.hid = nb > 0.02 ? B.hid + dt : 0;
+    const want = Math.max(0, A.hid > (lead === a ? 0.33 : 1) ? na : 0, B.hid > (lead === b ? 0.33 : 1) ? nb : 0);
+    // (what the sight asks for comes and goes in steps as things pass the line: it is eased twice)
+    if (c.fresh) c.lift = c.wl = Math.max(0, na, nb);
+    else {
+      c.wl = damp(c.wl, want, 6, dt);
+      glide(c, 'lift', 'vlift', c.wl, c.wl > c.lift ? 2.6 : 1.5, dt);
     }
-    let tx = mx;
-    let tz = mz + back;
-    let ty = my + high;
-    let lx = mx;
-    let lz = mz;
+    // (applied at any size: it used to start at a threshold, which moved the camera 10 cm in one frame)
+    const dist = Math.hypot(back, high);
+    const ang = Math.atan(base + c.lift);
+    back = dist * Math.cos(ang);
+    high = dist * Math.sin(ang);
     // On a phone the pair sits a little higher in the picture, clear of the thumbs
-    let ly = my + (this.touch ? 0.1 : 0.9);
-    // A beat may hold the camera on what just happened
-    // and it leans toward that point without letting go of the two, who can still walk
-    if (this.beatCam) {
-      const p = this.beatCam;
-      const d = Math.hypot(p[0] - mx, p[2] - mz);
-      const k = d < 14 ? 0.5 : 0.25;
-      lx = mx + (p[0] - mx) * k;
-      lz = mz + (p[2] - mz) * k;
-      ly += (p[1] - my) * k;
-      tx = lx;
-      tz = lz + back + d * k * 0.9;
-      ty = my + (p[1] - my) * k + high + d * k * 0.55;
-    }
-    const rate = snap ? 1000 : 4.2;
-    c.x = damp(c.x, tx, rate, dt);
-    c.y = damp(c.y, ty, rate, dt);
-    c.z = damp(c.z, tz, rate, dt);
-    c.lx = damp(c.lx, lx, rate * 1.3, dt);
-    c.ly = damp(c.ly, ly, rate * 1.3, dt);
-    c.lz = damp(c.lz, lz, rate * 1.3, dt);
-    this.camSnap = false;
-    // Never inside a collider: over its top when it has one, else toward the pair until it is out
+    c.lx = c.mx;
+    c.ly = c.my + (this.touch ? 0.1 : 0.9);
+    c.lz = c.mz;
+    // Never inside a collider: over its top when it has one within reach, else toward the pair until it
+    // is out. How far over and how far in are worked out for where the camera would hang, and eased:
+    // the camera is never moved by the rule from one frame to the next (it used to be, there and back).
+    // A wall with no height is as tall as a door, as it is for the line of sight.
+    let px = c.mx;
+    let py = c.my + high;
+    let pz = c.mz + back;
+    let inK = 1;
     const list = this.L.physics.colliders;
+    const door = c.my + 3.1;
     for (let n = 0; n < 6; n++) {
       let hit = null;
       for (let i = 0; i < list.length; i++) {
         const k = list[i];
-        const top = k.top ?? k.h ?? 1e9;
-        if (top < c.y - 0.5) continue;
-        const inside = k.type === 'circle' ? Math.hypot(c.x - k.x, c.z - k.z) < k.r + 0.5 : Math.abs(c.x - k.x) < k.hw + 0.5 && Math.abs(c.z - k.z) < k.hd + 0.5;
+        const top = k.top ?? k.h ?? door;
+        if (top < py - 0.5) continue;
+        const inside = k.type === 'circle' ? Math.hypot(px - k.x, pz - k.z) < k.r + 0.5 : Math.abs(px - k.x) < k.hw + 0.5 && Math.abs(pz - k.z) < k.hd + 0.5;
         if (inside) {
           hit = k;
           break;
         }
       }
       if (!hit) break;
-      const top = hit.top ?? hit.h ?? 1e9;
-      if (top < c.y + 8) c.y = top + 0.9;
+      const top = hit.top ?? hit.h ?? door;
+      if (top < py + 8) py = top + 0.9;
       else {
-        c.x += (c.lx - c.x) * 0.15;
-        c.z += (c.lz - c.z) * 0.15;
+        px += (c.lx - px) * 0.15;
+        pz += (c.lz - pz) * 0.15;
+        inK *= 0.85;
       }
+    }
+    const rise = py - (c.my + high);
+    if (c.fresh) {
+      c.fresh = false;
+      c.rise = c.wr = rise;
+      c.in = c.wi = 1 - inK;
+    } else {
+      c.wr = damp(c.wr, rise, 8, dt);
+      c.wi = damp(c.wi, 1 - inK, 8, dt);
+      glide(c, 'rise', 'vrise', c.wr, c.wr > c.rise ? 3.5 : 1.8, dt);
+      glide(c, 'in', 'vin', c.wi, c.wi > c.in ? 6 : 1.8, dt);
+    }
+    c.x = c.mx;
+    c.y = c.my + high + c.rise;
+    c.z = c.mz + back;
+    if (c.in > 0) {
+      c.x += (c.lx - c.x) * c.in;
+      c.z += (c.lz - c.z) * c.in;
     }
     cam.position.set(c.x, c.y, c.z);
     cam.lookAt(c.lx, c.ly, c.lz);
     this.env?.follow?.(V.set(c.lx, c.ly, c.lz));
-    // Frame: where each of them lands in the picture decides whether to pull back
+    // Frame: where each of them lands in the picture decides whether to pull back. Between "out" and
+    // "snug" lies a band where the pull-back holds, on every edge (the thumbs' corners too), so it settles
+    // instead of hunting.
     cam.updateMatrixWorld();
     let out = false;
     let snug = true;
     const halo = this.halos();
     for (let i = 0; i < 2; i++) {
       const p = this.actors[i];
-      V.set(p.pos.x, p.y + 0.8, p.pos.z).project(cam);
-      const side = Math.abs(V.x) > 0.42;
-      const floor = this.touch ? (side ? -0.12 : -0.66) : -0.8;
-      if (Math.abs(V.x) > 0.86 || V.y > 0.82 || V.y < floor || V.z > 1) out = true;
-      if (Math.abs(V.x) > 0.7 || V.y > 0.66 || V.y < floor + 0.16) snug = false;
+      const k = i ? B : A;
+      V.set(k.x, (p.respawn > 0 ? k.f : p.y) + 0.8, k.z).project(cam);
+      const ax = Math.abs(V.x);
+      const floor = this.touch ? (ax > 0.42 ? -0.12 : -0.66) : -0.8;
+      const floorSnug = this.touch ? (ax > 0.34 ? 0.04 : -0.5) : -0.64;
+      if (ax > 0.86 || V.y > 0.82 || V.y < floor || V.z > 1) out = true;
+      if (ax > 0.7 || V.y > 0.66 || V.y < floorSnug) snug = false;
       // Hidden behind something the camera could not look over: a ring through it
       const hid = (i ? sb : sa) > CAP + 0.2 && !(p.respawn > 0);
       const h = halo[i];
@@ -916,7 +1184,7 @@ body.touch #sbs-say { bottom: 23%; font-size: .86rem; padding: 8px 13px; }
         h.quaternion.copy(cam.quaternion);
       }
     }
-    c.pull = clamp((c.pull || 0) + (out ? dt * 7 : snug ? -dt * 1.6 : 0), 0, 16);
+    c.pull = clamp(c.pull + (out ? dt * 7 : snug ? -dt * 1.6 : 0), 0, 16);
   }
 
   dispose() {
@@ -927,6 +1195,7 @@ body.touch #sbs-say { bottom: 23%; font-size: .86rem; padding: 8px 13px; }
     this.mod.dispose?.(this.L);
     for (const a of this.actors) a.tool?.dispose?.();
     this.cpMat$?.dispose();
+    this.splash?.dispose();
     this.haloGeo?.dispose();
     for (const h of this.halo || []) h.material.dispose();
     this.markGeo?.dispose();

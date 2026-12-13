@@ -133,7 +133,7 @@ export default {
     A.tube(d, [[-16, 0.7, -4.8], [-7, 1.0, -4.1], [0, 0.95, -4.4], [7, 1.0, -4.1], [16, 0.7, -4.7]], 0.95, ['#8a6239', '#b89468'], 30, 10);
     box(0, -4.3, 15, 0.7, 1.9);
     L.sprout({ at: [0, 0, -2.5], grow: 0.95, r: 1.0, seconds: 2.6 });
-    L.sign({ at: [2.8, 0, -1.6], text: 'A root in the way. His can grows a leaf to climb.', facing: -0.4 });
+    L.sign({ at: [2.8, 0, -1.6], text: 'His can grows a leaf', full: 'A root in the way. His can grows a leaf to climb.', facing: -0.4 });
     for (const y of [0.6, 1.5]) {
       A.tube(d, [[-15, y, -9.6], [-8, y + 0.1, -9.7], [-0.5, y, -9.6]], 0.2, ['#9d6b3f', '#c9a070'], 10, 6);
       A.tube(d, [[2.9, y, -9.6], [9, y + 0.1, -9.7], [15, y, -9.6]], 0.2, ['#9d6b3f', '#c9a070'], 10, 6);
@@ -143,7 +143,7 @@ export default {
     box(8.9, -9.6, 6.1, 0.3);
     const w0 = L.pinwheel({ at: [-2.4, 1.4, -7.9], r: 0.7, facing: 0.3 });
     L.door({ at: [1.2, 0, -9.6], size: [3.3, 2.1, 0.35], latch: true, on: () => w0.spin() > 0.85, color: '#b98a58' });
-    L.sign({ at: [4.2, 0, -7.4], text: 'A gate on a pinwheel. Her fan turns it. Call her over.', facing: -0.5 });
+    L.sign({ at: [4.2, 0, -7.4], text: 'Her fan turns the pinwheel', full: 'A gate on a pinwheel. Her fan turns it. Call her over.', facing: -0.5 });
     L.beat({ at: [1, 0, -6.6], r: 2.2, lines: [['roji', 'A gate. And a pinwheel I cannot turn.'], ['homama', 'That one is mine. Call me.']] });
     // a keepsake behind the grass, up on a stone
     stone(9.6, -7.4, 1.1, 0.9);
@@ -164,12 +164,12 @@ export default {
     L.sprout({ at: [-0.9, 0, -20.6], grow: 0.9, r: 1.0, seconds: 2.8 });
     L.sprout({ at: [0.9, 0, -24.2], grow: 1.2, r: 1.1, seconds: 2.8 });
     L.sprout({ at: [-0.4, 0, -26.6], grow: 1.5, r: 1.1, seconds: 2.8 });
-    L.sign({ at: [3.4, 0, -13.6], text: 'She fans the pinwheel. He rides the leaf and waters.', facing: -0.5 });
+    L.sign({ at: [3.4, 0, -13.6], text: 'She fans. He rides and waters.', full: 'She fans the pinwheel. He rides the leaf and waters.', facing: -0.5 });
     // the far bank is a step too tall: a closed lily he opens into a springboard
     d.put(new THREE.BoxGeometry(27, 1.0, 5), ['#8fc473', '#b4de8d'], [0, 0.5, -30.6]);
     box(0, -30.6, 13.5, 2.5, 1.0);
     L.bounce({ at: [-0.4, 0, -28.2], r: 1.0, power: 8.5, open: false, color: '#f3a7c4' });
-    L.sign({ at: [3, 0, -27.4], text: 'A closed lily. Water opens it, and it throws you up the bank.', facing: -0.5 });
+    L.sign({ at: [3, 0, -27.4], text: 'Water the lily. Hop on.', full: 'A closed lily. Water opens it, and it throws you up the bank.', facing: -0.5 });
     L.checkpoint({ at: [0, 1.0, -31.6], name: 'Across the dew' });
     L.beat({ at: [0, 1.0, -31.6], r: 2.4, lines: [['roji', 'Leaf by leaf.'], ['homama', 'You grew us a road.']] });
 
@@ -256,13 +256,13 @@ export default {
     A.skin(L, up, A.leafGeo(1.1), { y: 0.12 });
     leafPad(-5.4, 3.6, -66.5, 1.0, [-4.9, 2.9, DZ - 0.4]);
     L.sprout({ at: [-5.4, 3.6, -66.5], grow: 1.2, r: 1.05, seconds: 2.8 });
-    L.sign({ at: [-2.6, 1.2, -56.6], text: 'Water the leaves and climb. He rides the leaf, she fans the pinwheel below.', facing: -0.5 });
+    L.sign({ at: [-2.6, 1.2, -56.6], text: 'Water the leaves and climb', full: 'Water the leaves and climb. He rides the leaf, she fans the pinwheel below.', facing: -0.5 });
     A.keepsake(L, L.collect({ at: [DX + 0.2, HEAD + 0.8, DZ] }), 'marble');
     L.beat({ at: [DX, HEAD, DZ], r: 2.6, lines: [['roji', 'I can see the whole garden.'], ['homama', 'And the fountain. That is the way home.']] });
     // down the far side, then the tulip that throws them over the tall border
     L.checkpoint({ at: [3, 1.2, -73], name: 'Under the daisy' });
     L.bounce({ at: [0, 1.2, -81.6], r: 1.0, power: 11.5, open: false, color: '#ef6b5e' });
-    L.sign({ at: [3.2, 1.2, -79.6], text: 'A tulip bud. Water wakes it.', facing: -0.5 });
+    L.sign({ at: [3.2, 1.2, -79.6], text: 'Water wakes the tulip', full: 'A tulip bud. Water wakes it.', facing: -0.5 });
     L.beat({ at: [0, 1.2, -78.4], r: 2.4, lines: [['homama', 'That wall was ankle high this morning.'], ['roji', 'Tulips open for water. Watch.']] });
 
     // ================================================================ 3: the leaking tap and the hose
@@ -335,7 +335,7 @@ export default {
     const raft = L.mover({ path: [[2, 0.5, -105.6], [2, 0.5, -110.4]], size: [2.3, 0.34, 2.3], speed: 0.18, drive: () => (ridden(raft) ? sail.spin() : 0) });
     A.skin(L, raft, A.raftGeo(), { y: 0.0 });
     const sail = A.breeze(L, { pos: raft.mesh.position, useRange: 8.6, decay: 0.5, label: 'Blow the raft' });
-    L.sign({ at: [5, 0, -101.6], text: 'She blows the raft. He rides. Then he stands on the hose.', facing: -0.5 });
+    L.sign({ at: [5, 0, -101.6], text: 'She blows the raft. He rides.', full: 'She blows the raft. He rides. Then he stands on the hose.', facing: -0.5 });
     L.beat({ at: [2, 0, -101.4], r: 2.6, lines: [['roji', 'A bottle cap. That will float.'], ['homama', 'Hop on. I will be the wind.']] });
     L.beat({ at: [-5.4, 0, -114.4], r: 1.3, lines: [['roji', 'I am standing on the hose. The stream stopped!'], ['homama', 'Stay there. I am coming over.']] });
     L.checkpoint({ at: [0, 0, -119.4], name: 'Over the stream' });
@@ -419,7 +419,7 @@ export default {
       if (!L2.owner || caught || bend > 0.5) return;
       for (const x of L2.actors) if (!(x.respawn > 0) && Math.abs(x.pos.x) < 1.75 && Math.abs(x.pos.z - HZ) < 0.8 && x.y < 3) L2.sendBack(x);
     });
-    L.sign({ at: [3.8, 0, -123.4], text: 'A split in the hose. Her fan blows the water aside. Beyond it, his can grows a leaf to catch it.', facing: -0.5 });
+    L.sign({ at: [3.8, 0, -123.4], text: 'Fan the water aside', full: 'A split in the hose. Her fan blows the water aside. Beyond it, his can grows a leaf to catch it.', facing: -0.5 });
     L.beat({ at: [0, 0, -122.4], r: 2.4, lines: [['roji', 'The hose has split. That is a shower.'], ['homama', 'I can blow it aside. Run when it bends.']] });
     L.beat({ at: [0.8, 0, -131.9], r: 1.8, lines: [['roji', 'A leaf for an umbrella. Come under.'], ['homama', 'You think of everything.']] });
     L.checkpoint({ at: [0, 0, -133.4], name: 'Under the hose' });
@@ -510,7 +510,7 @@ export default {
       }
       struck = down;
     };
-    L.sign({ at: [-1.2, 0, -134.2], text: 'A ball sunk in a jam jar. Water floats it up. Wind rolls it down the cane.', facing: 0.4 });
+    L.sign({ at: [-1.2, 0, -134.2], text: 'Float the ball. Blow it down.', full: 'A ball sunk in a jam jar. Water floats it up. Wind rolls it down the cane.', facing: 0.4 });
     L.beat({ at: [0, 0, -135], r: 2.4, lines: [['homama', 'A puddle from the hose. Too wide to jump.'], ['roji', 'And that is Mishmish\'s ball in the jar. It would knock the plant label flat.']] });
     L.checkpoint({ at: [0, 0, -148.8], name: 'Over the puddle' });
 
@@ -578,7 +578,7 @@ export default {
         L2.say(low.who, low.who === 'roji' ? 'I am on the leaf. Dry it and I come down, soak it and I come up.' : 'I am on the leaf. Soak the sponge from up there!', 2600);
       }
     });
-    L.sign({ at: [0.6, 0, -153.6], text: 'A wet sponge is heavy and holds the leaf up. Her fan dries it and the leaf comes down. His can soaks it again.', facing: -0.5 });
+    L.sign({ at: [0.6, 0, -153.6], text: 'Wet sponge lifts the leaf', full: 'A wet sponge is heavy and holds the leaf up. Her fan dries it and the leaf comes down. His can soaks it again.', facing: -0.5 });
     L.beat({ at: [0, 0, -152.2], r: 2.4, lines: [['homama', 'That sponge is soaked. It is holding the leaf up there.'], ['roji', 'Dry it out and the leaf comes down. Then I soak it and up we go.']] });
     L.beat({ at: [-3.2, 3.2, -158], r: 1.6, lines: [['roji', 'Up like a bucket in a well.'], ['homama', 'Heavy when wet, light when dry. Like my hair.'], ['homama', 'And look, a bubble wand. Wet it for me.'], ['roji', 'We hop down on bubbles? You are the wind. I go first.']] });
     L.checkpoint({ at: [-1.4, 3.2, -158], name: 'On the bricks' });
@@ -669,7 +669,7 @@ export default {
         b.was = life;
       }
     };
-    L.sign({ at: [4.2, 3.2, -158.2], text: 'A bubble wand. His can wets it. Her fan blows bubbles to hop down. They pop, so keep hopping.', facing: -0.3 });
+    L.sign({ at: [4.2, 3.2, -158.2], text: 'Wet the wand. Blow. Hop.', full: 'A bubble wand. His can wets it. Her fan blows bubbles to hop down. They pop, so keep hopping.', facing: -0.3 });
     L.beat({ at: [0, 0, -170.4], r: 2.2, lines: [['roji', 'I rode a bubble.'], ['homama', 'Three. I counted every one.']] });
     L.checkpoint({ at: [0, 0, -170.4], name: 'Past the bubbles' });
 
@@ -696,7 +696,7 @@ export default {
     const heavy = L.plate({ at: [3.6, 0, -179.6], r: 1.15, needs: 2, label: 'Heavy pad' });
     heavy.assist = false; // one of them is not heavy enough, so the partner leaves this pad to the acorn
     L.door({ at: [0, 0, -183.5], size: [3.5, 2.3, 0.5], on: () => heavy.state.down, color: '#c9a070' });
-    L.sign({ at: [5.6, 0, -177.2], text: 'This pad wants something heavy. Carry it, then throw it on.', facing: -0.6 });
+    L.sign({ at: [5.6, 0, -177.2], text: 'Throw something heavy on', full: 'This pad wants something heavy. Carry it, then throw it on.', facing: -0.6 });
     L.beat({ at: [0, 0, -177.6], r: 2.2, lines: [['roji', 'An acorn, up on that stone.'], ['homama', 'Stand on the leaf. I will fan you up to it.']] });
     for (let i = 0; i < 5; i++) A.carrot(d, rnd, 6 + rnd() * 5, -203 - i * 2.4, 1.3 + rnd() * 0.5);
     for (let i = 0; i < 4; i++) A.lettuce(d, rnd, -7.5 - rnd() * 3, -202 - i * 3.6, 1.2 + rnd() * 0.5);
@@ -723,7 +723,7 @@ export default {
     const snail = L.mover({ path: [[0.1, 1.3, -197.2], [4.6, 1.3, -194.6], [8.8, 1.3, -192.2]], size: [3.3, 2.6, 2.3], speed: 0.085, drive: () => ((snail.state.p < 0.5 ? lettuce.state.g >= 1 : lettuce2.state.g >= 1) ? wake.spin() : 0) });
     A.skin(L, snail, A.snailGeo(), { y: -1.3, s: 1.55 });
     const wake = A.breeze(L, { pos: snail.mesh.position, useRange: 5.5, decay: 0.3, label: 'Wake the snail' });
-    L.sign({ at: [-2.6, 0, -190.6], text: 'Do not push a snail. Wake it gently, and lay it a trail of wet leaves.', facing: 0.4 });
+    L.sign({ at: [-2.6, 0, -190.6], text: 'Wet leaves lead the snail', full: 'Do not push a snail. Wake it gently, and lay it a trail of wet leaves.', facing: 0.4 });
     L.checkpoint({ at: [0.6, 0, -189], name: 'The vegetable patch' });
     L.beat({ at: [0.4, 0, -192], r: 2.4, lines: [['homama', 'A snail, fast asleep in the only gap.'], ['roji', 'Wake it gently. I will wet the lettuce for it.']] });
     L.beat({ at: [6.6, 0, -193.8], r: 2.2, lines: [['roji', 'It stopped halfway. It wants another wet leaf.'], ['homama', 'Then we lay it a trail. Fan when it is ready.']] });
@@ -739,7 +739,7 @@ export default {
     const w5 = L.pinwheel({ at: [-3.2, 1.5, -209.2], r: 0.8, facing: 0.4 });
     const hold = L.plate({ at: [2.4, 0, -215.2], r: 0.9, label: 'Hold the gate' });
     L.door({ at: [0, 0, -212], size: [3.3, 2.2, 0.4], on: () => w5.spin() > 0.5 || hold.state.down, color: '#c9a070' });
-    L.sign({ at: [3.6, 0, -208.4], text: 'The windmill lifts the gate. The pad beyond holds it up.', facing: -0.5 });
+    L.sign({ at: [3.6, 0, -208.4], text: 'Windmill lifts. Pad holds.', full: 'The windmill lifts the gate. The pad beyond holds it up.', facing: -0.5 });
     L.beat({ at: [0, 0, -207.6], r: 2.4, lines: [['homama', 'Our garden gate. I can spin that windmill.'], ['roji', 'I will run through and hold it from the far side.']] });
 
     // ================================================================ 6: the dandelion and the fountain
@@ -816,7 +816,7 @@ export default {
       }
       if (k <= 0) ride.said = 0;
     });
-    L.sign({ at: [3.6, 0, -224.6], text: 'Water the dandelion. Blow its seed loose. Then both climb on.', facing: -0.5 });
+    L.sign({ at: [3.6, 0, -224.6], text: 'Water it. Blow. Climb on.', full: 'Water the dandelion. Blow its seed loose. Then both climb on.', facing: -0.5 });
     // a goldfish the size of a whale, going round under the water, and the fountain's spray
     const fish = new THREE.Mesh(
       A.keep(L, (() => {
@@ -895,7 +895,7 @@ export default {
     const padR = L.plate({ at: [5, STEP, -324.6], r: 1.0, label: 'Mat corner' });
     // latch: the door stays open once opened, and says so in its state, so the other device knows too
     const flap = L.door({ at: [0, STEP, -328.8], size: [5.2, 4.9, 0.4], latch: true, on: () => !!padL.state.down && !!padR.state.down, color: '#d9b07a' });
-    L.sign({ at: [0, STEP, -313.2], text: 'One on each end of the mat, both at once. Cross wide of the paw.' });
+    L.sign({ at: [0, STEP, -313.2], text: 'Both ends of the mat', full: 'One on each end of the mat, both at once. Cross wide of the paw.' });
     // a flowerpot at the end of the step, and Mishmish's bell behind it
     d.put(new THREE.CylinderGeometry(2.6, 2, 4.4, 18).translate(0, 2.2, 0), ['#c9754f', '#e8a27c'], [9.6, STEP, -324]);
     solid(9.6, -324, 2.5);

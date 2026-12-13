@@ -55,10 +55,12 @@ const BUSY = 0.4; // the script's share of a frame from which the processor coun
 const SETTLE = 700; // after a change of level, before frames count again
 const UP_WAIT = 10000;
 const UP_WAIT_MAX = 120000;
-const DOWN_HOLD = 30000;
+const DOWN_HOLD = 60000; // (30 s until the camera pass: a try that did not pay is not worth repeating that soon)
 const DOWN_HOLD_MAX = 600000;
 const PAYS = 0.93;
-const PROBE = [1, 2, 3, 99];
+const PROBE = [1, 3]; // levels below where a try started: one step, then four; if neither pays the resolution is not the limit
+// (it was 1, 3, 6, then the bottom: on a laptop held under its screen's rate by its processor that was four changes of
+// sharpness in eight seconds, down to quarter-size shadow maps and back, for nothing)
 const MIN_SHADOW = 256;
 const LIGHT_OFF = 11; // ms a frame: under this for 30 s, the processor's lever goes off
 
@@ -225,8 +227,8 @@ export function createQuality(renderer, { base = 1, pin = null, off = false, per
     if (q.plateau && avg < q.plateau * 0.8) {
       q.plateau = 0; // the cap is gone
       q.cap = false;
-      downHold = DOWN_HOLD;
-      downHoldUntil = 0;
+      // (the wait before the next try stays as it is: a frame rate that wanders, 70 to 100 on a 120 Hz
+      // screen, lifts and sets this "cap" every minute, and each time used to start a new round of changes)
       note('cap lifted');
     }
     // What does not reach the aim becomes the plateau to hold
@@ -240,8 +242,14 @@ export function createQuality(renderer, { base = 1, pin = null, off = false, per
     };
     if (q.mode === 'probe') {
       if (avg <= slowLine) {
-        note('holds');
-        return watch();
+        // Fast enough now: because of the step, or by chance? Frames that hover at the line (55 a second
+        // on a 60 Hz screen) cross it both ways on their own, and each lucky window used to keep a lower
+        // level for good: five minutes of that ended at the bottom. A step is kept only if it paid.
+        if (avg < probe.before * PAYS) {
+          note('holds');
+          return watch();
+        }
+        return hold(probe.from, 'no gain: back, hold');
       }
       if (avg < probe.before * PAYS) {
         // It paid but is not enough yet: keep it and go on from here
@@ -290,7 +298,9 @@ export function createQuality(renderer, { base = 1, pin = null, off = false, per
         if (q.level >= limit) return hold(null, `holds ${Math.round(1000 / avg)} of ${q.hz}`);
         probe = { from: q.level, before: avg, tries: 0, limit };
         q.mode = 'probe';
-        setLevel(q.level + 1, 'slow: down');
+        // (on a screen faster than 60 Hz that still gets 60, the only levels to try are the ones nobody
+        // sees: go to the last of them at once and judge once, two changes instead of three)
+        setLevel(limit < top ? limit : q.level + 1, 'slow: down');
       }
       return;
     }

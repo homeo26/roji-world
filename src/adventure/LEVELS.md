@@ -36,7 +36,7 @@ The set (every one of these adds its own collider unless it says otherwise):
 | `L.prop(mesh, at)` | dressing, no collider |
 | `L.dress(obj, at)` | `L.add` with a place; the name says it stands still, so it is merged (see below) |
 | `L.live(obj)` | this one moves, turns, hides or changes colour later: keep it out of the merging |
-| `L.sign({ at, text, facing })` | a board with the words drawn on a canvas |
+| `L.sign({ at, text, full, facing })` | a hint board: `text` is what the board says, six words or fewer, in letters about 11 CSS px tall on a phone (the board is sized from the words); `full` is the whole sentence, shown as a caption in the line bubble when the one you play walks up; the board fades while one of the two is behind it |
 | `L.add(obj)` | anything of your own, under the level's group |
 | `L.physics.add(collider)` | `{ type: 'box'|'circle', x, z, hw, hd | r, h? }`; without `h` it is a wall |
 

@@ -542,7 +542,25 @@ export class ArenaHost {
           cam.near = 1;
           cam.far = 120;
           s.add(hemi, light, light.target);
-          return { hemi, sun: light, follow: (v) => (light.position.set(v.x + sun[0], v.y + sun[1], v.z + sun[2]), light.target.position.copy(v)) };
+          // A game whose camera travels moves the light with it. The shadow box moves in whole shadow-map
+          // dots (along the light's own right and up axes), so every shadow edge stays put while the view
+          // glides, instead of crawling a fraction of a dot each frame.
+          const basis = new THREE.Matrix4().lookAt(new THREE.Vector3(...sun), new THREE.Vector3(), light.up);
+          const right = new THREE.Vector3().setFromMatrixColumn(basis, 0);
+          const up = new THREE.Vector3().setFromMatrixColumn(basis, 1);
+          const follow = (v) => {
+            const dot = (cam.right - cam.left) / light.shadow.mapSize.x;
+            const r = v.x * right.x + v.y * right.y + v.z * right.z;
+            const u = v.x * up.x + v.y * up.y + v.z * up.z;
+            const dr = Math.round(r / dot) * dot - r;
+            const du = Math.round(u / dot) * dot - u;
+            const x = v.x + right.x * dr + up.x * du;
+            const y = v.y + right.y * dr + up.y * du;
+            const z = v.z + right.z * dr + up.z * du;
+            light.position.set(x + sun[0], y + sun[1], z + sun[2]);
+            light.target.position.set(x, y, z);
+          };
+          return { hemi, sun: light, follow };
         },
         indoor({ color = '#f7dcc8', warm = 1 } = {}) {
           const s = c.scene;

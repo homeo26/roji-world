@@ -147,7 +147,7 @@ export default {
     L.zone({ below: 0.6 }); // the bedroom floor, anywhere: back to the flag
     L.checkpoint({ at: [0, Q, 3.4], name: 'The foot of the bed' });
     L.beat({ at: [0, Q, 2.6], r: 3.2, cam: [0, 6, -30], lines: [['roji', 'The quilt is a mountain range. Pick a valley.'], ['homama', 'I fold laundry. Finally a useful superpower.']] });
-    L.sign({ at: [-3.4, Q, 0.2], text: 'He irons a glowing crease. She shoots a line from a button.' });
+    L.sign({ at: [-3.4, Q, 0.2], text: 'Iron a crease. Shoot a line.', full: 'He irons a glowing crease. She shoots a line from a button.' });
     const f1 = foldWall(-9, 9, -2.6, -4.6, Q, 3.4, { name: 'f1', at: [2.4, Q, -1.2] });
     L.beat({ at: [5.6, Q, -6.2], r: 2.4, lines: [['roji', 'Tape holds everything. Ask any doctor.']] });
     line({ name: 't1', a: [7.4, Q + 1.3, -6.4], b: [13.6, CS + 1.4, -9], speed: 3.6 });

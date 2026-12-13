@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { STOPS } from './config.js';
-import { World, islandSdf, PADS, FUTURE, CAR_SPOT, snowAt } from './world.js';
+import { World, islandSdf, shoreWobble, PADS, FUTURE, CAR_SPOT, snowAt } from './world.js';
 import { Station, BUILDERS, makePony } from './stations.js';
 import { makeScooter } from './scooter.js';
 import { BigMap } from './bigmap.js';
@@ -12,6 +12,7 @@ import { buildYumYum, buildPlaza } from './places.js';
 import { Kid } from './kid.js';
 import { Car } from './car.js';
 import { Effects } from './fx.js';
+import { Splash } from './feel/splash.js';
 import { Sound } from './audio.js';
 import { Input } from './input.js';
 import { UI, Minimap } from './ui.js';
@@ -308,6 +309,7 @@ const world = new World(scene);
 const physics = new Physics(world.colliders);
 if (!params.has('nogrid')) physics.useGrid(8); // thousands of colliders: look only at the nearby ones
 const fx = new Effects(scene);
+const splash = new Splash(scene); // into the pool: a ring on the water and drops (the same splash as Side by Side)
 fx.initExtras();
 const tweens = new Tweens();
 const sound = new Sound();
@@ -353,10 +355,13 @@ game.activities = new Activities(game);
 const spaces = new Spaces(game);
 game.spaces = spaces;
 
-// Island edge, unless we are inside a building far away
+// Island edge, unless we are inside a building far away. The sea is not walked into: the island ends in a
+// bank above the water, and the two stop at its lip, where the land is seen to end (it used to be an unseen
+// wall on the grass, 1.2 to 2.2 m short of the bank). Kids only; a ball or a car keeps the old margin.
 const islandBounds = (p, r, v, bounce) => {
   const s = islandSdf(p.x, p.z);
-  const margin = -0.9 - r;
+  if (s <= -0.9 - r) return;
+  const margin = r <= 0.4 ? -0.3 - r + shoreWobble(p.x, p.z) * 0.7 : -0.9 - r;
   if (s <= margin) return;
   const e = 0.05;
   let gx = islandSdf(p.x + e, p.z) - islandSdf(p.x - e, p.z);
@@ -1844,6 +1849,7 @@ const camLead = new THREE.Vector3();
 const camLast = new THREE.Vector3(Infinity, 0, 0); // where updateCamera left the look point: set from outside since, it is a cut
 const camGoal = new THREE.Vector3(); // where the look point was headed last frame
 let camZoom = 0;
+let camZoomVel = 0; // how fast the distance is changing (the spring's own speed)
 let camPunch = 0; // a short push in when a stamp lands
 // Roji and Homama show through a house or a tree that stands in front of them (src/feel/xray.js)
 const xray = makeXray(scene, world, physics, { roji: '#ff9fbd', homama: '#8db6ff' }, renderer);
@@ -2060,7 +2066,19 @@ function updateCamera(dt, t) {
   // The distance eases as well (it used to jump when a pad, the scooter or the car changed it)
   camPunch = camPunch < 0.01 ? 0 : damp(camPunch, 0, 7, dt);
   z *= 1 - 0.05 * camPunch;
-  camZoom = cut || !camZoom ? z : damp(camZoom, z, 8, dt);
+  // (on a spring, like the look point: a plain ease toward the new distance started at full speed, a lurch
+  // of 12 m/s when the scooter came out and 43 m/s when the car door shut)
+  if (cut || !camZoom) {
+    camZoom = z;
+    camZoomVel = 0;
+  } else {
+    const zw = 9;
+    const ze = Math.exp(-zw * dt);
+    const zo = camZoom - z;
+    const zg = (camZoomVel + zw * zo) * dt;
+    camZoom = z + (zo + zg) * ze;
+    camZoomVel = (camZoomVel - zw * zg) * ze;
+  }
   followPos.copy(camLook).addScaledVector(offset, camZoom);
   const a = t * 0.05 + 0.4;
   introPos.set(introLook.x + Math.sin(a) * 60, 40, introLook.z + Math.cos(a) * 60);
@@ -2087,32 +2105,34 @@ function updateCamera(dt, t) {
 }
 // The shadow pass draws the town a second time: 140 of the home view's 393 draw calls and 247,000 of its
 // 664,000 triangles. A frame that keeps the shadow map of the frame before saves all of it, and what moves
-// then has a shadow one frame old. So every other frame keeps it when that cannot show:
-// - nothing the players steer moved in the frame before (the two, the car, the camera): the town's own
-//   life (people strolling, flags) gets its shadows 30 times a second on a 60 Hz screen, which is under one
-//   shadow-map dot of lag at a stroll;
-// - frames come faster than 100 a second (quality.quick): shadows are still drawn 60 times a second;
-// - the processor is the limit (quality.light), as before: there the smoother frame is worth the lag.
-// While a player walks, rides or turns the camera on a 60 Hz screen the map is redrawn every frame, so
-// their own shadow never lags. With the governor off (?noq, ?capture) every frame redraws it.
+// then has a shadow one frame old. So every other frame keeps it only when that cannot show: when neither
+// of the two, nor the car, nor the pony moved in the frame before. The town's own life (people strolling,
+// flags) then gets its shadows 30 times a second on a 60 Hz screen, which is under one shadow-map dot of
+// lag at a stroll. The camera may glide meanwhile: the map is drawn in the world, and the box it covers
+// stays where it was drawn for that one frame.
+// While a player walks, rides or drives, the map is redrawn every frame at any frame rate, so their own
+// shadow never lags. (It used to be kept every other frame above 100 frames a second and whenever the
+// processor was the limit: at a walk on a 120 Hz screen the shadow stood 3 cm behind the feet every other
+// frame, 20 cm behind the car at speed, and more at 50 frames a second. That saving is gone.)
+// With the governor off (?noq, ?capture) every frame redraws it.
 const SHADOW_SAVER = !(params.has('noq') || (params.has('capture') && !params.has('gov'))); // (?q=0 keeps it: only the level is fixed)
 let shadowKept = false; // decided once at the start of a frame: the light, the culling and the draw agree
-const was = new Float32Array(16);
-const is = new Float32Array(16);
+const was = new Float32Array(11);
+const is = new Float32Array(11);
 function movedSinceLastFrame() {
   P().pos.toArray(is, 0); // (toArray writes in place; nothing is made here)
   C().pos.toArray(is, 3);
-  car.root.position.toArray(is, 6);
-  camera.position.toArray(is, 9);
-  camera.quaternion.toArray(is, 12);
+  (mount?.type === 'pony' ? mount.ctl.pony.root.position : car.root.position).toArray(is, 6);
+  is[9] = P().y;
+  is[10] = C().y;
   let moved = false;
-  for (let i = 0; i < 16; i++) if (Math.abs(is[i] - was[i]) > 1e-4) moved = true;
+  for (let i = 0; i < 11; i++) if (Math.abs(is[i] - was[i]) > 1e-4) moved = true;
   was.set(is);
   return moved;
 }
 const keepShadowNow = () => {
   const moved = movedSinceLastFrame();
-  const half = quality.light || (SHADOW_SAVER && started && (quality.quick || !moved));
+  const half = (quality.light || (SHADOW_SAVER && started)) && !moved;
   return half && (frameCount & 1) === 1 && !!sun.shadow.map && !arena.active;
 };
 
@@ -2404,10 +2424,9 @@ function updatePlayer(dt, ax) {
   if (stepVertical(p, physics, dt, water) === 'land') {
     p.kid.squash = 0.72;
     sound.land();
-    if (p.mode === 'swim') fx.burst(new THREE.Vector3(p.pos.x, p.y + 0.1, p.pos.z), ['#ffffff', '#bdefff', '#7fd3ff'], 26);
+    if (p.mode === 'swim') splash.wet(p.pos.x, water ? water.y : p.y, p.pos.z, 1.2); // jumped in: a splash on the surface
     else fx.puff(p.pos);
-  }
-  if (!wasSwim && p.mode === 'swim') fx.burst(new THREE.Vector3(p.pos.x, p.y + 0.1, p.pos.z), ['#ffffff', '#bdefff'], 16);
+  } else if (!wasSwim && p.mode === 'swim') splash.wet(p.pos.x, water ? water.y : p.y, p.pos.z); // waded in
   if (scooting && p.mode === 'swim') stopScooting(); // into the water: the scooters wait on the side
   if (p.jumpBuf > 0) {
     p.jumpBuf -= dt;
@@ -2518,10 +2537,13 @@ function updateCompanion(dt) {
   }
   // Follow the player up onto ledges they jumped to
   if (p.y > c.y + 0.3 && c.speed < 0.5 && airOf(c) < 0.02 && c.pos.distanceTo(p.pos) < 2.4 && Math.random() < dt * 2) tryJump(c);
-  if (stepVertical(c, physics, dt, spaces.waterAt(c.pos.x, c.pos.z)) === 'land') {
+  const cWater = spaces.waterAt(c.pos.x, c.pos.z);
+  const cSwam = c.mode === 'swim';
+  if (stepVertical(c, physics, dt, cWater) === 'land') {
     c.kid.squash = 0.78;
-    fx.puff(c.pos);
-  }
+    if (c.mode === 'swim') splash.wet(c.pos.x, cWater ? cWater.y : c.y, c.pos.z, 1.2);
+    else fx.puff(c.pos);
+  } else if (!cSwam && c.mode === 'swim') splash.wet(c.pos.x, cWater ? cWater.y : c.y, c.pos.z); // the partner goes in with a splash too
 }
 
 // People are solid: Roji and Homama step around the people of the place they are in instead of walking
@@ -2688,6 +2710,7 @@ window.__roji = {
     }
     if (!mount) car.update(dt, elapsed);
     fx.update(dt, elapsed);
+    splash.update(dt);
     updateCamera(dt, elapsed);
     xray.update(dt, started && !spaces.inside && mount?.type !== 'car' && !game.activities.active && !wardrobeTarget && introBlend > 0.98, P(), actors);
     camera.updateMatrixWorld();
@@ -2914,6 +2937,7 @@ function frame(time) {
   } else if (!started && !homeWarm && frameCount % 2 === 0) warmHome();
   if (!arena.active) game.life.emit('tick', dt, t);
   fx.update(dt, t);
+  splash.update(dt);
   updateCamera(dt, t);
   xray.update(dt, started && !spaces.inside && mount?.type !== 'car' && !game.activities.active && !wardrobeTarget && introBlend > 0.98, P(), actors);
   weatherFx.update(dt, t, W, camLook, !spaces.inside);

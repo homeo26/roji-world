@@ -85,7 +85,8 @@ export function buildAlley(scene) {
     val.position.set(0, 3.55, COUNTER_Z + 0.85);
     bg.add(val);
     // name board on top
-    const sign = mesh(new THREE.PlaneGeometry(3.0, 0.72), umat('#ffffff', { map: canvasTexture(480, 116, (c, w, h) => {
+    // the booth's name, as wide as the booth: about 11 CSS px tall on a phone from where you choose (it was 8)
+    const sign = mesh(new THREE.PlaneGeometry(3.9, 0.94), umat('#ffffff', { map: canvasTexture(480, 116, (c, w, h) => {
       c.fillStyle = b.color;
       roundRect(c, 4, 4, w - 8, h - 8, 44);
       c.fill();
@@ -95,11 +96,11 @@ export function buildAlley(scene) {
       c.fillStyle = '#ffffff';
       c.textAlign = 'center';
       c.textBaseline = 'middle';
-      fitText(c, b.name, w / 2, h / 2 + 3, w * 0.84, 64);
+      fitText(c, b.name, w / 2, h / 2 + 3, w * 0.9, 76);
     }), rough: 0.7 }), { cast: false });
-    sign.position.set(0, 4.95, -2.2);
+    sign.position.set(0, 5.02, -2.2);
     bg.add(sign);
-    bg.add(k.at(k.rbox(3.15, 0.85, 0.1, '#fff4e3', 0.04), 0, 4.95, -2.28));
+    bg.add(k.at(k.rbox(4.05, 1.07, 0.1, '#fff4e3', 0.04), 0, 5.02, -2.28));
     // prizes hanging along the top of each booth: what you can win
     ['mimi', 'teddy', 'bobo', 'duckie', 'balloon'].forEach((id, i) => {
       const pm = prizeModel(id);
@@ -133,16 +134,16 @@ export function buildAlley(scene) {
   g.add(shelf);
   shelf.add(k.at(k.box(2.6, 3.4, 0.5, '#d4a373'), 0, 1.7, -0.3));
   for (const y of [0.7, 1.55, 2.4, 3.25]) shelf.add(k.at(k.box(2.7, 0.08, 0.75, '#9b6a43'), 0, y, -0.05));
-  shelf.add(k.at(k.rbox(2.6, 0.6, 0.1, '#ef5b6f', 0.04), 0, 3.85, -0.1));
-  const ss = mesh(new THREE.PlaneGeometry(2.4, 0.5), umat('#ffffff', { map: canvasTexture(400, 84, (cc, w, h) => {
+  shelf.add(k.at(k.rbox(2.7, 0.8, 0.1, '#ef5b6f', 0.04), 0, 3.95, -0.1));
+  const ss = mesh(new THREE.PlaneGeometry(2.6, 0.7), umat('#ffffff', { map: canvasTexture(400, 108, (cc, w, h) => {
     cc.fillStyle = '#ef5b6f';
     cc.fillRect(0, 0, w, h);
     cc.fillStyle = '#ffffff';
     cc.textAlign = 'center';
     cc.textBaseline = 'middle';
-    fitText(cc, 'Our prizes', w / 2, h / 2 + 2, w * 0.8, 50);
+    fitText(cc, 'Our prizes', w / 2, h / 2 + 2, w * 0.88, 76);
   }), rough: 0.7 }), { cast: false });
-  ss.position.set(0, 3.85, -0.04);
+  ss.position.set(0, 3.95, -0.04);
   shelf.add(ss);
   // Lamps and trees round the edges, and the castle far behind
   for (const x of [-10.2, 13.2]) {

@@ -608,9 +608,57 @@ export function bounce(L, { at = [0, 0, 0], r = 0.75, power = 12, color = '#f58f
 }
 
 // ------------------------------------------------------------------ hazard
+// The surface of water that sends you back, one unit across (the mesh is scaled to sx by sz metres). It
+// must not look like a puddle to walk through: a line of white foam along the bank, pale shallows, and a
+// middle that is plainly deep. All in vertex colours, so the rim costs no draw call.
+export function waterGeo(round, sx, sz, color = '#7fd2e8', deep = '#5aa0d0') {
+  const small = Math.min(sx, sz);
+  const inset = [0, Math.min(0.2, small * 0.1), Math.min(0.24, small * 0.12), Math.min(1.1, small * 0.42)]; // metres in from the bank
+  const base = new THREE.Color(color);
+  const cols = [new THREE.Color('#ffffff'), new THREE.Color('#ffffff'), base.clone().lerp(new THREE.Color('#ffffff'), 0.25), base.clone().multiply(new THREE.Color(deep))]; // deep: what the middle is darkened by ('#ffffff' leaves it)
+  const pos = [];
+  const col = [];
+  const idx = [];
+  const n = round ? 40 : 4;
+  // rings of n points, from the bank inward, then one point in the middle
+  for (let r = 0; r < inset.length; r++) {
+    for (let i = 0; i < n; i++) {
+      if (round) {
+        const a = (i / n) * Math.PI * 2;
+        const k = 0.5 - inset[r] / sx;
+        pos.push(Math.cos(a) * k, Math.sin(a) * k, 0);
+      } else {
+        const x = 0.5 - inset[r] / sx;
+        const y = 0.5 - inset[r] / sz;
+        pos.push(i === 0 || i === 3 ? -x : x, i < 2 ? -y : y, 0);
+      }
+      col.push(cols[r].r, cols[r].g, cols[r].b);
+    }
+  }
+  const mid = pos.length / 3;
+  pos.push(0, 0, 0);
+  col.push(cols[3].r, cols[3].g, cols[3].b);
+  for (let r = 0; r < inset.length - 1; r++) {
+    for (let i = 0; i < n; i++) {
+      const a = r * n + i;
+      const b = r * n + ((i + 1) % n);
+      idx.push(a, b, a + n, b, b + n, a + n);
+    }
+  }
+  const last = (inset.length - 1) * n;
+  for (let i = 0; i < n; i++) idx.push(last + i, last + ((i + 1) % n), mid);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
 // A thorn patch, a puddle, a crawling beetle: touching it puts you back at the last checkpoint, cheerfully.
 // There is no fail state and no lives; a hazard only costs a few seconds.
-export function hazard(L, { at = [0, 0, 0], size = [2, 2], kind = 'thorn', path = null, speed = 1.4, round = false, dry = null, below = null, mesh = null, color = '#7fd2e8' } = {}) {
+export function hazard(L, { at = [0, 0, 0], size = [2, 2], kind = 'thorn', path = null, speed = 1.4, round = false, dry = null, below = null, mesh = null, color = '#7fd2e8', wet = kind === 'water', top = null } = {}) {
+  // `wet`: it is water (yours to draw when kind is 'none'), so going in is a splash at height `top`.
   // kind 'water' is a pool (a disc when `round`, else a rectangle); kind 'none' has no look of its own
   // (`mesh` is yours). `round` tests a circle of diameter size[0] instead of a box, `dry(L)` switches the
   // hazard off while it returns true, and `below` only catches feet under that height (wading, not crossing).
@@ -629,8 +677,10 @@ export function hazard(L, { at = [0, 0, 0], size = [2, 2], kind = 'thorn', path 
     }
     fuse(g); // nine thorns, one mesh
   } else if (kind === 'water') {
-    const pool = util.mesh(round ? new THREE.CircleGeometry(size[0] / 2, 36) : new THREE.PlaneGeometry(size[0], size[1]), util.mat(color, { rough: 0.18, transparent: true, opacity: 0.82 }), { cast: false });
+    // a foam line along the bank and a deep middle (waterGeo): it reads as water to stay out of
+    const pool = util.mesh(waterGeo(round, size[0], round ? size[0] : size[1], color), new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.18, transparent: true, opacity: 0.86 }), { cast: false });
     pool.rotation.x = -Math.PI / 2;
+    pool.scale.set(size[0], round ? size[0] : size[1], 1);
     pool.position.y = 0.05;
     g.add(pool);
   } else if (kind === 'none') {
@@ -654,6 +704,14 @@ export function hazard(L, { at = [0, 0, 0], size = [2, 2], kind = 'thorn', path 
     reset() {
       p.state.p = 0;
       p.state.dir = 1;
+    },
+    // Water: the engine asks where the splash goes (a piece that is `wet`, and whether (x, z) is in it)
+    wet,
+    top,
+    wetAt(x, y, z) {
+      if (dry && dry(L)) return false;
+      if (round) return Math.hypot(x - g.position.x, z - g.position.z) <= size[0] / 2 + 0.1;
+      return Math.abs(x - g.position.x) <= size[0] / 2 + 0.1 && Math.abs(z - g.position.z) <= size[1] / 2 + 0.1;
     },
     // Would somebody standing at (x, z) with their feet at y be sent back? The follower asks before it steps.
     covers(x, y, z) {
