@@ -484,6 +484,7 @@ export default {
     L.add(L.live(cushRow));
     const cushCol = solid(-9, 9, -241, -239.6, P + 6.4);
     let cushK = 0;
+    let boardT = 0; // seconds somebody has sat on the hanger car before it leaves (the owner's clock)
     line({ name: 't43', mode: 'tramp', a: [-3.5, P + 3.95, -236.4], b: [-0.5, P + 3.95, -236.4], foot: 0.55, range: 3, power: () => 13.5, push: () => [0, -4.5] }, 'peg', 'peg');
     L.checkpoint({ at: [0, P, -245], name: "Roji's pillow" });
     L.dress(A.gift(mats, 3.6, 2.5, 3.6), [2.4, P, -254.4]);
@@ -621,10 +622,13 @@ export default {
             riders++;
           }
         } else if (loaded && drives(a) && !(a.carCool > 0) && !(a.respawn > 0) && W.car < 0.03 && Math.abs(a.pos.x) < 1.5 && a.pos.z < -115.2 && a.pos.z > -117.8 && Math.abs(a.y - 8.4) < 0.5) a.car = 1;
-        else if (Math.abs(a.pos.z - cz) < 0.8 && Math.abs(a.pos.x) < 1 && Math.abs(a.y - 8.72) < 0.25 && W.car > 0.03) riders++; // the other device's rider
+        else if (!drives(a) && Math.abs(a.pos.z - cz) < 0.8 && Math.abs(a.pos.x) < 1 && Math.abs(a.y - 8.72) < 0.25) riders++; // the other device's rider, also one sitting on it before it leaves
       }
       if (own) {
-        if (riders && loaded) {
+        // it waits a moment for the second one to step on before it leaves (two players walk on half a
+        // second apart, and whoever missed it sat on the next car, which never went)
+        boardT = riders && loaded ? boardT + dt : 0;
+        if (riders && loaded && (W.car > 0 || boardT > 1.2)) {
           W.car = Math.min(1, W.car + (dt * 1.9) / CARLEN);
           W.carWait = 1.2;
         } else if (W.car > 0) {

@@ -306,7 +306,9 @@ export default {
       for (let i = 0; i < NOOKS.length; i++) if (nooks[i].state.o && Math.abs(a.pos.x - NOOKS[i]) < 1.15 && a.pos.z < -186.4) return true;
       return false;
     };
-    L.checkpoint({ at: [56.5, 14, -187], name: 'Past the paw', r: 1.2 });
+    // a step in from the shelf's back edge: after a reload the partner's place is a step "behind" the player
+    // (toward that edge), and from -187 he walked off it
+    L.checkpoint({ at: [56.5, 14, -186.2], name: 'Past the paw', r: 1.2 });
     // the tin car: wound up by the crank, it crosses to the diploma's end of the shelf
     const crank2 = L.piece('spot', { name: 'key', at: [56.4, 14, -184.4], label: 'Hold the wind-up key', want: () => onShelf() && lead().pos.x > 55 && lead().pos.x < 60 });
     const car = L.mover({ path: [[58.8, 13.85, -184.9], [70.2, 13.85, -184.9]], size: [2.6, 0.3, 2.6], speed: 0.07, color: '#d84a55', drive: () => (crank2.state.o && car.aboard > 1.2 ? 1 : car.aboard > 0 || car.empty < 1.5 ? 0.051 : 0) });
@@ -584,7 +586,9 @@ export default {
       if (W.pw < 3.4) {
         const px = 57 - (W.pw / 3.4) * 23;
         for (const a of L2.actors) {
-          if ((solo() && a !== me) || a.respawn > 0 || a.y < 13.5 || a.pos.x < 35 || a.pos.x > 55.6 || a.pos.z > -183) continue;
+          // her reach stops short of the flag past her: a reload or a fall puts them at 55.6 and 57.4 there, and at
+          // 55.6 she used to carry whoever stood on the left all the way back to the bell
+          if ((solo() && a !== me) || a.respawn > 0 || a.y < 13.5 || a.pos.x < 35 || a.pos.x > 54.9 || a.pos.z > -183) continue;
           if (Math.abs(a.pos.x - px) < 1.3 && !sheltered(a)) {
             if (L2.moves(a)) {
               a.pos.x = Math.max(34.2, px - 1.3);

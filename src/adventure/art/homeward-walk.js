@@ -12,7 +12,7 @@
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export function start(adv, { fast = true, from = 0, to = 99 } = {}) {
+export function start(adv, { fast = true, from = 0, to = 99, asH = false } = {}) {
   const L = adv.L;
   const bot = { ax: { x: 0, y: 0 }, held: new Set(), pressed: new Set() };
   const input = adv.ctx.input;
@@ -191,6 +191,136 @@ export function start(adv, { fast = true, from = 0, to = 99 } = {}) {
     look: (s = 3.4) => B.wait(s), // a person looking at a new puzzle before trying it
     read: (s = 2.6) => B.wait(s), // a line being read
   };
+
+  // ---------------------------------------------------------------- alone as Homama (asH)
+  // He leads the walk and Roji follows. Her light is a Swap away: Swap, light it, Swap back, as a person
+  // playing him alone would. His magnet is in his own hand: he pulls what is in reach himself, and where he
+  // cannot (the metal is out of his reach, or her light has to be held at the same time) it is Swap and Call.
+  // Where the walk as Roji waits for Homama to come, this one waits for Roji: Call brings her.
+  const how = [];
+  if (asH) {
+    const R = { beam: B.beam, light: B.light, callMate: B.callMate, follow: B.follow };
+    const swapTo = async (who) => {
+      if (adv.playing === who) return;
+      adv.swap(); // the Swap button
+      await B.wait(0.5);
+    };
+    const asRoji = async (fn, regroup = false) => {
+      const h = me();
+      const hx = h.pos.x;
+      const hz = h.pos.z;
+      const hy = h.y;
+      await swapTo('roji');
+      const r = me();
+      if (Math.hypot(r.pos.x - hx, r.pos.z - hz) > 0.8 && Math.abs(r.y - hy) < 0.8) await B.go(hx, hz, { r: 0.3, timeout: 8 }).catch((e) => { if (e.message === 'done') throw e; });
+      try {
+        return await fn();
+      } finally {
+        if (!adv.done) {
+          await swapTo('homama');
+          const a = me();
+          const d = Math.hypot(a.pos.x - hx, a.pos.z - hz);
+          if (regroup && d > 1.2 && d < 12 && Math.abs(a.y - hy) < 0.6) await B.go(hx, hz, { r: 0.8, timeout: 8 }).catch((e) => { if (e.message === 'done') throw e; });
+        }
+      }
+    };
+    // the nearest metal that takes the magnet now, if it is in reach from where he stands
+    const selfMagnet = async (fn, timeout) => {
+      const a = me();
+      let p = null;
+      let bd = 1e9;
+      for (const q of L.pieces) {
+        if (q.kind !== 'metal' || ('tool' in q && !q.tool)) continue;
+        const d = Math.hypot(q.pos.x - a.pos.x, q.pos.z - a.pos.z);
+        if (d < bd) {
+          bd = d;
+          p = q;
+        }
+      }
+      if (!p || bd > Math.min(9, p.useRange || 9) * 0.9) return false;
+      const end = adv.time + timeout;
+      while (!fn()) {
+        if (adv.time > end) {
+          bot.held.delete('action');
+          return false;
+        }
+        stop();
+        a.yaw = Math.atan2(p.pos.x - a.pos.x, p.pos.z - a.pos.z);
+        bot.held.add('action');
+        await frame();
+      }
+      bot.held.delete('action');
+      return true;
+    };
+    // a light that has to be held on something that moves or is no paint (a record label under her feet,
+    // the cat, the moth's nail, the boat's motor) is hers to hold: the walk is hers to the end of the stretch
+    const hers = async (what) => {
+      if (adv.playing === 'roji') return;
+      how.push(`as Roji to the end of the stretch: ${what}`);
+      const h = me();
+      const hx = h.pos.x;
+      const hz = h.pos.z;
+      const hy = h.y;
+      await swapTo('roji');
+      const r = me();
+      if (Math.hypot(r.pos.x - hx, r.pos.z - hz) > 0.8 && Math.abs(r.y - hy) < 0.8) await B.go(hx, hz, { r: 0.3, timeout: 8 }).catch((e) => { if (e.message === 'done') throw e; });
+    };
+    B.beam = async (pos, s, o) => {
+      await hers('her light held on something');
+      return R.beam(pos, s, o);
+    };
+    // her light: Call first (it is her job and she can see it); if she does not light it, Swap and light it
+    B.light = async (name, s, i = 0) => {
+      if (adv.playing === 'roji') return R.light(name, s, i);
+      const p = B.named(name, i);
+      if (!p) fail(`no piece called ${name}`);
+      // lit now: her beam is resting on it this frame (its five seconds are not running down)
+      let prev = Infinity;
+      let lit = false;
+      const fresh = () => lit;
+      const end = adv.time + 3;
+      let next = 0;
+      while (adv.time < end) {
+        const t = p.state.t || 0;
+        lit = !!p.state.o && t > 0 && t >= prev;
+        prev = t;
+        if (lit) break;
+        if (adv.time > next) {
+          bot.pressed.add('call');
+          next = adv.time + 1.2;
+        }
+        stop();
+        await frame();
+      }
+      how.push(`${fresh() ? 'call' : 'swap'}: light ${name}${i ? ` ${i + 1}` : ''}`);
+      if (fresh()) return p;
+      await asRoji(() => R.light(name, s, i));
+      if (!p.state.o || p.state.t < 4) fail(`${name} was not lit afresh`);
+      return p;
+    };
+    B.follow = async (fn, o = {}) => {
+      if (o.beam) await hers('her light held on a ride');
+      return R.follow(fn, o);
+    };
+    B.callMate = async (fn, o = {}) => {
+      if (adv.playing === 'roji') return R.callMate(fn, o);
+      // where the two take different ways (he rides his magnet up a rail, she walks the glow paint), the
+      // walk is hers from here to the end of the stretch: Swap, and Call sends him his way
+      if (/^Homama /.test(o.what || '')) {
+        await hers(o.what);
+        return R.callMate(fn, o);
+      }
+      if (!o.beam) {
+        const ok = await selfMagnet(fn, 12);
+        how.push(`${ok ? 'his own magnet' : 'swap and call'}: ${o.what}`);
+        if (ok) return undefined;
+      } else {
+        await hers(`${o.what} (her light held while he pulls)`);
+        return R.callMate(fn, o);
+      }
+      return asRoji(() => R.callMate(fn, o), true);
+    };
+  }
 
   // ---------------------------------------------------------------- the route, stretch by stretch
   const STRETCH = [
@@ -516,6 +646,42 @@ export function start(adv, { fast = true, from = 0, to = 99 } = {}) {
     [
       'The snail trail and the brass tacks',
       async () => {
+        if (asH) {
+          // his own way over the trail: the brass tacks along the fence, the magnet held from tack to tack
+          await B.go(-3.2, -247.5, { timeout: 14, r: 0.5 });
+          const end = adv.time + 20;
+          let still = 0;
+          while (still < 30) {
+            // at the last perch, and held there a second so the pull is over before he lets go
+            if (Math.abs(me().pos.x + 9.4) < 0.8 && Math.abs(me().pos.z + 267) < 0.8 && me().y > 5.4) still++;
+            if (adv.time > end) fail('the tacks never took him along the fence');
+            const a = me();
+            const tk = [1, 2, 3, 4].map((n) => B.named(`brass tack ${n}`)).find((p) => p.pos.z < a.pos.z - 1.5) || B.named('brass tack 4');
+            a.yaw = Math.atan2(tk.pos.x - a.pos.x, tk.pos.z - a.pos.z);
+            stop();
+            bot.held.add('action');
+            await frame();
+          }
+          bot.held.delete('action');
+          how.push('his own magnet: the four brass tacks');
+          await B.wait(1);
+          await B.go(-3.9, -269.3, { timeout: 10, r: 0.6 });
+          await B.climb(-1.6, 1.1, -269.8, { timeout: 12, r: 1.4 });
+          await B.go(0, -270.4, { timeout: 14 });
+          // she comes over the chalk by herself, or is brought: Call until she is here
+          const near = () => Math.hypot(adv.mate.pos.x - me().pos.x, adv.mate.pos.z - me().pos.z) < 4 && Math.abs(adv.mate.y - me().y) < 1;
+          const until = adv.time + 40;
+          let next = 0;
+          while (!near()) {
+            if (adv.time > until) fail('Roji never came over the trail');
+            if (adv.time > next) {
+              bot.pressed.add('call');
+              next = adv.time + 1.2;
+            }
+            await frame();
+          }
+          return;
+        }
         await B.go(2, -247.2, { timeout: 14 });
         for (const [i, z] of [-252, -259, -266].entries()) {
           await B.light('chalk over the trail', 0.5, i);
@@ -562,6 +728,32 @@ export function start(adv, { fast = true, from = 0, to = 99 } = {}) {
         await B.go(0, -284.6, { r: 0.6, timeout: 8 });
         const stern = () => { const c = B.named('solar motor'); return [c.pos.x, c.pos.y, c.pos.z]; };
         await B.look(2.4);
+        if (asH && adv.playing === 'homama') {
+          // alone as him: he rides, she keeps her light on the motor (her job, on Call), his magnet clears the cans
+          how.push('call: her light on the motor; his own magnet: the tin cans');
+          const end2 = adv.time + 150;
+          let next = 0;
+          let was = B.W.boat;
+          while (B.W.boat > 0.02) {
+            if (adv.time > end2) fail(`the boat never reached the plinth with him aboard (boat ${B.W.boat.toFixed(2)}, cans ${B.W.float}${B.W.float2}${B.W.float3})`);
+            if (adv.time > next) {
+              if (Math.abs(B.W.boat - was) < 0.01) bot.pressed.add('call');
+              was = B.W.boat;
+              next = adv.time + 4;
+            }
+            const need = (!B.W.float && B.W.boat < 0.77) || (!B.W.float2 && B.W.boat < 0.5) || (!B.W.float3 && B.W.boat < 0.23);
+            const a = me();
+            let q = null;
+            if (need) for (const p of L.pieces) if (p.kind === 'metal' && p.tool && /can/.test(p.name || '') && (!q || Math.hypot(p.pos.x - a.pos.x, p.pos.z - a.pos.z) < Math.hypot(q.pos.x - a.pos.x, q.pos.z - a.pos.z))) q = p;
+            if (q) {
+              a.yaw = Math.atan2(q.pos.x - a.pos.x, q.pos.z - a.pos.z);
+              bot.held.add('action');
+            } else bot.held.delete('action');
+            stop();
+            await frame();
+          }
+          bot.held.delete('action');
+        }
         // keep the light on the motor; Homama clears the can when the boat stops at it
         const end = adv.time + 120;
         while (B.W.boat > 0.02) {
@@ -571,7 +763,8 @@ export function start(adv, { fast = true, from = 0, to = 99 } = {}) {
           if (!B.W.float2 && B.W.boat < 0.5) await B.callMate(() => B.W.float2 >= 1, { what: 'the second tin can pulled aside', timeout: 20 });
           if (!B.W.float3 && B.W.boat < 0.23) await B.callMate(() => B.W.float3 >= 1, { what: 'the third tin can pulled aside', timeout: 20 });
         }
-        await B.go(-5, -303, { timeout: 10 });
+        if (asH) how.push(`off the boat from ${me().pos.x.toFixed(1)},${me().y.toFixed(1)},${me().pos.z.toFixed(1)}, boat ${B.W.boat.toFixed(2)}, motor at ${B.named('solar motor').pos.x.toFixed(1)},${B.named('solar motor').pos.z.toFixed(1)}`);
+        await B.go(-5, -303, { timeout: 10, r: asH ? 1 : 0.45 });
         await B.read(5.2);
         await B.go(-4.2, -299.4, { timeout: 10 });
         await B.go(3.6, -298.8, { timeout: 10 });
@@ -581,9 +774,46 @@ export function start(adv, { fast = true, from = 0, to = 99 } = {}) {
     ],
   ];
 
+  const HERS = new Set(['The watering can and the cork', 'The gap to the doormat', 'The moth, the key and the cat flap']);
   async function* run() {
+    if (asH && adv.playing !== 'homama') {
+      adv.swap();
+      await B.wait(0.5).catch(() => 0);
+    }
     for (const [i, [name, fn]] of STRETCH.entries()) {
       if (i < from || i > to) continue;
+      // the cork lift is her way up and the bead chain is his: she walks this one, he is called up after her
+      if (asH && HERS.has(name)) {
+        if (adv.playing !== 'roji') {
+          how.push(`as Roji for the whole stretch: ${name}`);
+          adv.swap();
+          await B.wait(0.5).catch(() => 0);
+        }
+      } else if (asH && adv.playing !== 'homama' && !adv.done) {
+        // back to him for the next stretch, from where she stands: Call him over first, then Swap
+        try {
+          const r = me();
+          const near = () => Math.hypot(adv.mate.pos.x - r.pos.x, adv.mate.pos.z - r.pos.z) < 2.6 && Math.abs(adv.mate.y - r.y) < 0.6;
+          const end = adv.time + 8;
+          let next = 0;
+          while (!near() && adv.time < end) {
+            if (adv.time > next) {
+              bot.pressed.add('call');
+              next = adv.time + 1.2;
+            }
+            await frame();
+          }
+          if (near()) {
+            const rx = r.pos.x;
+            const rz = r.pos.z;
+            adv.swap();
+            await B.wait(0.5);
+            await B.go(rx, rz, { r: 0.7, timeout: 6 }).catch((e) => { if (e.message === 'done') throw e; });
+          } else how.push(`as Roji, he had not caught up: ${name}`);
+        } catch (e) {
+          if (e.message !== 'done') throw e;
+        }
+      }
       const t0 = adv.time;
       try {
         await fn();
@@ -592,12 +822,12 @@ export function start(adv, { fast = true, from = 0, to = 99 } = {}) {
           yield { shot: name.toLowerCase().replace(/[^a-z0-9]+/g, '-'), name, t: adv.time, took: Math.round((adv.time - t0) * 10) / 10, drops: adv.drops, cp: adv.lastCp?.i };
           break;
         }
-        yield { done: true, error: `${name}: ${e.message}`, t: adv.time, marks, drops: adv.drops, cp: adv.lastCp?.i };
+        yield { done: true, error: `${name}: ${e.message}`, t: adv.time, marks, how, drops: adv.drops, cp: adv.lastCp?.i };
         return;
       }
       yield { shot: name.toLowerCase().replace(/[^a-z0-9]+/g, '-'), name, t: adv.time, took: Math.round((adv.time - t0) * 10) / 10, drops: adv.drops, cp: adv.lastCp?.i };
     }
-    yield { done: true, t: adv.time, marks, drops: adv.drops, finished: !!adv.done };
+    yield { done: true, t: adv.time, marks, how, drops: adv.drops, finished: !!adv.done };
   }
   return run();
 }

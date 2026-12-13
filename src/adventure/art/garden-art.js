@@ -449,6 +449,14 @@ export function water(L, { at = [0, 0, 0], size = [6, 6], dry = null, round = tr
     reset() {
       p.state.d = 0;
     },
+    // Would somebody standing at (x, z) with their feet at y be sent back? (asked by the follower, if the
+    // engine has the rule: see _reports/engine-requests.md, soloA)
+    covers(x, y, z) {
+      if (p.state.d > 0.6 || y > at[1] + 0.3) return false;
+      const dx = (x - at[0]) / (size[0] / 2 - 0.25);
+      const dz = (z - at[2]) / (size[1] / 2 - 0.25);
+      return round ? dx * dx + dz * dz < 1 : Math.abs(dx) < 1 && Math.abs(dz) < 1;
+    },
     update(L2, dt, t) {
       if (L2.owner) p.state.d = Math.max(0, Math.min(1, p.state.d + (dry && dry(L2) ? 1.4 : -0.8) * dt));
       const k = 1 - p.state.d;

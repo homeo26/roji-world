@@ -793,6 +793,12 @@ export class ArenaHost {
     c.camera.updateProjectionMatrix();
   }
 
+  // The scene frame() draws this frame, or null while a game is loading (the quality governor reads it)
+  get drawn() {
+    const c = this.current;
+    return c && !c.starting && c.game ? c.scene : null;
+  }
+
   // Called by the host loop every frame while a game is open.
   frame(dt, t) {
     const c = this.current;

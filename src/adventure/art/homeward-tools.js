@@ -293,6 +293,8 @@ export function metal(L, spec = {}) {
   const need = spec.n || 1;
   const fly = spec.fly || 0.6;
   const perch = () => (typeof spec.perch === 'function' ? spec.perch() : spec.perch || at);
+  let seen = 0; // how many of the owner's pulls this device has acted on (see update)
+  let quiet = null;
   const flights = [
     { on: false, t: 0, x: 0, y: 0, z: 0 },
     { on: false, t: 0, x: 0, y: 0, z: 0 },
@@ -332,6 +334,7 @@ export function metal(L, spec = {}) {
     reset() {
       Object.assign(p.state, { o: 0, n: 0, f: 0, c: 0 });
       for (const f of flights) f.on = false;
+      seen = 0;
       spec.reset?.(p, L);
     },
     pull(L2, actor) {
@@ -404,6 +407,20 @@ export function metal(L, spec = {}) {
           spec.on?.(p, L2);
         }
       }
+      // The other device: the owner's count has arrived. Do here what `on` does (a clip, a lid or a cap
+      // turns into a step that is solid), or the step exists on the owner's device only.
+      if (!L2.owner) {
+        // (its line was said by the owner and has already come over: not a second time here)
+        quiet ||= Object.assign(Object.create(L2), { say() {} });
+        while (seen < s.n) {
+          seen++;
+          spec.on?.(p, quiet);
+        }
+        if (s.n < seen) {
+          seen = s.n;
+          if (s.n === 0) spec.reset?.(p, L2);
+        }
+      } else seen = s.n;
       const k = s.n + (s.f > 0 ? ease(clamp(s.f, 0, 1)) : 0);
       if (spec.mesh && spec.to) {
         const q = clamp(k / need, 0, 1);

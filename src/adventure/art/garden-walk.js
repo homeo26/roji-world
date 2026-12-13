@@ -128,6 +128,7 @@ export function start(adv, { fast = true, route = null, log = [] } = {}) {
       for (let i = 0; i < 5; i++) {
         if (await B.hop(x, z, opt)) return true;
         misses.push(`${me().pos.x.toFixed(1)},${me().y.toFixed(1)},${me().pos.z.toFixed(1)}`);
+        marks.push({ name: `miss ${x},${z}`, t: Math.round(adv.time * 10) / 10 });
         await B.wait(0.5);
         if (back) await back();
       }
@@ -233,8 +234,40 @@ const piece = (L, kind, i) => L.pieces.filter((p) => p.kind === kind)[i];
 const byId = (L, id) => L.pieces.find((p) => p.id === id);
 
 // ------------------------------------------------------------------ chapter 1, played as Roji
-export async function* garden(B) {
+export async function* garden(B, H = false) {
   const { L, adv } = B;
+  // As Homama (H): she works her own fan and calls Roji to water, the other way round from the walk as Roji
+  const hisJob = async (done, timeout = 25, what = 'Roji never did his half') => {
+    B.call(true);
+    await B.until(done, timeout, what);
+    B.call(false);
+  };
+  const pinAt = (x, z) => L.pieces.filter((p) => p.kind === 'pinwheel').sort((p, q) => Math.hypot(p.pos.x - x, p.pos.z - z) - Math.hypot(q.pos.x - x, q.pos.z - z))[0];
+  // his half: Roji waters it himself; Homama calls him to it
+  const water = async (p, done = () => p.state.g >= 1, timeout = 14, what = 'tool') => (adv.playing === 'roji' ? B.use(p, done, timeout, what) : hisJob(done, 25, `Roji never watered ${p.id}`));
+  // her half: Homama fans it herself; Roji calls her to it
+  const fan = async (p, done, timeout = 25, what = 'her fan', stay = false, keepCalling = false) => {
+    if (adv.playing === 'homama') {
+      // walk into her fan's reach of it first, as she would
+      const reach = Math.min(9, p.useRange || 9) * 0.8;
+      const m = B.me();
+      const d = Math.hypot(p.pos.x - m.pos.x, p.pos.z - m.pos.z);
+      if (d > reach && !stay) await B.go(p.pos.x + ((m.pos.x - p.pos.x) / d) * reach, p.pos.z + ((m.pos.z - p.pos.z) / d) * reach, { r: 0.4, timeout: 12 });
+      return B.use(p, done, timeout, what);
+    }
+    B.call(true);
+    await B.until(done, timeout, what);
+    if (!keepCalling) B.call(false); // keepCalling: she has to go on fanning while he crosses
+  };
+  // A stretch where he has to be the one on the ride: alone as Homama you swap to him for it, and back
+  // once the two are together again. Each one is noted, so the report can say where a swap was needed.
+  const be = async (who, why = '') => {
+    if (!H || adv.playing === who) return;
+    if (who === 'homama') await B.together(25);
+    B.swap();
+    if (who === 'roji') B.mark(`swap: ${why}`);
+    await B.wait(0.8);
+  };
   const sprouts = L.pieces.filter((p) => p.kind === 'sprout');
   const [t0, s0, s1, s2, m1, m2, l1, l2, l3, lt, roof, fill, soak, film, lettuce, lettuce2, bloom, ivy, ivy2] = sprouts;
   const byLabel = (t) => L.pieces.find((p) => p.label === t);
@@ -253,25 +286,24 @@ export async function* garden(B) {
   const [gate0, gate4, gate5, flap] = L.pieces.filter((p) => p.kind === 'door');
   const grown = (p) => () => p.state.g >= 1;
   // start at the stretch the saved flag is in (a reload continues from a flag)
-  const z0 = adv.lastCp ? adv.lastCp.at[2] : 0;
-  const S = z0 > -30 ? 1 : z0 > -90 ? 2 : z0 > -119 ? 3 : z0 > -170 ? 4 : z0 > -201 ? 5 : z0 > -292 ? 6 : 7;
+  // Each block below is the walk from one flag to the next, and block k runs when the saved flag is k or earlier.
+  const F = adv.far || 0;
 
   // stretch 1
-  if (S <= 1) {
+  if (F <= 0) {
   B.mark('lawn');
   await B.listen();
   yield 'lawn-start';
   await B.go(0, -0.6);
   await B.read();
-  await B.use(t0, grown(t0));
+  await water(t0);
   await B.hopTo(0, -2.5, { y: 0.9 });
   await B.hopTo(0, -4.3, { y: 1.8, r: 1 });
   await B.go(1, -6.8, { timeout: 8 });
   await B.listen();
   await B.read();
-  B.call(true);
-  await B.until(() => gate0.state.k > 0.9, 20, 'the first gate never opened');
-  B.call(false);
+  if (H) await B.go(-0.6, -6.6);
+  await fan(pinAt(-2.4, -7.9), () => gate0.state.k > 0.9, 20, 'the first gate never opened');
   yield 'lawn-gate';
   await B.go(4, -6.4);
   await B.go(7.4, -5.6);
@@ -280,10 +312,13 @@ export async function* garden(B) {
   yield 'lawn-button';
   await B.go(7, -6.2);
   await B.go(1.2, -8.2);
+  }
+  if (F <= 1) { // from flag 1
   await B.go(1.2, -11.6);
   await B.listen();
   await B.read();
   yield 'lawn-pool';
+  await be('roji', 'the dew pool: he rides the leaf');
   await B.go(0, -15.7);
   await B.hopTo(0, -17.4);
   B.call(true);
@@ -309,12 +344,14 @@ export async function* garden(B) {
   await B.go(0, -31.6);
   await B.look(1);
   await B.together(20);
+  await be('homama');
   yield 'lawn-across';
   }
 
   // stretch 2
-  if (S <= 2) {
+  if (F <= 2) {
   B.mark('flower bed');
+  await be('roji', 'the wet soil: he grows the leaves between the stones');
   await B.go(0.9, -32.8);
   await B.hopTo(0.9, -34.3, { y: 0.5 });
   await B.hopTo(0.9, -36.3, { y: 0.4 });
@@ -327,25 +364,28 @@ export async function* garden(B) {
   await B.go(0.3, -43.2, { timeout: 8 });
   await B.look(1);
   await B.together(20);
+  await be('homama');
   yield 'bed-wet';
   await B.hopTo(0.3, -44.0, { y: 0.5 }, async () => B.go(0.3, -43.2, { timeout: 8 }));
   await B.hopTo(0.2, -46, { double: true, y: 1.5 }, async () => {
     await B.go(0.3, -43.2, { timeout: 8 });
     await B.hopTo(0.3, -44.0, { y: 0.5 });
   });
+  }
+  if (F <= 3) { // from flag 3
   await B.go(0, -49.4);
   await B.listen();
   yield 'bed-start';
   await B.go(-6, -56);
   await B.read();
   await B.go(-9.3, -57.9);
-  await B.use(l1, grown(l1));
+  await water(l1);
   await B.hopTo(-9.6, -59.9);
   await B.go(-9.75, -60.4, { r: 0.15 });
-  await B.use(l2, grown(l2));
+  await water(l2);
   await B.hopTo(-10.3, -62.5, { double: true });
   await B.go(-10.1, -63.0, { r: 0.15 });
-  await B.use(l3, grown(l3));
+  await water(l3);
   await B.hopTo(-9.2, -65.0, { double: true });
   await B.look(1);
   await B.until(() => B.mate().ground > 2.8 && !(B.mate().respawn > 0), 20, 'the partner never came up the leaves');
@@ -362,6 +402,22 @@ export async function* garden(B) {
   };
   // the leaf lift: he stands on it, she fans the pinwheel at the foot of the daisy
   const up = L.pieces.filter((p) => p.kind === 'mover')[1];
+  if (H) {
+    // As Homama the lift is not needed: called, he grows the fourth leaf where the lift waits, and it is
+    // tall enough to jump from onto the flower head. (The lift is the way up when he is the one played.)
+    await water(lt);
+    await B.hopTo(-5.4, -66.5, { double: true, y: 4.6, r: 1.0 }, climb);
+    yield 'bed-puff';
+    await B.hopTo(-5.1, -64.2, { double: true, y: 5.7, r: 1.3 }, async () => {
+      await climb();
+      await B.hopTo(-5.4, -66.5, { double: true, y: 4.6, r: 1.0 });
+    });
+    await B.go(-4.8, -62);
+    await B.listen();
+    yield 'bed-top';
+    await B.look(1);
+    await B.together(16);
+  } else {
   await B.hopTo(-5.4, -66.5, { y: 3.6, r: 1.0 }, climb);
   B.call(true);
   await B.until(() => up.state.p > 0.97, 40, 'the leaf lift never reached the flower head');
@@ -373,17 +429,20 @@ export async function* garden(B) {
   await B.listen();
   yield 'bed-top';
   await B.go(-5.0, -64.3);
-  await B.use(lt, grown(lt));
+  await water(lt);
   await B.look(1);
   await B.together(16);
+  }
   await B.go(-2.6, -63.6, { r: 0.5 });
   await B.go(1, -67, { timeout: 12 });
+  }
+  if (F <= 4) { // from flag 4
   await B.go(3, -73);
   await B.look(1);
   await B.go(0, -79.4);
   await B.listen();
   await B.read();
-  await B.use(tulip, () => tulip.state.o >= 1);
+  await water(tulip, () => tulip.state.o >= 1);
   yield 'bed-tulip';
   for (let i = 0; i < 5; i++) {
     await B.go(0, -80.3);
@@ -397,7 +456,7 @@ export async function* garden(B) {
   }
 
   // stretch 3
-  if (S <= 3) {
+  if (F <= 5) {
   B.mark('leaking tap');
   await B.listen();
   yield 'tap-start';
@@ -413,8 +472,11 @@ export async function* garden(B) {
   await B.go(2, -103.6);
   await B.hopTo(2, -105.6);
   await B.face(2, -112);
-  B.call(true);
-  await B.until(() => raft.state.p > 0.97, 30, 'the raft never crossed');
+  if (H) await fan(byLabel('Blow the raft'), () => raft.state.p > 0.97, 30, 'she could not blow her own raft across', true);
+  else {
+    B.call(true);
+    await B.until(() => raft.state.p > 0.97, 30, 'the raft never crossed');
+  }
   yield 'tap-raft';
   await B.hopTo(2, -112.9, { r: 1.2 });
   B.call(false);
@@ -424,15 +486,17 @@ export async function* garden(B) {
   await B.go(0, -119.4);
   await B.look(1);
   await B.together(20);
+  await be('homama');
   }
 
   // stretch 4: the split hose, the ball in the jar, the sponge
-  if (S <= 4) {
+  if (F <= 6) {
   B.mark('hose and sponge');
   await B.go(0, -122.6);
   await B.listen();
   await B.read();
   yield 'hose-start';
+  await be('roji', 'the split hose: he runs through while she blows');
   B.call(true);
   await B.until(() => blow.state.s > 0.8, 20, 'she never blew the water aside');
   await B.wait(0.5);
@@ -441,27 +505,30 @@ export async function* garden(B) {
   B.call(false);
   await B.go(1.0, -132.3);
   await B.listen();
-  await B.use(roof, grown(roof));
+  await water(roof);
   yield 'hose-roof';
+  }
+  if (F <= 7) { // from flag 7
   await B.go(0, -133.4);
   await B.look(1);
   await B.together(20);
+  await be('homama');
   await B.go(0, -134.8);
   await B.listen();
   await B.go(-2.6, -135.3);
   await B.read();
-  await B.use(fill, grown(fill));
+  await water(fill);
   yield 'ball-jar';
-  B.call(true);
-  await B.until(() => G.p > 0.5, 25, 'the ball never rolled');
+  await fan(byLabel('Blow the ball along'), () => G.p > 0.5, 25, 'the ball never rolled');
   yield 'ball-cane';
-  await B.until(() => G.k >= 1, 25, 'the ball never knocked the label over');
-  B.call(false);
+  await fan(byLabel('Blow the ball along'), () => G.k >= 1, 25, 'the ball never knocked the label over');
   await B.wait(1.2);
   yield 'ball-bridge';
   await B.go(0, -139.4);
   await B.hopTo(0, -141.4, { y: 0.4, r: 0.8 });
   await B.go(0, -147.6, { timeout: 12 });
+  }
+  if (F <= 8) { // from flag 8
   await B.go(0, -148.8);
   await B.look(1);
   await B.together(20);
@@ -469,39 +536,41 @@ export async function* garden(B) {
   await B.listen();
   await B.read();
   yield 'sponge-start';
-  B.call(true);
-  await B.until(() => pan.state.p < 0.03, 25, 'the leaf never came down');
-  B.call(false);
+  await fan(byLabel('Fan the sponge dry'), () => pan.state.p < 0.03, 25, 'the leaf never came down');
   yield 'sponge-dry';
   await B.go(-2.9, -154.2);
   await B.hopTo(-3.4, -156.1, { y: 0.3, r: 0.8 });
   await B.go(-3.7, -156.1, { r: 0.2, timeout: 6 });
-  await B.use(soak, () => pan.state.p > 0.985, 20, 'soak');
+  await water(soak, () => pan.state.p > 0.985, 20, 'soak');
   yield 'sponge-up';
+  if (H) await B.face(-3.7, -158); // turn before stepping off the leaf: a walker turns in an arc, and the leaf is a metre wide
   await B.go(-3.6, -158, { timeout: 8 });
   await B.listen();
   // the partner: if she has stepped on the leaf below, he soaks the sponge again from the bricks
   const beside = () => Math.hypot(B.me().pos.x - B.mate().pos.x, B.me().pos.z - B.mate().pos.z) < 3.2 && Math.abs(B.me().y - B.mate().y) < 1.2;
-  for (let i = 0; i < 5 && !beside(); i++) {
+  for (let i = 0; i < 14 && !beside(); i++) { // she dries it, steps on, and he soaks it again: half a minute at most
     await B.wait(2.5);
     if (beside() || !pan.ridden(L)) continue;
     await B.go(-4.5, -157.7, { r: 0.25, timeout: 6 });
-    await B.use(soak, () => pan.state.p > 0.985 || !pan.ridden(L), 20, 'soak from the bricks');
+    const until = adv.time + 7; // a person holds the can on it for a while, whatever she is doing down there
+    await water(soak, () => pan.state.p > 0.985 || adv.time > until, 20, 'soak from the bricks');
     await B.wait(1.5);
   }
   await B.together(20);
   yield 'sponge-top';
+  }
+  if (F <= 9) { // from flag 9
   B.mark('bubbles');
+  await B.face(2.9, -158.0); // the brick top is 1.6 m deep: turn first, a walker turns in an arc
   await B.go(2.9, -158.0, { timeout: 8 });
   await B.read();
   await B.go(0.7, -158.0, { r: 0.25, timeout: 8 });
-  await B.use(film, grown(film));
+  await water(film);
   yield 'bubble-wand';
   const bub = L.pieces.find((p) => p.id === 'gbub').state;
   const cross = async () => {
     await B.go(0, -158.45, { r: 0.2, timeout: 10 });
-    B.call(true);
-    await B.until(() => bub.a > 1.5 && bub.a < 7.6 && bub.c > 0 && bub.c < 7.9, 25, 'the bubbles never came');
+    await fan(byLabel('Blow bubbles'), () => bub.a > 1.5 && bub.a < 7.6 && bub.c > 0 && bub.c < 7.9, 25, 'the bubbles never came', false, true);
     if (!(await B.hop(0, -161.3, { y: 2.5 }))) return false;
     if (!(await B.hop(0.9, -163.7, { y: 1.95 }))) return false;
     if (!(await B.hop(0, -166.1, { y: 1.5 }))) return false;
@@ -523,15 +592,18 @@ export async function* garden(B) {
   }
 
   // stretch 5
-  if (S <= 5) {
+  if (F <= 10) {
   B.mark('vegetable patch');
   await B.go(0, -177.6);
   await B.listen();
   await B.read();
   await B.go(-4.6, -178.2);
   await B.hopTo(-6.1, -178.4, { y: 0.3 });
-  B.call(true);
-  await B.until(() => lift.state.p > 0.97, 25, 'the leaf lift never rose');
+  if (H) await fan(pinAt(-3.2, -177.4), () => lift.state.p > 0.97, 25, 'she could not fan herself up on the leaf lift', true);
+  else {
+    B.call(true);
+    await B.until(() => lift.state.p > 0.97, 25, 'the leaf lift never rose');
+  }
   yield 'veg-lift';
   await B.go(-8.0, -179.2, { r: 0.3, timeout: 6 });
   B.press('action');
@@ -554,27 +626,27 @@ export async function* garden(B) {
     await B.wait(1.6);
   }
   await B.until(() => gate4.state.k > 0.9, 6, 'the acorn never opened the radish gate');
+  await be('homama');
   yield 'veg-acorn';
   await B.go(0, -181.6);
   await B.go(0.4, -186.4);
   await B.listen();
   yield 'veg-start';
+  }
+  if (F <= 11) { // from flag 11
   await B.go(0.6, -189);
   await B.go(0.4, -191.6);
   await B.listen();
   await B.read();
   await B.go(6.3, -189.0);
-  await B.use(lettuce, grown(lettuce));
-  B.call(true);
+  await water(lettuce);
   yield 'veg-snail';
-  await B.until(() => snail.state.p > 0.45, 40, 'the snail never left the gap');
-  B.call(false);
+  await fan(byLabel('Wake the snail'), () => snail.state.p > 0.45, 40, 'the snail never left the gap');
   await B.go(6.6, -193.6);
   await B.listen();
   await B.go(9.2, -191.4, { r: 0.6, timeout: 12 });
-  await B.use(lettuce2, grown(lettuce2));
-  B.call(true);
-  await B.until(() => snail.state.p > 0.85, 40, 'the snail never reached the second leaf');
+  await water(lettuce2);
+  await fan(byLabel('Wake the snail'), () => snail.state.p > 0.85, 40, 'the snail never reached the second leaf', false, true);
   yield 'veg-trail';
   await B.go(0.3, -192.4, { timeout: 15 });
   yield 'veg-gap';
@@ -586,10 +658,19 @@ export async function* garden(B) {
   }
 
   // stretch 6
-  if (S <= 6) {
+  if (F <= 12) {
   await B.go(0, -207.6);
   await B.listen();
   await B.read();
+  if (H) {
+    // she spins the windmill and calls: he runs through and stands on the pad beyond, and she follows
+    const hold = byLabel('Hold the gate');
+    B.call(true);
+    await fan(pinAt(-3.2, -209.2), () => hold.state.down, 25, 'Roji never held the gate from the far side');
+    yield 'veg-gate';
+    await B.go(0, -213.6);
+    B.call(false);
+  } else {
   B.call(true);
   await B.until(() => gate5.state.k > 0.9, 20, 'the garden gate never opened');
   yield 'veg-gate';
@@ -597,16 +678,17 @@ export async function* garden(B) {
   await B.go(2.4, -215.2, { r: 0.25 });
   B.call(false);
   await B.until(() => B.mate().pos.z < -213.2 && !(B.mate().respawn > 0), 20, 'the partner never came through the garden gate');
+  }
+  }
+  if (F <= 13) { // from flag 13
   B.mark('fountain');
   await B.go(0, -222);
   await B.listen();
   await B.read();
   yield 'fountain-start';
   await B.go(-3.6, -224.9);
-  await B.use(bloom, grown(bloom));
-  B.call(true);
-  await B.until(() => seed.state.p > 0.01, 25, 'the seed never came loose');
-  B.call(false);
+  await water(bloom);
+  await fan(byLabel('Blow the seed loose'), () => seed.state.p > 0.01, 25, 'the seed never came loose');
   yield 'fountain-seed';
   await B.go(1.7, -227.6);
   await B.hopTo(1.6, -229.4);
@@ -642,7 +724,7 @@ export async function* garden(B) {
   }
 
   // stretch 7
-  if (S <= 7) {
+  if (F <= 14) {
   B.mark('doorstep');
   const petals = async () => {
     await B.go(-0.5, -294.3);
@@ -660,12 +742,14 @@ export async function* garden(B) {
   }
   yield 'step-petals';
   await B.go(-2, -302);
-  await B.use(ivy, grown(ivy));
+  await water(ivy);
   await B.hopTo(-2, -303.8, { double: true, y: 1.2 });
   await B.go(-1.6, -303.95, { r: 0.15 });
-  await B.use(ivy2, grown(ivy2));
+  await water(ivy2);
   await B.hopTo(0.4, -304.6, { double: true, y: 2.3 });
   await B.hopTo(0.4, -307.4, { double: true, y: 3.4, r: 1.2 });
+  }
+  if (F <= 15) { // from flag 15
   await B.go(0, -309);
   await B.listen();
   await B.together(16);
@@ -700,10 +784,13 @@ export async function* garden(B) {
 }
 
 // ------------------------------------------------------------------ the prologue, played as Roji (and as Homama for her pad)
-export async function* prologue(B) {
+export async function* prologue(B, H = false) {
   const { L, adv } = B;
+  const swap = () => !H && B.swap(); // as Homama she climbs to her pad herself: no swap
   const Z = -60;
   const [gate1, gate2, gate3] = L.pieces.filter((p) => p.kind === 'door');
+  const F = adv.far || 0; // the saved flag: block k is the walk from flag k to the next
+  if (F <= 0) {
   B.mark('home garden');
   await B.wait(0.5);
   await B.listen();
@@ -714,6 +801,8 @@ export async function* prologue(B) {
   await B.go(0, -7.6);
   yield 'home-wish';
   await B.until(() => B.me().pos.z < -40, 30, 'the wish never shrank them');
+  }
+  if (F <= 1) {
   B.mark('a thumb tall');
   await B.wait(0.6);
   yield 'thumb-start';
@@ -730,6 +819,8 @@ export async function* prologue(B) {
   await B.hopTo(2.4, Z - 22, { double: true, y: 1.6, r: 1 });
   yield 'thumb-root';
   await B.go(3, Z - 22, { r: 0.4, timeout: 5 });
+  }
+  if (F <= 2) {
   await B.go(0, Z - 25.6, { timeout: 8 });
   await B.look(1);
   await B.together(20);
@@ -747,7 +838,7 @@ export async function* prologue(B) {
   await B.listen();
   await B.read();
   await B.together(25, 3);
-  B.swap();
+  swap();
   await B.wait(0.8);
   await B.go(0, Z - 40.2, { timeout: 20 });
   await B.go(2.4, Z - 40.2);
@@ -761,8 +852,10 @@ export async function* prologue(B) {
   await B.go(2.4, Z - 41.4, { r: 1.5, timeout: 10 });
   await B.go(0, Z - 42.4, { timeout: 10 });
   await B.go(0, Z - 46, { timeout: 12 });
-  B.swap();
+  swap();
   await B.wait(0.6);
+  }
+  if (F <= 3) {
   await B.go(0, Z - 47.4);
   await B.look(1);
   await B.together(20);
@@ -811,6 +904,8 @@ export async function* prologue(B) {
     if (i === 5) throw new Error('never crossed the tipping leaves');
   }
   yield 'thumb-leaves';
+  }
+  if (F <= 4) {
   await B.go(0, Z - 70.4);
   await B.listen();
   await B.together(20);
@@ -819,4 +914,17 @@ export async function* prologue(B) {
   yield 'thumb-tools';
   await B.go(0, Z - 85.4, { timeout: 12 });
   await B.wait(6);
+  }
+}
+
+// the prologue played as Homama from the first step: start it with her as the played one
+export async function* prologueH(B) {
+  if (B.adv.playing !== 'homama') B.adv.swap();
+  yield* prologue(B, true);
+}
+
+// chapter 1 played as Homama from the first step
+export async function* gardenH(B) {
+  if (B.adv.playing !== 'homama') B.adv.swap();
+  yield* garden(B, true);
 }

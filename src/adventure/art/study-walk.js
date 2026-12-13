@@ -185,7 +185,7 @@ const mod = (a, n) => ((a % n) + n) % n;
 
 // The chapter played alone. `asH` plays Homama (the recorder) and lets Roji listen on call; otherwise Roji
 // plays and Homama leaves his copies on call. `keeps` goes after the three keepsakes too.
-async function* play(B, asH, keeps = true) {
+async function* play(B, asH, keeps = true, from = 0) {
   const { W, adv, L } = B;
   const me = B.me;
   if (asH && adv.playing !== 'homama') adv.swap();
@@ -244,6 +244,8 @@ async function* play(B, asH, keeps = true) {
     if (!done()) throw new Error(`never got through: ${what}`);
   };
 
+  if (from <= 0) {
+    B.mark('@0');
   // ---- 0. the rug, the dashed steps, the clip gate
   await B.wait(1);
   await B.go(0, 0.5);
@@ -263,6 +265,9 @@ async function* play(B, asH, keeps = true) {
   yield 'clip-gate';
   await copy(sp('clip'), 'clip gate pad', [0, -8.4]);
   B.mark('0 rug');
+  }
+  if (from <= 1) {
+    B.mark('@1');
   await B.go(0, -11);
 
   // ---- 1. the dashed steps between the chairs
@@ -279,6 +284,9 @@ async function* play(B, asH, keeps = true) {
   await B.go(0, -26.4);
   await B.together(25);
   B.mark('1 chairs');
+  }
+  if (from <= 2) {
+    B.mark('@2');
 
   // ---- 2. the drawer
   await B.go(0.4, -30.7);
@@ -306,6 +314,9 @@ async function* play(B, asH, keeps = true) {
   await B.hopTo(0, -43.9, 6);
   await B.go(0, -46.4);
   B.mark('2 drawer');
+  }
+  if (from <= 3) {
+    B.mark('@3');
 
   // ---- 3. his desk and the live cable
   await B.go(0, -51.4);
@@ -331,6 +342,9 @@ async function* play(B, asH, keeps = true) {
   await B.go(-0.5, -66.6);
   await B.together(25);
   B.mark('3 cable');
+  }
+  if (from <= 4) {
+    B.mark('@4');
 
   // ---- 4. the missing volume
   await look();
@@ -351,6 +365,9 @@ async function* play(B, asH, keeps = true) {
   await B.hopTo(0, -83.8, 10.8, { double: true });
   await B.go(0, -85.9);
   B.mark('4 books');
+  }
+  if (from <= 5) {
+    B.mark('@5');
   if (keeps) {
     await B.go(0.2, -87);
     await look(2.5);
@@ -396,6 +413,9 @@ async function* play(B, asH, keeps = true) {
   await B.go(0, -105.7);
   await B.together(25);
   B.mark('5 monitors');
+  }
+  if (from <= 6) {
+    B.mark('@6');
 
   // ---- 6. the typing bridge
   await look();
@@ -407,6 +427,9 @@ async function* play(B, asH, keeps = true) {
   await B.go(0, -111);
   await B.together(20);
   B.mark('5b lift');
+  }
+  if (from <= 7) {
+    B.mark('@7');
   await B.go(-3, -116.5);
   await read();
   await look(4);
@@ -463,6 +486,9 @@ async function* play(B, asH, keeps = true) {
   yield 'enter';
   await B.until(() => W.launch < 0, 8, 'landing on the mug');
   B.mark('6 typing bridge');
+  }
+  if (from <= 8) {
+    B.mark('@8');
 
   // ---- 7. the pen mug
   await read();
@@ -479,6 +505,9 @@ async function* play(B, asH, keeps = true) {
     await B.wait(2.6);
   }
   B.mark('7 mug');
+  }
+  if (from <= 9) {
+    B.mark('@9');
   // the ruler railway
   await B.go(4.3, -137.7);
   await look();
@@ -497,6 +526,9 @@ async function* play(B, asH, keeps = true) {
   await B.until(() => ride.state.p > 0.99, 20, 'the eraser arrives');
   await B.go(0, -149.8);
   B.mark('7b railway');
+  }
+  if (from <= 10) {
+    B.mark('@10');
 
   // ---- 8. the shelf: the alarm clock and the skeleton
   await B.go(0, -150.8);
@@ -524,6 +556,9 @@ async function* play(B, asH, keeps = true) {
   await B.go(0, -169.6, { timeout: 6 });
   await B.together(25);
   B.mark('8 shelf');
+  }
+  if (from <= 11) {
+    B.mark('@11');
 
   // ---- 9. the lab coat and the diploma
   await B.go(0, -170.4);
@@ -538,6 +573,9 @@ async function* play(B, asH, keeps = true) {
   }
   await B.hopTo(0, -181.6, 14);
   B.mark('9 coat');
+  }
+  if (from <= 12) {
+    B.mark('@12');
   await B.go(3, -185.8);
   await B.go(6.6, -185.8);
   await look();
@@ -566,6 +604,9 @@ async function* play(B, asH, keeps = true) {
   await B.go(33.2, -186.2, { timeout: 8 });
   await B.together(25);
   B.mark('9b wall shelf');
+  }
+  if (from <= 13) {
+    B.mark('@13');
   // Mishmish's paw: ring the bell, then nook to nook between sweeps
   await look();
   yield 'paw-shelf';
@@ -583,6 +624,9 @@ async function* play(B, asH, keeps = true) {
   await B.until(() => W.pw >= 3.4 && W.pw < 4.6, 12, 'the paw goes by');
   await B.go(56.6, -186.2, { timeout: 5 });
   B.mark('9c paw');
+  }
+  if (from <= 14) {
+    B.mark('@14');
   // the tin car
   await look();
   await copy(sp('key'), 'wind-up key', [57, -185.2]);
@@ -594,6 +638,9 @@ async function* play(B, asH, keeps = true) {
   await B.go(73.6, -184.8);
   await B.together(25);
   B.mark('9d tin car');
+  }
+  if (from <= 15) {
+    B.mark('@15');
   await read();
   yield 'diploma';
   await look();
@@ -604,9 +651,13 @@ async function* play(B, asH, keeps = true) {
   await B.until(() => W.frame > 0.9, 12, 'frame swings');
   yield 'frame-open';
   B.mark('10 frame');
+  }
+  if (from <= 16) {
+    B.mark('@16');
   await B.go(75.5, -187.3);
   await read();
   await B.until(() => adv.done, 40, 'both at the gap behind the diploma');
+  }
 }
 
 export async function* study(B) {
@@ -615,3 +666,5 @@ export async function* study(B) {
 export async function* studyH(B) {
   yield* play(B, true, true);
 }
+// from a later stretch (0 to 16), for a walk on from a reloaded flag: W.from(7), W.from(7, true) as Homama
+export const from = (n, h = false) => (B) => play(B, h, true, n);

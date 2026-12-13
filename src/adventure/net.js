@@ -160,6 +160,15 @@ export class Net {
         host.refreshScore();
       }),
     );
+    // One play clock for the two: a device that dropped frames (its clock only counts a twentieth of a
+    // second for a long frame) falls behind, and then a rule keyed on the clock (the tap's drops, a beat)
+    // is at another moment on each screen and the two result cards show different times. The later clock
+    // wins; a clock never goes back.
+    this.offs.push(
+      this.on.on('clk', (t) => {
+        if (Number.isFinite(t) && t > host.time + 0.25 && t - host.time < 900) host.time = t + 0.1;
+      }),
+    );
     this.offs.push(
       this.on.on('cp', (i) => {
         const c2 = L.checkpoints[i];
@@ -201,7 +210,7 @@ export class Net {
       }),
     );
     // A line the owner's level said, and the other player pressing Call
-    this.offs.push(this.on.on('say', (d) => Array.isArray(d) && typeof d[1] === 'string' && host.say(d[0], d[1], d[2] || undefined)));
+    this.offs.push(this.on.on('say', (d) => Array.isArray(d) && typeof d[1] === 'string' && !this.lineUp(d[0], d[1]) && host.say(d[0], d[1], d[2] || undefined)));
     this.offs.push(
       this.on.on('call', () => {
         host.say(this.on.partner, 'Over here!', 1600);
@@ -300,6 +309,10 @@ export class Net {
         } else p.aim = null;
         if (!left) this.gliding.delete(p);
       }
+    }
+    if (live && (this.clkT = (this.clkT || 0) - dt) <= 0) {
+      this.clkT = 2;
+      this.tell('clk', R2(host.time));
     }
     const a = host.actorOf(this.mine);
     if (!a) return;
@@ -424,14 +437,60 @@ export class Net {
     if (ids.length) this.on.send('want', ids);
   }
 
+  // A rule of the level has just stood the other player's character somewhere (the wish that shrinks the
+  // two, a throw that lands them, a flag after a reload). Their own device does the same a moment earlier
+  // or later, so what it sends still says the old place for a moment: without this they are seen popping
+  // back there and out again. Keep them where the rule put them until their device says so too.
+  // Has this line just been said here (by this device's own copy of the rule, or by the owner's)? Marks it.
+  lineUp(who, text) {
+    const said = (this.lines ||= new Map());
+    const key = `${who}|${text}`;
+    const now = this.host.time;
+    const was = said.get(key);
+    if (was !== undefined && now - was < 8 && now >= was) return true;
+    said.set(key, now);
+    if (said.size > 60) said.delete(said.keys().next().value);
+    return false;
+  }
+
+  there(a, x, z) {
+    return this.live && a.who !== this.mine && !!this.follow?.latest && Math.hypot(a.pos.x - x, a.pos.z - z) < 6;
+  }
+
+  placed(a) {
+    if (!this.live || a.who === this.mine) return;
+    const h = (this.held ||= { x: 0, y: 0, z: 0, until: 0 });
+    h.x = a.pos.x;
+    h.y = a.y;
+    h.z = a.pos.z;
+    h.until = performance.now() + 3500;
+  }
+
   // Draw the other player's character from what their device sent, a little behind, blended
   apply(a, dt) {
     const s = this.on.partnerState;
     if (s && Number.isFinite(s.at)) this.follow.push(s);
-    const v = this.follow.sample(this.on.now());
+    let v = this.follow.sample(this.on.now());
     if (!v) return this.host.useTool(a, dt, false);
-    const c = v.c ? this.colOf(v.c) : null;
-    if (c) {
+    // Sent back to a flag, or moved by a rule of the level: their newest report is far from the one being
+    // blended toward it. Nobody walks five metres in a tenth of a second, so they are not drawn sweeping
+    // across the level between the two places: they are at the new one at once.
+    const new1 = this.follow.latest;
+    if (new1 && new1 !== v && !v.c && !new1.c && Math.hypot(new1.x - v.x, new1.z - v.z) > 5) v = new1;
+    let c = v.c ? this.colOf(v.c) : null;
+    // This screen's copy of what they stand on is not where theirs is (a lid that has not come up here
+    // yet, a bridge still parked out of the way): they are drawn where they say they are, not on it
+    if (c && (Math.abs(c.h + v.ry - v.y) > 2.5 || Math.hypot(c.x + v.rx - v.x, c.z + v.rz - v.z) > 8)) c = null;
+    const h = this.held;
+    if (h && h.until > 0) {
+      if (performance.now() > h.until || Math.hypot(v.x - h.x, v.z - h.z) < 6) h.until = 0;
+    }
+    if (h && h.until > 0) {
+      // still reported at the old place: they stay where the level put them
+      a.pos.x = h.x;
+      a.pos.z = h.z;
+      a.y = h.y;
+    } else if (c) {
       // on a platform: where they stand on it, on this screen's copy of it
       a.pos.x = c.x + v.rx;
       a.pos.z = c.z + v.rz;

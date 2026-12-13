@@ -119,15 +119,22 @@ export class Adventure {
       c.ring.material = this.cpMat();
     }
     this.time = ch.time || 0;
+    // Where the clock stood when this run began: a finished chapter played again counts its own minutes
+    // on the result card, while the chapter screen keeps the time of every visit
+    this.t0 = ch.done ? (ch.cp > 0 ? ch.t0 || 0 : this.time) : 0;
   }
 
   at(cp) {
     for (const [i, a] of this.actors.entries()) {
+      // Online, the other player's device may have moved them here a moment ago and they have walked on:
+      // they are not pulled back to the flag on this screen
+      if (this.net?.there(a, cp.at[0], cp.at[2])) continue;
       a.pos.set(cp.at[0] + (i ? 0.9 : -0.9), 0, cp.at[2] + (i ? 0.3 : -0.3));
       a.y = a.ground = cp.at[1] || 0;
       a.vel.set(0, 0, 0);
       a.vy = 0;
       a.jumps = 0;
+      this.net?.placed(a);
     }
     this.camSnap = true;
   }
@@ -297,6 +304,14 @@ body.touch #sbs-say { bottom: 23%; font-size: .86rem; padding: 8px 13px; }
   runBeat(b) {
     if (b.done) return;
     b.done = true;
+    // The beat still playing has something to do when it ends (the wish that shrinks the two): it happens
+    // now, not never. Online the other player can be seconds ahead and walk into the next beat on this
+    // screen first; the prologue then left this device's own character full size at the fountain for good.
+    if (this.beatAfter) {
+      const after = this.beatAfter;
+      this.beatAfter = null;
+      after(this.L);
+    }
     this.beatQueue = b.lines.map(([who, text]) => ({ who, text }));
     this.beatT = 0;
     this.beatCam = b.cam || null;
@@ -390,6 +405,7 @@ body.touch #sbs-say { bottom: 23%; font-size: .86rem; padding: 8px 13px; }
     a.vy = 0;
     a.jumps = 0;
     a.respawn = 0;
+    this.net?.placed(a);
     this.camSnap = true;
   }
 
@@ -421,9 +437,15 @@ body.touch #sbs-say { bottom: 23%; font-size: .86rem; padding: 8px 13px; }
     if (this.done) return; // a finished chapter's record is written once, by finishChapter: playing it again starts at the start
     const st = this.store.get() || {};
     const chapters = { ...(st.chapters || {}) };
-    const got = this.L.collects.filter((c) => c.got).map((c) => c.i);
-    chapters[this.mod.id] = { ...(chapters[this.mod.id] || {}), cp: this.far, beats: this.L.beats.filter((b) => b.done).map((b) => b.i), drops: got, time: Math.round(this.time), ...this.totals(), ...extra };
-    this.store.set({ ...st, chapters, last: this.mod.id, at: Date.now() });
+    // What is in storage may be ahead of this copy (the same progress open in a second tab, the other
+    // device's part merged in by the room's save): nothing found and no flag reached is ever taken back
+    const was = chapters[this.mod.id] || {};
+    const join = (a, b) => [...new Set([...(Array.isArray(a) ? a : []), ...b])].sort((x, y) => x - y);
+    const got = join(was.drops, this.L.collects.filter((c) => c.got).map((c) => c.i));
+    const cp = Math.max(this.far, was.cp | 0);
+    const now = Date.now();
+    chapters[this.mod.id] = { ...was, cp, fl: cp ? [cp] : [], beats: join(was.beats, this.L.beats.filter((b) => b.done).map((b) => b.i)), drops: got, time: Math.max(Math.round(this.time), cp > this.far ? was.time | 0 : 0), t0: Math.round(this.t0 || 0), at: now, ...this.totals(), ...extra };
+    this.store.set({ ...st, chapters, last: this.mod.id, at: now });
   }
 
   // What the chapter screen needs to say "2 of 3 keepsakes, flag 3 of 5" without loading the chapter
@@ -441,10 +463,12 @@ body.touch #sbs-say { bottom: 23%; font-size: .86rem; padding: 8px 13px; }
     const doneList = new Set(st.done || []);
     doneList.add(this.mod.id);
     const chapters = { ...(st.chapters || {}) };
-    const got = this.L.collects.filter((c) => c.got).map((c) => c.i);
-    chapters[this.mod.id] = { cp: 0, drops: got, time: Math.round(this.time), done: true, ...this.totals() };
-    this.store.set({ ...st, chapters, done: [...doneList], last: this.mod.id, at: Date.now() });
-    this.onDone({ id: this.mod.id, drops: this.drops, total: this.L.collects.length, time: this.time });
+    const was = (chapters[this.mod.id] || {}).drops; // what a second tab or the other device found stays found
+    const got = [...new Set([...(Array.isArray(was) ? was : []), ...this.L.collects.filter((c) => c.got).map((c) => c.i)])].sort((a, b) => a - b);
+    const now = Date.now();
+    chapters[this.mod.id] = { cp: 0, fl: [], drops: got, time: Math.round(this.time), done: true, at: now, ...this.totals() };
+    this.store.set({ ...st, chapters, done: [...doneList], last: this.mod.id, at: now });
+    this.onDone({ id: this.mod.id, drops: this.drops, total: this.L.collects.length, time: Math.max(0, this.time - (this.t0 || 0)) });
   }
 
   // ------------------------------------------------------------------ the frame
@@ -504,7 +528,11 @@ body.touch #sbs-say { bottom: 23%; font-size: .86rem; padding: 8px 13px; }
         a.pos.z += p.dz || 0;
         if ((p.dy || 0) > 0) a.y += p.dy;
       }
-      if (a.y < -8) this.sendBack(a); // off the edge of the world: back to the checkpoint
+      // Off the edge of the world or into the water: back to the checkpoint. Online each device decides
+      // that for its own character only: the other one is drawn from what their device sends, and a
+      // moment's disagreement about where they stand must not pop them away on this screen.
+      if (this.net && this.net.live && !a.own) continue;
+      if (a.y < -8) this.sendBack(a);
       for (const z of this.L.zones) {
         if (a.pos.x < z.x0 || a.pos.x > z.x1 || a.pos.z < z.z0 || a.pos.z > z.z1) continue;
         if (z.below !== undefined ? a.y < z.below : true) this.sendBack(a);

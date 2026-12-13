@@ -173,19 +173,34 @@ export class Together {
     const name = esc(this.o.name());
     const game = `<b>${esc(inv.title)}</b>`;
     const html = inv.mode === 'watch' ? `<b>${name}</b> ${esc(kindOf(inv.id).doing || 'is playing')}: ${game}. Watch and cheer?` : inv.rematch ? `<b>${name}</b> wants a rematch: ${game}. Play again?` : `<b>${name}</b> started ${game}. Play too?`;
-    this.o.ui.invite({
-      key: `g:${inv.sid}`,
-      who: this.o.remoteId(),
-      html,
-      yes: inv.mode === 'watch' ? 'Watch' : 'Join',
-      ms: INVITE_MS,
-      game: true,
-      onYes: () => this.accept(inv),
-      onNo: (expired) => {
-        this.invites.delete(inv.sid);
-        if (!expired) this.net?.sendEvent('g-no', { s: inv.sid });
-      },
-    });
+    const show = () => {
+      this.o.ui.invite({
+        key: `g:${inv.sid}`,
+        who: this.o.remoteId(),
+        html,
+        yes: inv.mode === 'watch' ? 'Watch' : 'Join',
+        ms: INVITE_MS,
+        game: true,
+        onYes: () => this.accept(inv),
+        onNo: (expired) => {
+          this.invites.delete(inv.sid);
+          if (!expired) this.net?.sendEvent('g-no', { s: inv.sid });
+        },
+      });
+    };
+    show();
+    // The card can be wiped a moment after it comes up: the invitation of a player who has just reloaded
+    // may arrive before this device has gone live with them again, and going live clears every card. The
+    // two then never joined (Side by Side after a reload, about every other try). While the invitation is
+    // still open and nothing was answered, put the card back once.
+    let tries = 0;
+    const again = setInterval(() => {
+      if (++tries > 24 || !this.invites.has(inv.sid) || this.sess?.sid === inv.sid || !this.o.room) return clearInterval(again);
+      if (this.live() && !this.o.ui.inv) {
+        clearInterval(again);
+        show();
+      }
+    }, 500);
   }
 
   // Join (or watch) the other player's game
@@ -232,7 +247,18 @@ export class Together {
 
   // ---------------------------------------------------------------- the town around it
   frame() {
-    if (this.sess?.mode === 'watch') this.ui.watchTick(this.sess);
+    const s = this.sess;
+    if (s?.mode === 'watch') this.ui.watchTick(s);
+    // The other player's connection dropped and is back (the room is live again) while our game is still
+    // open: both copies had stopped writing ("nobody is looking"), so neither would ever see the other
+    // again. Say we are still here, every few seconds, until they answer.
+    else if (s && s.pState === 'away' && !s.closed && this.live()) {
+      const now = performance.now();
+      if (now - (s.wakeAt || 0) > 2500) {
+        s.wakeAt = now;
+        s.wake();
+      }
+    }
   }
 
   leaveRoom() {
@@ -472,6 +498,22 @@ class Session {
     else this[t] = setTimeout(go, wait);
   }
 
+  // Their connection dropped and is back: play on together, and write our whole state again (ours may
+  // have been cleared from the room when our own connection dropped)
+  back() {
+    this.pState = 'play';
+    this.wrote = false;
+    this.wake();
+    this.arrived();
+  }
+
+  // Still here: our game's state again, with the newest shared state so the value is new to the room
+  wake() {
+    const patch = { live: J(this.myLive) };
+    if (this.shareStr) patch.share = this.shareStr;
+    this.write(patch);
+  }
+
   write(patch) {
     if (this.closed || this.mode === 'watch' || !this.net) return;
     if (!this.wrote) {
@@ -613,6 +655,8 @@ class Session {
   // ---------------------------------------------------------------- from the other player
   onEvent(type, d) {
     this.got++;
+    // A message from them for this very game while we think their connection is gone: they are back
+    if (this.pState === 'away' && type !== 'g-leave' && type !== 'g-no') this.back();
     if (type === 'g-join') {
       if (this.pState !== 'done') this.pState = 'play';
       if (d.k === 'watch') this.watcher = true;
@@ -645,10 +689,15 @@ class Session {
     if (live && typeof live === 'object') {
       this.pLive = { x: typeof live.x === 'string' ? live.x.slice(0, 120) : '', n: typeof live.n === 'number' ? live.n : null, st: ['play', 'done', 'watch'].includes(live.st) ? live.st : 'play', r: live.r | 0 };
       if (live.st === 'watch') this.watcher = true;
+      // 'away' too: a connection that dropped and came back. Without it the two stayed apart for good,
+      // each playing on alone in the same room (Side by Side, ten seconds offline).
+      if (this.pState === 'away') this.back();
       if (this.pState === 'wait' || this.pState === 'no' || this.pState === 'left') this.pState = 'play';
       this.arrived();
       this.emit('live', { ...this.pLive });
     }
+    // Their state without its `live` part (what a copy writes after it has reconnected) is proof enough
+    else if (this.pState === 'away' && typeof v.share === 'string') this.back();
     const res = v.res ? parse(v.res) : null;
     if (res && typeof res === 'object') {
       const r = cleanResult(res);
@@ -682,6 +731,17 @@ class Session {
     if (this.pState === 'done' && this.pRes) {
       this.pClosed = true;
     } else if (this.pState !== 'no' || away) this.pState = away ? 'away' : 'left';
+    // Their connection dropped while our game is open. Both copies stop writing now ("nobody is looking"),
+    // so neither would ever see the other again: once the room is live again, say we are still here every
+    // few seconds until they answer (a timer: the town's frame does not run under a game).
+    if (this.pState === 'away' && !this.wakeTimer) {
+      this.wakeTimer = setInterval(() => {
+        if (this.closed || this.pState !== 'away') {
+          clearInterval(this.wakeTimer);
+          this.wakeTimer = null;
+        } else if (this.T.live()) this.wake();
+      }, 2500);
+    }
     this.settleWaiters(false);
     this.T.ui.refresh(this);
   }
@@ -707,7 +767,7 @@ class Session {
   }
 
   againLabel() {
-    return this.T.live() && this.mode !== 'watch' && this.K.kind !== 'solo' && (this.pState === 'play' || this.pState === 'done') ? 'Rematch' : null;
+    return this.T.live() && this.mode !== 'watch' && this.K.kind !== 'solo' && (this.pState === 'play' || this.pState === 'done') ? this.K.again || 'Rematch' : null;
   }
 
   // The game closed on this device. quietly: a rematch replaces it (the other gets a new invitation instead)

@@ -1,4 +1,4 @@
-import { bootProfile, savedRoom, takeGo, useSolo, watchOffline, builtOnce } from './online/profile.js';
+import { bootProfile, savedRoom, takeGo, setGo, useSolo, watchOffline, builtOnce } from './online/profile.js';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -28,6 +28,7 @@ import { Weather, WEATHER_CHOICES } from './engine/weather.js';
 import { WeatherFx } from './weatherfx.js';
 import { choose } from './engine/choose.js';
 import { Physics } from './engine/physics.js';
+import { createQuality } from './engine/quality.js';
 import { Spaces } from './engine/spaces.js';
 import { Activities } from './engine/activities.js';
 import { ArenaHost } from './engine/arena.js';
@@ -99,23 +100,80 @@ document.addEventListener('contextmenu', (e) => !typing(e.target) && e.preventDe
 
 // ------------------------------------------------------------------ renderer and scene
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: params.has('capture') });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+const BASE_RATIO = Math.min(window.devicePixelRatio, 2);
+renderer.setPixelRatio(BASE_RATIO);
 renderer.setSize(window.innerWidth, window.innerHeight);
+// Keeps the frame rate on a slow device by lowering the resolution, then the shadow maps, and puts them back
+// when there is room (src/engine/quality.js). ?q=3 fixes a level, ?noq turns it off, ?perf shows a readout.
+// The test tools' ?capture keeps the picture as designed unless ?gov is there too.
+const quality = createQuality(renderer, {
+  base: BASE_RATIO,
+  pin: params.has('q') ? +params.get('q') || 0 : null,
+  off: params.has('noq') || (params.has('capture') && !params.has('gov')),
+  perf: params.has('perf'),
+});
 // Phones and tablets: textures at most 1024 px on a side, and every canvas texture's 2D canvas is let go
 // once it is on the GPU (see src/engine/texmem.js). ?hd turns the size cap off, ?lite turns it on.
 const TOUCH_DEVICE = window.matchMedia?.('(pointer: coarse)').matches;
 installTextureMemory(renderer, { maxSize: params.has('hd') ? 0 : TOUCH_DEVICE || params.has('lite') ? 1024 : 0 });
-// The browser took the 3D drawing away (it does that when a phone runs out of memory): say so and offer a
-// reload instead of a frozen picture
+// The browser took the 3D drawing away: an iPhone does that to a tab left in the background, and to one that
+// runs out of memory. The town's textures and vertex data are kept only on the graphics chip, so the picture
+// cannot be rebuilt in place: reload straight back into the game (progress is saved as it is made), at once
+// when the player is looking, or the moment they come back. A second loss within a minute while the game
+// is in front is a device out of memory: say so and leave the reload to the player, instead of reloading
+// in a circle. (A loss in the background, or reported as the tab comes back, is the ordinary kind.)
+const GL_LOST = 'rojidev-gl-lost';
+let glLost = false;
+let shownAt = -1e9; // when the tab last came to the front
+const glReload = () => {
+  if (!glLost || document.hidden) return;
+  if (started) setGo({ msg: 'picture' }); // the game starts at once after the reload
+  location.reload();
+};
 renderer.domElement.addEventListener('webglcontextlost', (e) => {
   e.preventDefault();
-  if (document.getElementById('gl-lost')) return;
+  if (glLost) return;
+  glLost = true;
+  const away = document.hidden || performance.now() - shownAt < 3000;
+  let again = false;
+  try {
+    again = !away && Date.now() - (+sessionStorage.getItem(GL_LOST) || 0) < 60000;
+    if (!away) sessionStorage.setItem(GL_LOST, String(Date.now()));
+  } catch {
+    /* no session storage: reload once all the same */
+  }
   const el = document.createElement('div');
   el.id = 'gl-lost';
-  el.innerHTML = '<div><b>Roji World needs a fresh start</b><p>This device ran short of memory for the 3D island. Your progress is saved.</p><button type="button">Reload</button></div>';
-  el.querySelector('button').addEventListener('click', () => location.reload());
+  el.innerHTML = again
+    ? '<div><b>Roji World needs a fresh start</b><p>This device ran short of memory for the 3D island. Your progress is saved.</p><button type="button">Reload</button></div>'
+    : '<div><b>One moment</b><p>Bringing the island back. Your progress is saved.</p></div>';
+  el.querySelector('button')?.addEventListener('click', () => location.reload());
   document.body.appendChild(el);
+  if (!again) setTimeout(glReload, 600);
 });
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) shownAt = performance.now();
+  if (!document.hidden && glLost && !document.querySelector('#gl-lost button')) glReload();
+  quality.rest(1500); // a tab coming back to the front stutters for a moment
+});
+// Safari zooms the page itself on a pinch or a double tap whatever the viewport tag says, and drags the
+// whole page like rubber where nothing scrolls. Neither belongs in a game: the game reads its own touches
+// (pointer events), and only a list that really scrolls may move under a finger.
+for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+{
+  let mayScroll = false;
+  const scrolls = (t) => {
+    for (let el = t; el && el !== document.body && el.nodeType === 1; el = el.parentElement) {
+      if (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1) {
+        const o = getComputedStyle(el);
+        if (/auto|scroll/.test(o.overflowY + o.overflowX)) return true;
+      }
+    }
+    return false;
+  };
+  document.addEventListener('touchstart', (e) => (mayScroll = !!typing(e.target) || scrolls(e.target)), { passive: true, capture: true });
+  document.addEventListener('touchmove', (e) => (!mayScroll || e.touches.length > 1) && e.cancelable && e.preventDefault(), { passive: false });
+}
 renderer.toneMapping = THREE.NeutralToneMapping;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -2040,6 +2098,15 @@ function afterReload() {
   window.addEventListener('pointerdown', wake, { once: true, capture: true });
   window.addEventListener('keydown', wake, { once: true, capture: true });
 }
+// An iPhone stops the sound when the tab is left, the screen locks or a call comes in, and starts it again
+// only from inside a touch (the end of one, or a click: not the start)
+{
+  const wake = () => {
+    const c = sound.ctx;
+    if (started && c && c.state !== 'running') c.resume().catch(() => {});
+  };
+  for (const ev of ['touchend', 'click', 'keydown']) window.addEventListener(ev, wake, { capture: true, passive: true });
+}
 const GO_MSG = {
   left: (g) => `You left room <b>${g.code}</b>. It stays saved: open Play together to carry on.`,
   solo: () => 'Playing on your own. Your room stays saved for later.',
@@ -2429,6 +2496,7 @@ const insideColor = new THREE.Color();
 // Test hooks for headless checks
 window.__roji = {
   renderer,
+  quality,
   weather,
   weatherFx,
   releaseCanvases: () => releaseCanvases(scene),
@@ -2548,6 +2616,7 @@ window.__roji = {
 };
 
 function frame() {
+  if (started) quality.frame(performance.now(), arena.active ? arena.drawn : gameOpen ? null : scene);
   timer.update();
   const dt = Math.min(timer.getDelta(), 1 / 20);
   physics.tick(timer.getDelta());
@@ -2790,6 +2859,7 @@ window.addEventListener('resize', () => {
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
   arena.resize();
+  quality.rest(1500); // a turned phone or the address bar sliding away is not a slow device
 });
 
 // The window may have been resized while the island was loading

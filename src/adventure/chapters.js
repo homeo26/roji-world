@@ -12,6 +12,28 @@ export const CHAPTERS = [
   { id: 'ending', title: 'The Fountain at Sunrise', sub: 'The end of the story', load: () => import('./levels/ending.js') },
 ];
 
+// Fetch a chapter. A fetch that failed is remembered by the browser under the same address, so a second
+// try asks under a new one (`?again=n`); the first try uses the plain address the start-up list knows.
+const fileOf = (c) => (String(c.load).match(/import\(['"]([^'"]+)['"]\)/) || [])[1] || null;
+export function loadChapter(c, tries = 0) {
+  const file = fileOf(c);
+  return tries && file ? import(`${file}?again=${tries}`) : c.load();
+}
+
+// Can the chapter's file be fetched right now? When it can and the chapter still does not open, the
+// browser is remembering the failure of a file the chapter needs, and only a fresh start of the page
+// fetches that one again.
+export async function chapterReachable(c) {
+  const file = fileOf(c);
+  if (!file) return false;
+  try {
+    const r = await fetch(`${new URL(file, import.meta.url).href}?probe=${Date.now()}`, { cache: 'no-store' });
+    return r.ok;
+  } catch {
+    return false;
+  }
+}
+
 export const chapterById = (id) => CHAPTERS.find((c) => c.id === id) || null;
 
 // The first chapter not finished yet (the adventure's own "continue")

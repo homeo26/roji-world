@@ -807,7 +807,10 @@ export default {
       }
     });
 
-    L.checkpoint({ at: [12.4, 7.4, -186.8], name: 'Past the chimes' });
+    // back from the sink's edge: after a reload the two face the camera, the partner's place is a step
+    // "behind" that (toward the sink), and from -186.8 he stepped into the water and popped back every
+    // second. Not nearer the chimes than this either, or holding them is still his job (want, above)
+    L.checkpoint({ at: [12.4, 7.4, -186.2], name: 'Past the chimes' });
 
     // ============================================================ the potting sink
     // Water from bank to bank. His magnet takes him over to the brass tap; from there it reels in the
@@ -854,10 +857,15 @@ export default {
       track: () => V.set(raft.col.x, SK.y, raft.col.z),
       live: () => W.raft < 0.99,
       can: (p, a) => across(a),
-      want: () => L.actors.some(onRaft),
+      // Playing alone, the partner who has pulled himself over to the tap stays there with the dish on his
+      // magnet until she is on it. Without this he had nothing to do across the water, walked back into it
+      // after the player, was put back at the flag, crossed again, and so on every second and a half for as
+      // long as the player stood on this bench.
+      patient: true,
+      want: () => L.actors.some(onRaft) || (!(host.net && host.net.live) && across(host.mate) && !across(host.me) && host.me.y > 7 && host.me.pos.z < -185.6),
       start: () => {
         W.tow = 1;
-        once(1048576, 'homama', 'Reeling you in. Sit still!', 2200);
+        if (L.actors.some(onRaft)) once(1048576, 'homama', 'Reeling you in. Sit still!', 2200);
       },
     });
     L.every((L2, dt, t) => {
@@ -1212,7 +1220,10 @@ export default {
         perch: [-9.4, 5.7, z],
         name: `brass tack ${i + 1}`,
         label: 'Swing to the tack',
-        range: 6.4,
+        // From one perch to the next tack is 6.7 m and from the first stone to the first tack about 7.5: at
+        // 6.4 only the last tack could be reached, so his own way over the trail did not exist
+        range: i ? 7.6 : 9,
+        can: (p, a) => a.pos.z > z + (i ? 1 : -3), // onward only: with the button held he would swing back to the tack behind
         high: 7,
         want: () => host.me.pos.z > z - 7 && host.me.pos.z < z + 7,
         on: (p, L2) => once(256, 'homama', 'Tack to tack. Do not look down.', 2200),
@@ -1278,6 +1289,28 @@ export default {
       high: 9,
       want: () => host.me.y > 3 && host.me.pos.z < -271,
       on: (p, L2) => once(16384, 'homama', 'Brass spout. I will be up first.', 2200),
+    });
+    // Alone: a partner left at the foot of the ivy (the chalk leaves went out behind the player, and only
+    // her light makes them) is brought up to the rim after four seconds. The engine's own rescue does not
+    // reach up a wall, and alone as Homama the boat cannot leave without her light on its motor.
+    let foot = 0;
+    L.every((L2, dt) => {
+      if (host.net && host.net.live) return;
+      const lead = host.me;
+      const m = host.mate;
+      const up = lead.y > 7.3 && lead.pos.z < -279.2 && lead.pos.z > -300; // on the rim or the boat
+      const left = m && !(m.respawn > 0) && m.y < 6.4 && m.pos.z > -279.3 && m.pos.z < -262;
+      foot = up && left ? foot + dt : 0;
+      if (foot <= 4) return;
+      foot = 0;
+      L2.burst(V.set(m.pos.x, m.y + 0.6, m.pos.z), ['#ffd7e8', '#ffffff'], 12);
+      m.pos.set(1.6, 0, -280.6);
+      m.y = m.ground = 8.25;
+      m.vy = 3.2;
+      m.jumps = 1;
+      m.vel.set(0, 0, 0);
+      L2.say(m.who, 'Wait for me!', 1500);
+      L2.ctx.sound?.ui('pop');
     });
     // the rim: where the ivy arrives, and round to the right where the two stop and look
     solid(-3, 6.4, -282.6, -279.3, 8.25);
