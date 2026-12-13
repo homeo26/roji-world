@@ -650,24 +650,79 @@ body.boot-done #intro.skip .intro-load {
   background: #fff;
   box-shadow: 0 0 0 0.5px #d9c7cf;
 }
-.walker-roji {
+/* An arm: a sleeve over a bare forearm, hung from the shoulder */
+.walker .arm {
+  position: absolute;
+  left: 0.46em;
+  top: 1.7em;
+  width: 0.3em;
+  height: 0.72em;
+  border-radius: 0.15em;
+  background: linear-gradient(var(--sleeve, #3f7bf0) 42%, #f8dccb 42%);
+  transform-origin: 50% 0.13em;
+}
+.walker .arm-b {
+  left: 1.64em;
+}
+/* The one who runs along the bar (Homama): leaning into it, legs and arms pumping, dust behind */
+.walker-run {
   left: 0;
   transform-origin: 50% 100%;
-  animation: walk-bob 0.26s ease-in-out infinite alternate;
+  animation: run-bob 0.17s ease-in-out infinite alternate;
 }
-.walker-roji .leg {
-  animation: walk-step 0.52s ease-in-out infinite alternate;
+.walker-run .leg {
+  animation: run-step 0.34s ease-in-out infinite alternate;
 }
-.walker-roji .leg-b {
+.walker-run .leg-b {
   animation-direction: alternate-reverse;
 }
+.walker-run .arm {
+  animation: run-arm 0.34s ease-in-out infinite alternate-reverse;
+}
+.walker-run .arm-b {
+  animation-direction: alternate;
+}
+.walker .dash {
+  position: absolute;
+  left: -0.5em;
+  top: 2.1em;
+  width: 0.56em;
+  height: 0.13em;
+  border-radius: 0.07em;
+  background: #e9b9a4;
+  opacity: 0;
+  animation: run-dash 0.34s linear infinite;
+}
+.walker .dash-b {
+  top: 2.62em;
+  width: 0.4em;
+  animation-delay: -0.17s;
+}
 .walker-homama {
-  right: 0;
-  transform-origin: 50% 100%;
-  animation: walk-wait 1.5s ease-in-out infinite alternate;
+  --sleeve: #3f7bf0;
 }
 .walker-homama .leg {
   background: #3b4a6b;
+}
+/* The one who waits at the end of the bar (Roji): rocking on her feet and waving him on */
+.walker-wait {
+  right: 0;
+  transform-origin: 50% 100%;
+  animation: walk-wait 0.7s ease-in-out infinite alternate;
+}
+.walker-roji {
+  --sleeve: #ef5b6f;
+}
+.walker-roji .arm {
+  left: 0.5em;
+  top: 1.66em;
+  transform: rotate(150deg);
+  animation: wave-arm 0.42s ease-in-out infinite alternate;
+}
+.walker-roji .arm-b {
+  left: 1.6em;
+  transform: rotate(-10deg);
+  animation: none;
 }
 .load-heart {
   position: absolute;
@@ -677,20 +732,46 @@ body.boot-done #intro.skip .intro-load {
   height: 1.2em;
   animation: load-heart 1.2s ease-in-out infinite;
 }
-@keyframes walk-step {
+@keyframes run-step {
   from {
-    transform: rotate(-26deg);
+    transform: rotate(-42deg);
   }
   to {
-    transform: rotate(26deg);
+    transform: rotate(42deg);
   }
 }
-@keyframes walk-bob {
+@keyframes run-arm {
   from {
-    transform: translateY(0) rotate(3deg);
+    transform: rotate(-58deg);
   }
   to {
-    transform: translateY(-0.16em) rotate(5deg);
+    transform: rotate(58deg);
+  }
+}
+@keyframes run-bob {
+  from {
+    transform: translateY(0) rotate(9deg);
+  }
+  to {
+    transform: translateY(-0.24em) rotate(12deg);
+  }
+}
+@keyframes run-dash {
+  from {
+    transform: translateX(0.3em) scaleX(1);
+    opacity: 0.75;
+  }
+  to {
+    transform: translateX(-0.5em) scaleX(0.4);
+    opacity: 0;
+  }
+}
+@keyframes wave-arm {
+  from {
+    transform: rotate(132deg);
+  }
+  to {
+    transform: rotate(166deg);
   }
 }
 @keyframes walk-wait {
