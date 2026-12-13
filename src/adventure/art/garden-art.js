@@ -17,14 +17,22 @@ const P = new THREE.Vector3();
 const S = new THREE.Vector3();
 const CA = new THREE.Color();
 const CB = new THREE.Color();
-const CHUNK = 48;
+const CHUNK = globalThis.__sbsOldBand ? 48 : 16; // metres of dressing per mesh: small enough that the camera's far edge and the shadow's box leave most of them out (48 before; the switch is the draw-call test's "before")
 
 // Any geometry, made mergeable (position, normal, uv, colour) and painted: one colour, or a gradient from
 // its foot to its tip.
 function paint(geo, color) {
-  const g = geo.index ? geo.toNonIndexed() : geo;
+  // Corners stay shared (it used to give every triangle three vertices of its own: three times the vertex
+  // data and the vertex work for the same picture). A geometry without an index gets the plain one, so
+  // everything put into one Dress merges.
+  const g = globalThis.__sbsOldBand ? (geo.index ? geo.toNonIndexed() : geo) : geo.index ? geo.clone() : geo;
   if (!g.attributes.normal) g.computeVertexNormals();
   const n = g.attributes.position.count;
+  if (!g.index) {
+    const idx = n > 65535 ? new Uint32Array(n) : new Uint16Array(n);
+    for (let i = 0; i < n; i++) idx[i] = i;
+    g.setIndex(new THREE.BufferAttribute(idx, 1));
+  }
   if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2));
   const keepCol = color === null && g.attributes.color;
   for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', ...(keepCol ? ['color'] : [])].includes(k)) g.deleteAttribute(k);

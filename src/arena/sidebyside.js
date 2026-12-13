@@ -116,6 +116,8 @@ export default {
     if (pick === null) return quit();
     if (String(pick).startsWith('lock:')) pick = scr.cont.id;
     const chapter = chapterById(pick) || CHAPTERS[0];
+    // Where the time from the tap to the first frame goes (the report's opening table reads these)
+    const open = (window.__sbsOpen = { pick: performance.now() });
 
     // ------------------------------------------------------------ opening the chapter
     // A chapter is fetched when it is picked, and a phone's connection can drop just then: the two get a
@@ -133,6 +135,7 @@ export default {
         ctx.hud.message(`<span style="font-size:.42em">${tries ? 'Trying again' : 'Opening'}...</span>`, 1200);
         mod = await Promise.race([loadChapter(chapter, tries).then((m) => m.default), sleep(25000).then(() => Promise.reject(new Error('slow')))]);
         if (!mod || typeof mod.build !== 'function') throw new Error('not a chapter');
+        open.fetched = performance.now();
         adv = new Adventure(ctx, {
           save: store,
           onDone: (d) => {
@@ -141,6 +144,7 @@ export default {
         });
         net = ctx.online.inRoom ? new Net(ctx, adv) : null;
         await adv.load(mod, { playing, net });
+        open.built = performance.now();
         break;
       } catch (e) {
         why = e;
@@ -181,6 +185,7 @@ export default {
       ctx.online.progress(chapter.title);
     }
     await ctx.hud.ready();
+    open.ready = performance.now();
     // A handle for the test bot (_tools/sbsbot.js): the chapter, its pieces and the two characters
     window.__sbs = {
       adv,

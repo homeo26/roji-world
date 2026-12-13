@@ -46,7 +46,9 @@ export class Puppet {
     const body = meshCount(k.body);
     const arm = meshCount(k.arms?.[1]);
     const all = meshCount(this.root);
-    this.mode = this.live ? 'live' : body >= 20 ? 'full' : arm > 0 ? 'arm' : all > 0 ? 'rigid' : 'still';
+    // (a whole kid whose fixed pieces were merged, Kid.batch, has fewer meshes and is as whole as before)
+    const whole = body >= 20 || (k.batched && body >= 8 && !!k.torso?.parent);
+    this.mode = this.live ? 'live' : whole ? 'full' : arm > 0 ? 'arm' : all > 0 ? 'rigid' : 'still';
     this.seated = k.pose !== 'stand';
   }
 

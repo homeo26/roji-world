@@ -324,7 +324,7 @@ export default {
     for (const o of R.bake) if (Array.isArray(o)) colorBake(o[0], o[1]);
     else colorBake(o);
     for (const c of cutaway) dynamic.push(...colorBake(c.object, dynamic));
-    dynamic.push(...colorBake(g, [...dynamic, ...cutaway.map((c) => c.object)]));
+    dynamic.push(...colorBake(g, [...dynamic, ...cutaway.map((c) => c.object)]).map((m) => ((m.userData.still = true), m)));
 
     const night = () => document.body.classList.contains('night-time');
     return {

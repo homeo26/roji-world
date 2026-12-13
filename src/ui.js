@@ -345,8 +345,22 @@ export class UI {
     $('t-emote').setAttribute('aria-expanded', String(show));
   }
 
+  // Asked every frame: the six panels are looked at again only after one of them changed its classes
   get panelOpen() {
-    return ['journal', 'wardrobe', 'notes', 'games-menu', 'help', 'online'].some((id) => !$(id).classList.contains('hidden'));
+    if (!this.panelEls) {
+      this.panelEls = ['journal', 'wardrobe', 'notes', 'games-menu', 'help', 'online'].map($);
+      this.panelStale = true;
+      const mo = new MutationObserver(() => (this.panelStale = true));
+      for (const el of this.panelEls) mo.observe(el, { attributes: true, attributeFilter: ['class'] });
+      this.panelWatch = mo;
+    }
+    // (a change made this very moment has not reached the observer yet: take what is waiting first)
+    if (this.panelWatch.takeRecords().length) this.panelStale = true;
+    if (this.panelStale) {
+      this.panelStale = false;
+      this.panelIsOpen = this.panelEls.some((el) => !el.classList.contains('hidden'));
+    }
+    return this.panelIsOpen;
   }
 
   closePanels() {
@@ -598,6 +612,7 @@ export class UI {
   // Context prompt for hotspots (car, pony, door, sofa...)
   setPrompt(label, icon = 'arrow') {
     if (!label) {
+      if (this.promptLabel === null) return; // already hidden: nothing to tell the page, every frame
       this.prompt.classList.add('hidden');
       this.promptLabel = null;
     } else if (label !== this.promptLabel) {
@@ -609,8 +624,9 @@ export class UI {
 
   // The big touch button shows what it will do
   setActionLabel(label) {
+    if (this.actionLabel === (label || '')) return; // every frame: compared here, not read back from the page
+    this.actionLabel = label || '';
     const b = $('t-action');
-    if (b.dataset.label === (label || '')) return;
     b.dataset.label = label || '';
     b.innerHTML = `<b>A</b><span>${esc(label || '')}</span>`;
     b.classList.toggle('idle', !label);
@@ -1076,8 +1092,23 @@ export class Minimap {
     return c;
   }
 
+  // Once a frame: redraws at most 30 times a second while something on it moves (the map under the arrow,
+  // the arrow's turn, the other one, the car, a stamp), and 10 times a second for the ring's slow pulse
+  // when nothing does. It was drawn every other frame whatever happened: 60 times a second on a 120 Hz screen.
+  frame(me, yaw, stamps, t, other, car) {
+    const now = performance.now();
+    const since = now - (this.drawnAt || 0);
+    if (since < 32) return;
+    const k = ((this.dpr * this.w) / this.span) * 2; // half device pixels
+    const key = Math.round(me.x * k) + Math.round(me.z * k) * 4099 + Math.round(yaw * 60) * 65537 + Math.round(other.x * k) * 31 + Math.round(other.z * k) * 8191 + Math.round(car.x * k) * 127 + Math.round(car.z * k) * 2053 + stamps.size * 524287;
+    if (key === this.drawnKey && since < 100) return;
+    this.drawnKey = key;
+    this.drawnAt = now;
+    this.draw(me, yaw, stamps, t, other, car);
+  }
+
   draw(me, yaw, stamps, t, other, car) {
-    const ctx = this.canvas.getContext('2d');
+    const ctx = (this.ctx ||= this.canvas.getContext('2d'));
     this.cx = me.x;
     this.cz = me.z;
     const layer = this.staticLayer();

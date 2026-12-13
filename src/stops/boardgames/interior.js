@@ -52,7 +52,7 @@ export default {
     buildActs(R);
     bakeCutWalls(R);
     // Plain-coloured static furniture becomes a few vertex-coloured meshes
-    dynamic.push(...colorBake(g, [...dynamic, ...cutaway.map((c) => c.object)]));
+    dynamic.push(...colorBake(g, [...dynamic, ...cutaway.map((c) => c.object)]).map((m) => ((m.userData.still = true), m)));
 
     return {
       group: g,

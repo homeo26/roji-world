@@ -6,6 +6,8 @@ import { WIND, windy, windyDepth, updateWind } from './world/wind.js';
 import { buildSea } from './world/sea.js';
 import { paintGround, paintUnderPlants, buildGroundCover } from './world/turf.js';
 import { buildAmbient, AMBIENT_TIME } from './world/ambient.js';
+import { shadowOnly, shadowProxy, shadowProxyStats, shadowSwitch } from './world/shadowproxy.js';
+import { cullables } from './world/cull.js';
 
 // Flat strips on the ground (path, roads, the golden trail) overlap at crossings. Instead of tiny height
 // differences, which flicker, they skip the depth write and are drawn in a fixed order on top of the grass.
@@ -154,7 +156,8 @@ export class World {
     this.animated = [];
     this.statics = new THREE.Group(); // static props, merged once everything is placed
     this.snow = SNOW; // the snow field round the ski hill, for the minimap
-    scene.add(this.statics);
+    scene.add(shadowSwitch(), this.statics); // the switch first: see src/world/shadowproxy.js
+    this.shadowStats = shadowProxyStats; // (for tools)
     this.outline = islandOutline();
     this.buildPath();
     this.buildIsland();
@@ -603,7 +606,10 @@ export class World {
     };
     const snowy = (x, z) => snowAt(x, z);
     // Instanced meshes split into 32 m map tiles, so tiles off screen (and out of the shadow box) are skipped.
-    const chunked = (geo, material, list, write, { cast = true, receive = true, cell = 32, depth = null, origin = 0 } = {}) => {
+    const tiles = new Map();
+    const tileBox = new THREE.Box3();
+    const tileSize = new THREE.Vector3();
+    const chunked = (geo, material, list, write, { cast = true, receive = true, cell = 32, depth = null, origin = 0, shadowGeo = null } = {}) => {
       const cells = new Map();
       for (const it of list) {
         const key = Math.floor((it.x + origin) / cell) + ',' + Math.floor((it.z + origin) / cell);
@@ -611,18 +617,43 @@ export class World {
         cells.get(key).push(it);
       }
       const out = [];
-      for (const items of cells.values()) {
+      for (const [key, items] of cells) {
+        // every kind of plant of one tile under one group: a tile out of sight is skipped as one object
+        const tileKey = cell + ':' + key;
+        let tile = tiles.get(tileKey);
+        if (!tile) {
+          tile = { group: new THREE.Group(), bounds: new THREE.Box3() };
+          tile.group.matrixAutoUpdate = false;
+          tiles.set(tileKey, tile);
+          this.scene.add(tile.group);
+          cullables.push(tile);
+        }
         const im = new THREE.InstancedMesh(geo, material, items.length);
         items.forEach((it, i) => write(im, i, it));
         im.castShadow = cast;
         im.receiveShadow = receive;
         if (depth) im.customDepthMaterial = depth; // the shadow sways with the plant
         im.computeBoundingSphere();
-        this.scene.add(im);
+        tile.group.add(im);
+        tile.bounds.union(tileBox.setFromCenterAndSize(im.boundingSphere.center, tileSize.setScalar(im.boundingSphere.radius * 2 + 3))); // (3 m: the sway)
         out.push(im);
+        // shadowGeo: a lighter shape for the shadow map, on the same instances (their matrices are shared)
+        if (shadowGeo && cast) {
+          const sh = new THREE.InstancedMesh(shadowGeo, material, items.length);
+          sh.instanceMatrix = im.instanceMatrix;
+          if (depth) sh.customDepthMaterial = depth;
+          sh.boundingSphere = im.boundingSphere;
+          sh.matrixAutoUpdate = false;
+          im.castShadow = false;
+          tile.group.add(shadowOnly(sh));
+        }
+        im.matrixAutoUpdate = false; // (it stands at the origin for good)
       }
       return out;
     };
+    // Flower heads, stems and grass blades are 8 to 20 triangles each and cast nothing: in 64 m tiles a view
+    // draws about four of each instead of ten, for a few thousand more triangles off screen
+    const SMALL_CELL = 64;
     const B = ISLAND;
     const randPoint = () => [B.cx + (r() * 2 - 1) * B.hx, B.cz + (r() * 2 - 1) * B.hz];
     const m4 = new THREE.Matrix4();
@@ -650,6 +681,8 @@ export class World {
     const trunkGeo = new THREE.CylinderGeometry(0.12, 0.18, 1.3, 7);
     trunkGeo.translate(0, 0.65, 0);
     const ballGeo = new THREE.IcosahedronGeometry(1, 2);
+    // In the shadow map (4.5 cm a texel) a canopy of 80 triangles has the outline of the 180-triangle one
+    const ballShadowGeo = new THREE.IcosahedronGeometry(1, 1);
     const coneGeo = new THREE.ConeGeometry(1, 1.4, 8);
     const balls = [];
     const moreBalls = []; // parts the variety adds: turned by its own dice
@@ -725,7 +758,7 @@ export class World {
       m4.compose(v.set(b.x, b.y, b.z), q.setFromEuler(e.set(...b.rot)), s.set(...b.sc));
       im.setMatrixAt(i, m4);
       im.setColorAt(i, col3.set(b.col));
-    }, { depth: windyDepth(SWAY.leaf) });
+    }, { depth: windyDepth(SWAY.leaf), shadowGeo: ballShadowGeo });
     chunked(coneGeo, windy(umat('#ffffff', { rough: 0.85, flat: true }), SWAY.pine), cones, (im, i, c) => {
       m4.compose(v.set(c.x, c.y, c.z), q.identity(), s.set(c.sc, c.sc, c.sc));
       im.setMatrixAt(i, m4);
@@ -763,7 +796,7 @@ export class World {
       m4.compose(v.set(b.x, b.y, b.z), q.identity(), s.set(...b.sc));
       im.setMatrixAt(i, m4);
       im.setColorAt(i, col3.set(b.col));
-    }, { depth: windyDepth(SWAY.bush) });
+    }, { depth: windyDepth(SWAY.bush), shadowGeo: ballShadowGeo });
 
     // Flowers
     const flowers = [];
@@ -783,7 +816,7 @@ export class World {
       m4.compose(v.set(f.x, f.h, f.z), q.identity(), s.set(1, 0.75, 1));
       im.setMatrixAt(i, m4);
       im.setColorAt(i, col3.set(f.col));
-    }, { cast: false });
+    }, { cast: false, cell: SMALL_CELL });
     chunked(new THREE.OctahedronGeometry(0.1, 0), windy(umat('#ffffff', { rough: 0.6, flat: true }), SWAY.bush), blooms, (im, i, f) => {
       m4.compose(v.set(f.x, f.y, f.z), q.identity(), s.set(1, 0.8, 1));
       im.setMatrixAt(i, m4);
@@ -793,7 +826,7 @@ export class World {
       m4.compose(v.set(f.x, 0, f.z), q.identity(), s.set(1, f.h, 1));
       im.setMatrixAt(i, m4);
       im.setColorAt(i, col3.set('#4f9a45'));
-    }, { cast: false });
+    }, { cast: false, cell: SMALL_CELL });
     this.flowerSpots = flowers;
 
     // Grass tufts
@@ -813,7 +846,7 @@ export class World {
       m4.compose(v.set(b.x, 0, b.z), q.setFromEuler(e.set(b.rx, 0, b.rz)), s.setScalar(b.sc));
       im.setMatrixAt(i, m4);
       im.setColorAt(i, col3.set(b.col));
-    }, { cast: false });
+    }, { cast: false, cell: SMALL_CELL });
 
     // Rocks
     const rockGeo = new THREE.DodecahedronGeometry(0.5, 0);
@@ -960,6 +993,8 @@ export class World {
 
   // env: { W: the weather now, inside: in a building, a, b: where the two characters are }
   update(dt, t, env = {}) {
+    // The lamps and signs were merged after the town was built (src/main.js): their shadows become one draw call
+    if (!this.proxied) this.proxied = shadowProxy(this.statics) + 1;
     for (const fn of this.animated) fn(dt, t);
     // Wind, sea and the small life: nothing of it runs while the player is inside a building
     if (env.inside) this.ambient?.update(dt, t, env);
@@ -981,6 +1016,27 @@ export class World {
     }
     this.trailMat.emissiveIntensity = 0.45 + Math.sin(t * 2.4) * 0.15;
   }
+}
+
+// A box whose front (+Z) face has its own material: the other five faces as one mesh and the front as a
+// plane, two draw calls where a box with six materials is six (and six more in the shadow pass), and both
+// parts merge with the rest of their place (bakeStatic skips a mesh with a list of materials).
+export function faceBox(w, h, d, body, face, opts) {
+  const g = new THREE.Group();
+  const box = new THREE.BoxGeometry(w, h, d).toNonIndexed();
+  // faces come in the order +X -X +Y -Y +Z -Z, six corners each: the fifth is left out
+  for (const name of Object.keys(box.attributes)) {
+    const a = box.attributes[name];
+    const arr = new Float32Array(a.array.length - 6 * a.itemSize);
+    arr.set(a.array.subarray(0, 24 * a.itemSize));
+    arr.set(a.array.subarray(30 * a.itemSize), 24 * a.itemSize);
+    box.setAttribute(name, new THREE.BufferAttribute(arr, a.itemSize));
+  }
+  box.clearGroups();
+  const front = mesh(new THREE.PlaneGeometry(w, h), face, opts);
+  front.position.z = d / 2;
+  g.add(mesh(box, body, opts), front);
+  return g;
 }
 
 // A wooden sign board with painted text, facing +Z. lines: [title] or [small label, title].
@@ -1015,7 +1071,7 @@ export function makeSign(lines, { color = '#7b4f2f', width = 2.4, height = 1.1, 
         ctx.fillText(lines[1], w / 2, h * 0.66);
       }
     });
-    const board = mesh(new THREE.BoxGeometry(width, height, 0.1), [wood, wood, wood, wood, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8 }), wood]);
+    const board = faceBox(width, height, 0.1, wood, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8 }));
     board.position.y = postHeight + height / 2;
     g.add(board);
     return g;

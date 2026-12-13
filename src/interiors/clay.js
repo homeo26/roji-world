@@ -48,7 +48,7 @@ export default {
 
     // Plain-coloured static furniture becomes a few vertex-coloured meshes; the cutaway walls each bake to one
     for (const c of R.cutaway) bakeMat(colorBake(c.object, [], { single: true, cast: true }) && c.object);
-    dynamic.push(...colorBake(g, [...dynamic, ...R.cutaway.map((c) => c.object)]));
+    dynamic.push(...colorBake(g, [...dynamic, ...R.cutaway.map((c) => c.object)]).map((m) => ((m.userData.still = true), m)));
 
     const night = () => /night|dusk|dawn/i.test(api.game?.phase?.() || '');
     return {

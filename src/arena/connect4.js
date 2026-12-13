@@ -110,6 +110,7 @@ function frameGeo() {
 
 export default {
   id: 'connect4',
+  still: true, // the host merges the scenery that stands still (engine/arena.js)
   title: 'Four in a Row',
   tagline: 'Line up four discs',
   how: 'Take turns dropping a disc. Four in a row wins, across, down or slanted.',

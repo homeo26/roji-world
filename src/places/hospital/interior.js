@@ -1103,7 +1103,7 @@ export function buildInterior(ctx) {
   });
 
   // ---------------------------------------------------------------- life
-  dynamic.push(...colorBake(root, dynamic));
+  dynamic.push(...colorBake(root, dynamic).map((m) => ((m.userData.still = true), m)));
   return {
     group: root,
     dynamic,

@@ -84,6 +84,7 @@ const groundY = (x, z) => terrainY(x, z) + rampH(x, z);
 
 export default {
   id: 'skirace',
+  still: true, // the host merges the scenery that stands still (engine/arena.js)
   title: 'Ski Race',
   tagline: 'Race down the mountain through the flags',
   how: 'Ski down between the flags and reach the finish first. A missed gate costs two seconds.',

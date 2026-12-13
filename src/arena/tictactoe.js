@@ -59,6 +59,7 @@ function pieceGeos() {
 
 export default {
   id: 'tictactoe',
+  still: true, // the host merges the scenery that stands still (engine/arena.js)
   title: 'X O',
   tagline: 'Three in a row wins',
   how: 'Take turns placing your mark. Three in a row wins.',

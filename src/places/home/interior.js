@@ -581,7 +581,7 @@ export function buildInterior(ictx) {
     bakeMat(w.object, [w.decor, ...w.pivots, ...keep]);
   }
   // Plain-coloured static furniture becomes a few vertex-coloured meshes
-  dynamic.push(...colorBake(g, dynamic));
+  dynamic.push(...colorBake(g, dynamic).map((m) => ((m.userData.still = true), m)));
 
   const openers = [{}, {}, {}];
   return {

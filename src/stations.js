@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { shadowProxy } from './world/shadowproxy.js';
+import { cullables } from './world/cull.js';
 import { mat, umat, mesh, canvasTexture, roundRect, heartShape, FONT, lighten, rng, easeOutCubic, bakeStatic } from './util.js';
 import { drawIcon } from './icons.js';
-import { PADS, DIORAMA_OFFSET, FUTURE } from './world.js';
+import { PADS, DIORAMA_OFFSET, FUTURE, faceBox } from './world.js';
 import { isUnlocked, unlockLabel } from './config.js';
 import { makeHorse } from './horse/rig.js';
 
@@ -142,6 +144,11 @@ export class Station {
     this.badgeY = opts.badgeY ?? built.badgeY ?? 4;
     this.animate = built.update ?? (() => {});
     bakeStatic(this.group, built.dynamic ?? [], mergeGeometries);
+    shadowProxy(this.group, built.dynamic ?? []);
+    // Out of the camera's view and the sun's shadow box, the whole diorama is one hidden group (Spaces.cull);
+    // the box has room for what moves about in it (balloons, flags, a pony)
+    this.group.updateMatrixWorld(true);
+    cullables.push({ group: this.group, bounds: new THREE.Box3().setFromObject(this.group).expandByScalar(6) });
 
     // Floating badge
     const badgeCanvas = document.createElement('canvas');
@@ -330,7 +337,7 @@ export function buildCinema(st) {
     ctx.fillStyle = '#ffd166';
     ctx.fillText('TONIGHT  -  DATE NIGHT', w / 2, h * 0.86);
   });
-  const marquee = mesh(new THREE.BoxGeometry(4.2, 0.95, 0.3), [mat('#4a1019'), mat('#4a1019'), mat('#4a1019'), mat('#4a1019'), new THREE.MeshStandardMaterial({ map: marqueeTex, roughness: 0.5, emissive: '#ffffff', emissiveMap: marqueeTex, emissiveIntensity: 0.35 }), mat('#4a1019')]);
+  const marquee = faceBox(4.2, 0.95, 0.3, mat('#4a1019'), new THREE.MeshStandardMaterial({ map: marqueeTex, roughness: 0.5, emissive: '#ffffff', emissiveMap: marqueeTex, emissiveIntensity: 0.35 }));
   at(marquee, 0, 2.55, 1.25);
   g.add(marquee);
   const bulbOn = mat('#fff4cf', { emissive: '#ffd27a', ei: 2.2, rough: 0.3 });
@@ -1594,6 +1601,7 @@ export function buildNext(st, scene) {
   keyhole.scale.z = 0.4;
   giftBox.add(lockBody, shackle, keyhole);
   g.add(giftBox);
+  bakeStatic(giftBox, [], mergeGeometries); // the box bobs as one: a mesh per colour (6) instead of 12 pieces
   st.addCollider({ type: 'circle', x: 0, z: 0, r: 1.15 });
 
   // Floating question mark

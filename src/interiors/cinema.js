@@ -184,7 +184,7 @@ export default {
     });
 
     // Plain-coloured static parts become a few vertex-coloured meshes
-    dynamic.push(...colorBake(g, dynamic));
+    dynamic.push(...colorBake(g, dynamic).map((m) => ((m.userData.still = true), m)));
 
     return {
       group: g,

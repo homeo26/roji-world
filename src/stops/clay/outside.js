@@ -681,7 +681,7 @@ export function buildOutside(st) {
   const wingPos = new THREE.Vector3();
 
   // Plain-coloured static parts become a few vertex-coloured meshes
-  dynamic.push(...colorBake(g, dynamic));
+  dynamic.push(...colorBake(g, dynamic).map((m) => ((m.userData.still = true), m)));
 
   // The update only knows "near"; remember where the player is from the station's own update
   const me = new THREE.Vector3(0, 0, 50);

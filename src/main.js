@@ -134,7 +134,11 @@ const quality = createQuality(renderer, {
 // for a difference that shows only in a sign's lettering seen at three times its size; ?texmax=1024 puts
 // it back), and every canvas texture's 2D canvas is let go once it is on the GPU (see src/engine/texmem.js).
 // ?hd turns the size cap off, ?lite turns it on.
-installTextureMemory(renderer, { maxSize: LITE ? +params.get('texmax') || (LEAN >= 2 ? 256 : 512) : 0, slim: LITE });
+// Every device: vertex data with shared corners, and the page's copy of it let go once the graphics chip has
+// it (SLIM: nothing in the picture changes; ?fat keeps the arrays as three.js makes them). Phones also pack
+// normals and colours into bytes.
+const SLIM = !params.has('fat');
+installTextureMemory(renderer, { maxSize: LITE ? +params.get('texmax') || (LEAN >= 2 ? 256 : 512) : 0, slim: SLIM || LITE, pack: LITE });
 // The browser took the 3D drawing away: an iPhone does that to a tab left in the background, and to one that
 // runs out of memory. The town's textures and vertex data are kept only on the graphics chip, so the picture
 // cannot be rebuilt in place: reload straight back into the game (progress is saved as it is made), at once
@@ -382,7 +386,7 @@ const warmPlaces = () => {
   try {
     // (a phone always draws them: what is on the graphics chip leaves the page at once, so loading never holds
     // the whole town twice)
-    if (LITE) for (const s of spaces.places) if (s.id !== 'ski') releaseGeometry(s.inst.group, { all: true });
+    if (SLIM || LITE) for (const s of spaces.places) if (s.id !== 'ski') releaseGeometry(s.inst.group, { all: true });
     warmAhead(scene, camera, spaces.places.map((s) => s.inst.group), { draw: !PARALLEL || LITE });
   } catch (e) {
     if (DEV) console.warn('warm ahead failed', e); // the warm-up before Ready does it all, as it used to
@@ -520,16 +524,22 @@ clockEl.addEventListener('click', async () => {
   ui.toast(names[id] || `Now it is ${TIME_CHOICES.find((c) => c.id === id)?.label.toLowerCase()}`, 2400);
 });
 const skyTintEl = document.getElementById('skytint');
-let skyTintKey = '';
+// (called every frame: numbers are compared, and the page is touched only when the tint changes by a step.
+// With no tint the layer is taken out of the page: a soft-light layer over the whole canvas, even at nothing,
+// can make the browser blend the picture through an extra full-screen surface every frame.)
+let skyTintRgb = -1;
+let skyTintA = -1;
+let skyTintOn = true;
 function setSkyTint(day) {
-  const a = day ? day.tintA : 0;
+  const a = day ? Math.round(day.tintA * 100) : 0;
   const c = day ? day.tint : null;
-  const key = c ? `${Math.round(c.r * 255)}, ${Math.round(c.g * 255)}, ${Math.round(c.b * 255)}|${a.toFixed(2)}` : '|0';
-  if (key === skyTintKey) return;
-  skyTintKey = key;
-  const [rgb, alpha] = key.split('|');
-  if (rgb) skyTintEl.style.setProperty('--tint', rgb);
-  skyTintEl.style.setProperty('--tint-a', alpha);
+  const rgb = c && a ? (Math.round(c.r * 255) << 16) | (Math.round(c.g * 255) << 8) | Math.round(c.b * 255) : skyTintRgb;
+  if (a === skyTintA && rgb === skyTintRgb) return;
+  if (rgb !== skyTintRgb) skyTintEl.style.setProperty('--tint', `${rgb >> 16}, ${(rgb >> 8) & 255}, ${rgb & 255}`);
+  if ((a > 0) !== skyTintOn) skyTintEl.style.display = (skyTintOn = a > 0) ? '' : 'none';
+  skyTintRgb = rgb;
+  skyTintA = a;
+  skyTintEl.style.setProperty('--tint-a', (a / 100).toFixed(2));
 }
 // ------------------------------------------------------------------ the weather in Amman
 const weather = new Weather({ override: params.get('weather') });
@@ -904,20 +914,23 @@ const townHotspots = [
 ];
 function currentHotspot() {
   const p = P().pos;
-  const list = spaces.inside ? spaces.hotspots() : [...townHotspots, ...spaces.hotspots()];
   let best = null;
   let bd = Infinity;
-  for (const h of list) {
-    if (!h.when()) continue;
-    if (h.inside) {
-      if (h.inside(p)) return h;
-      continue;
-    }
-    const hp = h.pos;
-    const d = Math.hypot(p.x - hp.x, p.z - hp.z);
-    if (d < h.r && d < bd) {
-      bd = d;
-      best = h;
+  // (the town's own list first, then the places': two passes instead of a joined list made every frame)
+  for (let pass = spaces.inside ? 1 : 0; pass < 2; pass++) {
+    const list = pass ? spaces.hotspots() : townHotspots;
+    for (const h of list) {
+      if (!h.when()) continue;
+      if (h.inside) {
+        if (h.inside(p)) return h;
+        continue;
+      }
+      const hp = h.pos;
+      const d = Math.hypot(p.x - hp.x, p.z - hp.z);
+      if (d < h.r && d < bd) {
+        bd = d;
+        best = h;
+      }
     }
   }
   return best;
@@ -1896,17 +1909,24 @@ function cullPlaces() {
   camera.updateMatrixWorld();
   viewFrustum.setFromProjectionMatrix(cullMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
   let shadow = null;
-  if (renderer.shadowMap.enabled && sun.castShadow && !keepShadow()) {
-    sun.updateMatrixWorld();
-    sun.target.updateMatrixWorld();
-    sun.shadow.updateMatrices(sun);
-    const sc = sun.shadow.camera;
-    shadowFrustum.setFromProjectionMatrix(cullMatrix.multiplyMatrices(sc.projectionMatrix, sc.matrixWorldInverse));
+  if (renderer.shadowMap.enabled && sun.castShadow) {
+    // (a frame that keeps the last shadow map keeps the box that map was drawn with: a place that only
+    // casts into view stays as it was, instead of hiding and showing every other frame, which had every
+    // matrix in it worked out again each time it came back)
+    if (!shadowKept) {
+      sun.updateMatrixWorld();
+      sun.target.updateMatrixWorld();
+      sun.shadow.updateMatrices(sun);
+      const sc = sun.shadow.camera;
+      shadowFrustum.setFromProjectionMatrix(cullMatrix.multiplyMatrices(sc.projectionMatrix, sc.matrixWorldInverse));
+    }
     shadow = shadowFrustum;
   }
   spaces.cull(viewFrustum, shadow);
 }
 
+let tidyKey = -1; // what the scene held when frame() last walked it for canvases to let go
+let tidyAt = 0;
 let warmedAt = -1; // how many objects the town had when the warm-up in frame() last finished
 // While the start screen shows, the insides of the home and the cinema (Weekend 1), built otherwise the first
 // time someone goes in, are built and warmed with their lights on and the kids in them, so going in the first
@@ -1934,7 +1954,7 @@ function warmHome() {
   if (warmRoom(scene, roomCam, rec.space.inst.group, kids, { max: 40 })) releaseCanvases(rec.space.inst.group);
   else {
     rec.warm = true;
-    if (LITE) releaseGeometry(rec.space.inst.group, { all: true }); // nothing in a room is tapped or measured
+    if (SLIM || LITE) releaseGeometry(rec.space.inst.group, { all: true }); // nothing in a room is tapped or measured
   }
 }
 const placeView = { pos: camera.position, far: 120 }; // places past the fog from the camera are not drawn
@@ -2061,13 +2081,40 @@ function updateCamera(dt, t) {
   const u0 = center.dot(sunUp);
   sunCenter.copy(center).addScaledVector(sunRight, Math.round(r0 / texel) * texel - r0).addScaledVector(sunUp, Math.round(u0 / texel) * texel - u0);
   // (on a frame that keeps the last shadow map, see frame(), the light stays where that map was drawn from)
-  if (keepShadow()) return;
+  if (shadowKept) return;
   sun.position.copy(sunCenter).add(SUN_OFFSET);
   sun.target.position.copy(sunCenter);
 }
-// The processor is the limit (quality.light): every other frame keeps the shadow map of the frame before, a
-// third of the town's draw calls. Moving things' shadows then move at half the frame rate.
-const keepShadow = () => quality.light && (frameCount & 1) === 1 && !!sun.shadow.map && !arena.active;
+// The shadow pass draws the town a second time: 140 of the home view's 393 draw calls and 247,000 of its
+// 664,000 triangles. A frame that keeps the shadow map of the frame before saves all of it, and what moves
+// then has a shadow one frame old. So every other frame keeps it when that cannot show:
+// - nothing the players steer moved in the frame before (the two, the car, the camera): the town's own
+//   life (people strolling, flags) gets its shadows 30 times a second on a 60 Hz screen, which is under one
+//   shadow-map dot of lag at a stroll;
+// - frames come faster than 100 a second (quality.quick): shadows are still drawn 60 times a second;
+// - the processor is the limit (quality.light), as before: there the smoother frame is worth the lag.
+// While a player walks, rides or turns the camera on a 60 Hz screen the map is redrawn every frame, so
+// their own shadow never lags. With the governor off (?noq, ?capture) every frame redraws it.
+const SHADOW_SAVER = !(params.has('noq') || (params.has('capture') && !params.has('gov'))); // (?q=0 keeps it: only the level is fixed)
+let shadowKept = false; // decided once at the start of a frame: the light, the culling and the draw agree
+const was = new Float32Array(16);
+const is = new Float32Array(16);
+function movedSinceLastFrame() {
+  P().pos.toArray(is, 0); // (toArray writes in place; nothing is made here)
+  C().pos.toArray(is, 3);
+  car.root.position.toArray(is, 6);
+  camera.position.toArray(is, 9);
+  camera.quaternion.toArray(is, 12);
+  let moved = false;
+  for (let i = 0; i < 16; i++) if (Math.abs(is[i] - was[i]) > 1e-4) moved = true;
+  was.set(is);
+  return moved;
+}
+const keepShadowNow = () => {
+  const moved = movedSinceLastFrame();
+  const half = quality.light || (SHADOW_SAVER && started && (quality.quick || !moved));
+  return half && (frameCount & 1) === 1 && !!sun.shadow.map && !arena.active;
+};
 
 // ------------------------------------------------------------------ start screen
 const introEl = document.getElementById('intro');
@@ -2658,8 +2705,15 @@ window.__roji = {
   },
 };
 
-function frame() {
-  if (started) quality.frame(performance.now(), arena.active ? arena.drawn : gameOpen ? null : scene);
+// The loop: the frame, and how long its script took (for the governor and the ?perf readout)
+function loop(time) {
+  const t0 = performance.now();
+  frame(time);
+  if (started) quality.spent(performance.now() - t0);
+}
+function frame(time) {
+  // (the browser's own frame time where it gives one: it is the screen's clock, steadier than asking now)
+  if (started) quality.frame(time > 0 ? time : performance.now(), arena.active ? arena.drawn : gameOpen ? null : scene);
   timer.update();
   const dt = Math.min(timer.getDelta(), 1 / 20);
   physics.tick(timer.getDelta());
@@ -2681,6 +2735,7 @@ function frame() {
     return void online?.background(); // a 2D minigame owns the screen
   }
 
+  shadowKept = keepShadowNow();
   camera.getWorldDirection(camFwd);
   camFwd.y = 0;
   camFwd.normalize();
@@ -2830,9 +2885,18 @@ function frame() {
     updateWeather();
   }
   if (frameCount % 300 === 150) {
-    releaseCanvases(scene); // new rooms and redrawn boards let go of their canvases too
-    if (LITE && spaces.inside) releaseGeometry(spaces.inside.inst.group, { all: true }); // and a room built on the way in, its arrays
-    if (LITE) thinShadows(scene);
+    // Walking the whole scene (5,000 objects) is a long frame every five seconds: only when a texture or a
+    // mesh has been made or let go since the last walk, or the two changed rooms (and every minute, for a
+    // board redrawn onto a texture it already had)
+    const mem = renderer.info.memory;
+    const key = mem.textures * 100003 + mem.geometries * 13 + scene.children.length + (spaces.inside ? spaces.inside.inst.group.id * 7 : 0);
+    if (key !== tidyKey || frameCount - tidyAt >= 3600) {
+      tidyKey = key;
+      tidyAt = frameCount;
+      releaseCanvases(scene); // new rooms and redrawn boards let go of their canvases too
+      if ((SLIM || LITE) && spaces.inside) releaseGeometry(spaces.inside.inst.group, { all: true }); // and a room built on the way in, its arrays
+      if (LITE) thinShadows(scene);
+    }
   }
 
   world.update(dt, t, { W, inside: !!spaces.inside, a: P().pos, b: C().pos });
@@ -2854,8 +2918,8 @@ function frame() {
   weatherFx.update(dt, t, W, camLook, !spaces.inside);
   cullPlaces();
   online?.late();
-  if (started && !spaces.inside && frameCount % 2 === 0) minimap.draw(mount?.type === 'car' ? car.root.position : P().pos, mount?.type === 'car' ? car.yaw : P().yaw, stamps, t, C().pos, car.root.position);
-  renderer.shadowMap.autoUpdate = !keepShadow();
+  if (started && !spaces.inside) minimap.frame(mount?.type === 'car' ? car.root.position : P().pos, mount?.type === 'car' ? car.yaw : P().yaw, stamps, t, C().pos, car.root.position);
+  renderer.shadowMap.autoUpdate = !shadowKept;
   renderer.render(scene, camera);
   renderer.shadowMap.autoUpdate = true; // a minigame's own picture always draws its shadows
 
@@ -2871,9 +2935,9 @@ function frame() {
 // Before the first frame: every material in the town (all places, the kids, the stops) gets its shader ready
 await bootStep(0.97, 'Mixing the paints');
 releaseCanvases(scene);
-// Touch devices: the town's merged buildings keep their vertex data only on the GPU (the ski hill is
-// raycast by a love secret, so it keeps its own)
-if (LITE) {
+// The town's merged buildings keep their vertex data only on the GPU (the ski hill is raycast by a love
+// secret, so it keeps its own)
+if (SLIM || LITE) {
   for (const s of spaces.places) if (s.id !== 'ski') releaseGeometry(s.inst.group, { all: true });
   releaseGeometry(world.statics);
 }
@@ -2903,7 +2967,7 @@ if (DEV) boot.log?.push(['programs after precompile', renderer.info.programs.len
   releaseCanvases(scene);
 }
 if (LITE) thinShadows(scene);
-renderer.setAnimationLoop(frame);
+renderer.setAnimationLoop(loop);
 // Every few seconds: where the game is and what memory figures this browser gives, kept for the next visit's
 // ?perf readout (index.html). An iPhone gives no memory figure of its own, so these are the game's counts.
 if (boot.beat) {

@@ -19,6 +19,7 @@ const BLURB = { ring: 'Ring a bottle, gold is 3', ducks: 'Hook the ducks, gold i
 
 export default {
   id: 'parkgames',
+  still: true, // the host merges the scenery that stands still (engine/arena.js)
   title: 'Games Alley',
   tagline: 'Win a prize for your sweetheart',
   how: 'Pick a booth and win a prize for your sweetheart.',

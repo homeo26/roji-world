@@ -647,7 +647,7 @@ export function buildOutside(st) {
   loftHalo.position.set(DOOR.x, 3.86, z1 + 0.15);
 
   // Plain-coloured static parts become a few vertex-coloured meshes
-  dynamic.push(...colorBake(g, dynamic));
+  dynamic.push(...colorBake(g, dynamic).map((m) => ((m.userData.still = true), m)));
 
   const up = new THREE.Vector3(0, 1, 0);
   const q = new THREE.Quaternion();

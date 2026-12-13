@@ -150,7 +150,7 @@ export default {
     // ------------------------------------------------ statics: one vertex-coloured mesh per kind of surface
     const skip = new Set();
     for (const d of ctx.dyn) d.traverse((o) => skip.add(o));
-    ctx.dyn.push(...bakePark(g, skip, mergeGeometries));
+    ctx.dyn.push(...bakePark(g, skip, mergeGeometries).map((m) => ((m.userData.still = true), m)));
 
     // ------------------------------------------------ the contract with main.js
     const O = st.origin;

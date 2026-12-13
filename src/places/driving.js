@@ -650,7 +650,7 @@ export default {
 
     return {
       group: g,
-      dynamic: [...dynamic, ...colorBake(g, dynamic)],
+      dynamic: [...dynamic, ...colorBake(g, dynamic).map((m) => ((m.userData.still = true), m))],
       colliders,
       hotspots,
       pad: { x: 0, z: size.d / 2 + 1.2 },
