@@ -115,9 +115,11 @@ export class Station {
     this.nearAmount = 0;
 
     // Pad on the path
-    this.padCanvas = document.createElement('canvas');
-    this.padCanvas.width = this.padCanvas.height = 512;
-    this.padTex = new THREE.CanvasTexture(this.padCanvas);
+    // (the canvas is not kept: once the pad is on the graphics chip it is let go, and refresh() draws the
+    // whole pad again on the one the texture hands out; see src/engine/texmem.js)
+    const padCanvas = document.createElement('canvas');
+    padCanvas.width = padCanvas.height = 512;
+    this.padTex = new THREE.CanvasTexture(padCanvas);
     this.padTex.colorSpace = THREE.SRGBColorSpace;
     this.padTex.anisotropy = 8;
     const disc = mesh(new THREE.CylinderGeometry(1.8, 1.9, 0.1, 40), mat('#efe3c9', { rough: 0.9 }), { cast: false });
@@ -142,9 +144,9 @@ export class Station {
     bakeStatic(this.group, built.dynamic ?? [], mergeGeometries);
 
     // Floating badge
-    this.badgeCanvas = document.createElement('canvas');
-    this.badgeCanvas.width = this.badgeCanvas.height = 256;
-    this.badgeTex = new THREE.CanvasTexture(this.badgeCanvas);
+    const badgeCanvas = document.createElement('canvas');
+    badgeCanvas.width = badgeCanvas.height = 256;
+    this.badgeTex = new THREE.CanvasTexture(badgeCanvas);
     this.badgeTex.colorSpace = THREE.SRGBColorSpace;
     this.badge = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.badgeTex, transparent: true, depthWrite: false }));
     this.badge.scale.setScalar(1.7);
@@ -179,10 +181,10 @@ export class Station {
   // stamped: has Roji collected this weekend's stamp?
   refresh(stamped) {
     this.state = !this.unlocked ? 'locked' : stamped ? 'stamped' : 'open';
-    const ctx = this.padCanvas.getContext('2d');
+    const ctx = this.padTex.image.getContext('2d');
     drawPad(ctx, 512, this.stop, this.state);
     this.padTex.needsUpdate = true;
-    const b = this.badgeCanvas.getContext('2d');
+    const b = this.badgeTex.image.getContext('2d');
     drawBadge(b, 256, this.stop, this.state);
     this.badgeTex.needsUpdate = true;
   }
@@ -194,6 +196,7 @@ export class Station {
     this.onPad = dPad < 2.1;
     this.nearAmount += ((near ? 1 : 0) - this.nearAmount) * Math.min(1, dt * 3);
     this.glowMat.opacity = this.onPad ? 0.55 + Math.sin(t * 5) * 0.2 : 0.12 * this.nearAmount;
+    this.glow.visible = this.glowMat.opacity > 0.004; // a ring nobody can see is not drawn
     this.badge.position.y = this.badgeY + Math.sin(t * 1.6 + this.pad.x) * 0.18 + (this.onPad ? 0.35 : 0);
     const s = this.onPad ? 2.05 : 1.7;
     this.badge.scale.x += (s - this.badge.scale.x) * Math.min(1, dt * 8);

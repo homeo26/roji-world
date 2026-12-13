@@ -395,7 +395,10 @@ export class World {
         ctx.fillRect(r() * w, r() * h, 2 + r() * 3, 2 + r() * 3);
       }
       // The rest is drawn in world metres: colour fields, and worn fringes along the paths and roads
-      paint = { ctx, set: () => ctx.setTransform(w / W, 0, 0, h / H, (-X0 * w) / W, (-Z0 * h) / H) };
+      // (by the canvas's size now, not the size it was made with: a phone makes it smaller once it is uploaded)
+      const cw = () => ctx.canvas.width;
+      const ch = () => ctx.canvas.height;
+      paint = { ctx, set: () => ctx.setTransform(cw() / W, 0, 0, ch() / H, (-X0 * cw()) / W, (-Z0 * ch()) / H) };
       ctx.save();
       paint.set();
       paintGround(ctx, { x0: X0, z0: Z0, w: W, h: H }, {

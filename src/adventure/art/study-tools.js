@@ -329,6 +329,15 @@ export function spot(L, spec = {}) {
     },
     update(L2, dt, t) {
       const s = p.state;
+      if (!L2.owner) {
+        // the other device knows which spot the copy holds too (the owner sets it below)
+        const gh = L2.ghost;
+        if (gh) {
+          const here = gh.state.m === 2 && Math.abs(gh.state.y - (at[1] + 0.09)) < 0.6 && (gh.state.x - at[0]) ** 2 + (gh.state.z - at[2]) ** 2 < r * r;
+          if (here) gh.at = p;
+          else if (gh.at === p) gh.at = null;
+        }
+      }
       if (L2.owner) {
         let w = 0;
         for (const a of L2.actors) if (!(a.respawn > 0) && Math.abs(a.y - (at[1] + 0.09)) < 0.5 && (a.pos.x - at[0]) ** 2 + (a.pos.z - at[2]) ** 2 < r * r) w = 1;
