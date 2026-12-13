@@ -3,7 +3,7 @@ import * as THREE from 'three';
 // Keeps memory low enough for phones. iOS Safari closes a tab that uses too much memory (the page reloads,
 // then "A problem repeatedly occurred") and refuses new 2D canvases past a total, and the island paints a
 // few hundred canvas textures while it loads. Two parts:
-// 1. On touch devices textures go to the GPU at most `maxSize` px on a side (three.js scales them down
+// 1. On touch devices textures go to the GPU at most `maxSize` px on a side, lettering excepted (see asDrawn) (three.js scales them down
 //    when it uploads them; shadows keep their size).
 // 3. releaseGeometry: the merged static meshes of the town places keep their vertex arrays only until
 //    they are on the GPU (their bounds are worked out first, so culling and Box3 still work). Not for
@@ -47,6 +47,32 @@ function shrink(c) {
   shrunk.set(c, s);
 }
 
+// Lettering on a phone. The cap is on a texture's longer side, so a long thin banner lost most of its
+// height with it (the horse race's 1465 x 120 banner went up as 512 x 42: letters 15 texels tall, shown 26
+// CSS px tall). A canvas that has had words drawn on it, is at least six times as long as it is high (a
+// banner, a strip of keys) and holds no more pixels than a capped square (cap x cap) goes to the graphics
+// chip as it was drawn. Each costs at most what one capped square does (1.3 MB with its smaller copies at a
+// cap of 512); measured, 1.4 MB more in the town and under 2 MB more in a minigame. Squarer signs stay
+// capped: keeping all of them as drawn cost 8.5 MB in the town for letters too small on screen to gain.
+const lettered = new WeakSet(); // canvases with words on them
+let lettering = false; // the image three.js just read is one of those
+function watchLettering() {
+  const P = globalThis.CanvasRenderingContext2D?.prototype;
+  if (!P || P.fillText.lettered) return;
+  const fillText = P.fillText;
+  const noted = function (text, x, y, max) {
+    lettered.add(this.canvas);
+    return max === undefined ? fillText.call(this, text, x, y) : fillText.call(this, text, x, y, max);
+  };
+  noted.lettered = true;
+  P.fillText = noted;
+}
+function asDrawn(c) {
+  if (!cap || !(c instanceof HTMLCanvasElement)) return false;
+  const long = Math.max(c.width, c.height);
+  return long > cap && long >= 6 * Math.min(c.width, c.height) && c.width * c.height <= cap * cap && lettered.has(c);
+}
+
 const SLOTS = ['map', 'alphaMap', 'emissiveMap', 'aoMap', 'lightMap', 'bumpMap', 'normalMap', 'roughnessMap', 'metalnessMap', 'displacementMap', 'specularMap', 'gradientMap', 'matcap'];
 let renderer = null;
 
@@ -64,8 +90,19 @@ export function installTextureMemory(r, { maxSize = 0, slim: slimOn = false, pac
     THREE.InterleavedBuffer.prototype.onUploadCallback = note;
   }
   if (maxSize && r.capabilities.maxTextureSize > maxSize) {
-    r.capabilities.maxTextureSize = maxSize;
+    // Lettering is the exception (asDrawn): three.js reads a texture's image and then this limit when it
+    // uploads, so the image getter below notes a lettered canvas and the limit answers for that one read
+    const real = r.capabilities.maxTextureSize;
+    Object.defineProperty(r.capabilities, 'maxTextureSize', {
+      configurable: true,
+      get() {
+        const keep = lettering;
+        lettering = false;
+        return keep ? Math.min(real, maxSize * 4) : maxSize;
+      },
+    });
     cap = maxSize;
+    watchLettering();
     // three.js notes every texture it scales down; that is the plan here, so those notes stay quiet
     const prev = THREE.getConsoleFunction();
     THREE.setConsoleFunction((type, msg, ...rest) => {
@@ -77,7 +114,10 @@ export function installTextureMemory(r, { maxSize = 0, slim: slimOn = false, pac
   if (Object.getOwnPropertyDescriptor(THREE.Texture.prototype, 'image')?.get?.released) return;
   const get = function () {
     const d = this.source.data;
-    if (!(d instanceof Released)) return d;
+    if (!(d instanceof Released)) {
+      lettering = asDrawn(d);
+      return d;
+    }
     let c = d.ref.deref();
     if (!c) {
       c = document.createElement('canvas');
@@ -89,6 +129,7 @@ export function installTextureMemory(r, { maxSize = 0, slim: slimOn = false, pac
       }
     }
     this.source.data = c;
+    lettering = asDrawn(c);
     return c;
   };
   get.released = true;
@@ -128,7 +169,7 @@ export function releaseCanvases(root) {
     const c = t.source?.data;
     if (!(c instanceof HTMLCanvasElement) || t.userData.keepCanvas || t.isVideoTexture || t.isRenderTargetTexture) return;
     if (!c.width || !c.height) return;
-    if (cap && (c.width > cap || c.height > cap) && !shrunk.has(c)) shrink(c);
+    if (cap && (c.width > cap || c.height > cap) && !shrunk.has(c) && !asDrawn(c)) shrink(c);
     renderer.initTexture(t); // uploads only if it changed since the last upload
     t.source.data = new Released(c);
     stat.canvases++;

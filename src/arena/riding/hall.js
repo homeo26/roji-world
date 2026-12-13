@@ -107,11 +107,16 @@ function drawBoard(ctx, w, h, s) {
   for (const [k, side] of [[0, -1], [1, 1]]) {
     const cx = w / 2 + side * w * 0.27;
     ctx.fillStyle = s.colors[k];
-    ctx.font = `700 ${h * 0.13}px ${FONT}`;
-    ctx.fillText(s.names[k], cx, h * 0.2);
-    ctx.font = `700 ${h * 0.44}px ${FONT}`;
+    // the names are read from the camera across the hall: 0.32 of the board's height (they were 0.13,
+    // under 5 CSS px on a phone), made narrower only if a name is wider than its half
+    let px = h * 0.32;
+    ctx.font = `700 ${px}px ${FONT}`;
+    const nw = ctx.measureText(s.names[k]).width;
+    if (nw > w * 0.43) ctx.font = `700 ${(px *= (w * 0.43) / nw)}px ${FONT}`;
+    ctx.fillText(s.names[k], w / 2 + side * w * 0.25, h * 0.19);
+    ctx.font = `700 ${h * 0.4}px ${FONT}`;
     ctx.fillStyle = '#fffaf4';
-    ctx.fillText(String(s.score[k]), cx, h * 0.56);
+    ctx.fillText(String(s.score[k]), cx, h * 0.58);
     for (let i = 0; i < 5; i++) {
       const px = cx + (i - 2) * h * 0.11;
       ctx.beginPath();
@@ -122,10 +127,10 @@ function drawBoard(ctx, w, h, s) {
   }
   ctx.fillStyle = '#ffd166';
   ctx.font = `700 ${h * 0.3}px ${FONT}`;
-  ctx.fillText(':', w / 2, h * 0.53);
-  ctx.fillStyle = 'rgba(255,250,244,0.7)';
-  ctx.font = `600 ${h * 0.085}px ${FONT}`;
-  ctx.fillText('FIRST TO 5', w / 2, h * 0.86);
+  ctx.fillText(':', w / 2, h * 0.56);
+  ctx.fillStyle = '#fffaf4';
+  ctx.font = `700 ${h * 0.12}px ${FONT}`;
+  ctx.fillText('FIRST TO 5', w / 2, h * 0.87);
 }
 
 export function buildHall(ctx, { guard, names, colors }) {
@@ -180,9 +185,9 @@ export function buildHall(ctx, { guard, names, colors }) {
   const boardState = { names, colors, score: [0, 0] };
   const boardTex = canvasTexture(1024, 440, (c, w, h) => drawBoard(c, w, h, boardState));
   const boardMat = new THREE.MeshStandardMaterial({ map: boardTex, roughness: 0.6, emissive: '#ffffff', emissiveMap: boardTex, emissiveIntensity: 0.35 });
-  const board = mesh(new THREE.PlaneGeometry(4.0, 1.72), boardMat, { cast: false });
+  const board = mesh(new THREE.PlaneGeometry(4.4, 1.89), boardMat, { cast: false }); // a tenth bigger: a name on it is 11 CSS px tall on a phone
   at(board, 0, 3.5, WALL_Z + 0.3);
-  const boardBack = rbox(4.3, 2.0, 0.22, '#fffaf4', 0.08);
+  const boardBack = rbox(4.7, 2.17, 0.22, '#fffaf4', 0.08);
   at(boardBack, 0, 3.5, WALL_Z + 0.16);
   group.add(boardBack, board);
   dynamic.push(board);
@@ -190,15 +195,16 @@ export function buildHall(ctx, { guard, names, colors }) {
     const m = umat(c, { rough: 0.3, emissive: c, ei: 0.08 });
     const lamp = mesh(new THREE.SphereGeometry(0.34, 18, 12, 0, Math.PI * 2, 0, Math.PI / 2), m);
     lamp.rotation.x = Math.PI / 2;
-    at(lamp, (k ? 1 : -1) * 2.7, 3.5, WALL_Z + 0.12);
+    at(lamp, (k ? 1 : -1) * 2.95, 3.5, WALL_Z + 0.12);
     const ringL = mesh(new THREE.TorusGeometry(0.35, 0.05, 6, 20), mat('#fffaf4'));
-    at(ringL, (k ? 1 : -1) * 2.7, 3.5, WALL_Z + 0.14);
+    at(ringL, (k ? 1 : -1) * 2.95, 3.5, WALL_Z + 0.14);
     group.add(lamp, ringL);
     dynamic.push(lamp);
     return { m, color: new THREE.Color(c), on: 0 };
   });
-  const sign = painted(4.6, 0.8, 120, bannerDraw('Roji World Fencing Club', { bg: '#3fb6a8' }));
-  at(sign, 0, 5.05, WALL_Z + 0.2);
+  // a fifth bigger than it was: its letters are about 11 CSS px tall on a phone from the duel's camera
+  const sign = painted(5.6, 0.98, 120, bannerDraw('Roji World Fencing Club', { bg: '#3fb6a8' }));
+  at(sign, 0, 5.13, WALL_Z + 0.2);
   group.add(sign);
   dynamic.push(sign);
 

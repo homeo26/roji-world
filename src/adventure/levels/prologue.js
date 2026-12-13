@@ -88,7 +88,7 @@ export default {
     box(0, -15.6, 10, 0.4);
     box(0, 5.4, 10, 0.4);
     L.checkpoint({ at: [0, 0, 1.2], name: 'Home garden' });
-    L.sign({ at: [-2.8, 0, -1.2], text: 'Walk to the fountain, the two of you.', facing: 0.5 });
+    L.sign({ at: [-2.8, 0, -1.2], text: 'To the fountain, you two', full: 'Walk to the fountain, the two of you.', facing: 0.5 });
     L.beat({ at: [0, 0, 0.4], r: 3, lines: [['roji', 'One more wish before bed?'], ['homama', 'The fountain is listening.']] });
     L.beat({ at: [0, 0, -3.6], r: 1.8, lines: [['homama', 'I came home and you were deep in a build.'], ['roji', 'I baked at midnight and you were asleep.'], ['homama', 'Same house. Never the same room.']] });
     // The wish: the water turns silver, and they shrink where they stand
@@ -178,12 +178,12 @@ export default {
     A.water(L, { at: [0, 0, Z - 14.3], size: [27, 1.9], round: false });
     A.water(L, { at: [0, 0, Z - 37.2], size: [27, 4.2], round: false });
     stone(0.3, Z - 37.2, 0.9, 0.45);
-    L.sign({ at: [2.8, 0, Z - 10.6], text: 'A trickle of water. Jump it.', facing: -0.5 });
+    L.sign({ at: [2.8, 0, Z - 10.6], text: 'Jump the trickle', full: 'A trickle of water. Jump it.', facing: -0.5 });
 
     // 2: jump again in the air. A root too tall for one jump, and a wider trickle with two stones in it.
     A.tube(d, [[-16, 0.6, Z - 22.4], [-7, 0.9, Z - 21.8], [0, 0.85, Z - 22], [7, 0.9, Z - 21.8], [16, 0.6, Z - 22.3]], 0.86, ['#8a6239', '#b89468'], 30, 10);
     box(0, Z - 22, 15, 0.65, 1.7);
-    L.sign({ at: [-2.8, 0, Z - 19.2], text: 'Too tall for one jump. Jump again in the air.', facing: 0.4 });
+    L.sign({ at: [-2.8, 0, Z - 19.2], text: 'Jump again in the air', full: 'Too tall for one jump. Jump again in the air.', facing: 0.4 });
     A.keepsake(L, L.collect({ at: [3, 2.5, Z - 22] }), 'button');
     L.checkpoint({ at: [0, 0, Z - 25.6], name: 'Over the root' });
 
@@ -200,7 +200,7 @@ export default {
     fence(Z - 33, 0);
     const pad = L.plate({ at: [-4.6, 0, Z - 30.4], r: 0.9, label: 'Pad' });
     const gate1 = L.door({ at: [0, 0, Z - 33], size: [3.3, 2.1, 0.35], latch: true, on: () => !!pad.state.down, color: '#b98a58' });
-    L.sign({ at: [3.2, 0, Z - 30], text: 'The pad lifts the gate. Call your partner onto it.', facing: -0.5 });
+    L.sign({ at: [3.2, 0, Z - 30], text: 'Call your partner onto the pad', full: 'The pad lifts the gate. Call your partner onto it.', facing: -0.5 });
     L.beat({ at: [0, 0, Z - 29], r: 2.4, lines: [['roji', 'A pad and a gate. One of us stands, one of us walks.'], ['homama', 'Call me, and I will stand.']] });
 
     // 4: swap. Her pad is up on a stone the follower cannot climb, so you have to be her.
@@ -214,7 +214,7 @@ export default {
     // climbs it herself, and in a room nobody can swap at all, so the sign and the two lines say what is true.
     const swapKey = document.body.classList.contains('touch') ? 'Swap' : 'Tab';
     const inRoom = !!L.host.net;
-    L.sign({ at: [-2.6, 0, Z - 40.4], text: inRoom ? 'That pad is up a stone. Calling will not do. One of you has to climb.' : `That pad is up a stone. Calling will not do. ${swapKey} swaps who you are.`, facing: 0.4 });
+    L.sign({ at: [-2.6, 0, Z - 40.4], text: 'One of you has to climb', full: inRoom ? 'That pad is up a stone. Calling will not do. One of you has to climb.' : `That pad is up a stone. Calling will not do. ${swapKey} swaps who you are.`, facing: 0.4 });
     const asRoji = [['roji', 'That pad is up on a stone. Calling will not get you up there.'], ['homama', `Then press ${swapKey} and be me. I am the better climber.`]];
     const asHomama = [['roji', 'That pad is up on a stone. I cannot get up there.'], ['homama', `Then I will climb it. And ${swapKey} makes you me, any time.`]];
     const together = [['roji', 'That pad is up on a stone.'], ['homama', 'Leave it to me. I am the better climber.']];
@@ -239,7 +239,7 @@ export default {
       pad.assist = !gate1.state.l;
       left.assist = right.assist = !gate3.state.l;
     });
-    L.sign({ at: [0, 0, Z - 50.6], text: 'Two pads. One each, both at once.' });
+    L.sign({ at: [0, 0, Z - 50.6], text: 'Two pads. One each.', full: 'Two pads. One each, both at once.' });
     L.beat({ at: [0, 0, Z - 48.6], r: 2.2, lines: [['homama', 'Two pads this time.'], ['roji', 'One each. On three.']] });
 
     // 6: patience. A stone stair up to a ledge, with the last step a double jump, and a keepsake on top.
@@ -247,7 +247,7 @@ export default {
     stone(-4.6, Z - 56.2, 1.5, 1.1);
     stone(-5.9, Z - 57.0, 1.3, 2.0);
     A.keepsake(L, L.collect({ at: [-7.4, 4.3, Z - 57.6] }), 'bell');
-    L.sign({ at: [2.4, 0, Z - 54.4], text: 'Something is shining up on that stone.', facing: -0.5 });
+    L.sign({ at: [2.4, 0, Z - 54.4], text: 'Something shines up there', full: 'Something is shining up on that stone.', facing: -0.5 });
     L.beat({ at: [0, 0, Z - 54], r: 2.2, lines: [['roji', 'Something is shining up there.'], ['homama', 'Two small steps and one big jump. Go on.']] });
 
     // 7: the sinking leaves. Three leaves across the last of the trickle: they tip a moment after you land.
@@ -261,7 +261,7 @@ export default {
         return g.merge();
       })());
     }
-    L.sign({ at: [1.8, 0, Z - 61.8], text: 'The leaves tip. Keep going, do not stand still.', facing: -0.4 });
+    L.sign({ at: [1.8, 0, Z - 61.8], text: 'Tippy leaves. Keep moving.', full: 'The leaves tip. Keep going, do not stand still.', facing: -0.4 });
     L.checkpoint({ at: [0, 0, Z - 70.4], name: 'Over the leaves' });
     L.beat({ at: [0, 0, Z - 70], r: 2.2, lines: [['homama', 'They tip the moment you stand still.'], ['roji', 'Then we do not stand still.']] });
 

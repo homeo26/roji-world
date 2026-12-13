@@ -84,7 +84,7 @@ export default {
         ['roji', 'And one orange problem is awake.'],
       ],
     });
-    L.sign({ at: [-4.6, 0.2, -4.6], text: 'Light makes glow paint solid. Metal comes to the magnet.' });
+    L.sign({ at: [-4.6, 0.2, -4.6], text: 'Light sets paint. Magnet pulls metal.', full: 'Light makes glow paint solid. Metal comes to the magnet.' });
 
     // a first glow star flat on the rug and a first paperclip, so both buttons are tried on level ground
     L.beat({ at: [0, 0, -5.8], r: 3.2, lines: [['roji', 'Light makes the painted things real. Watch.']] });
@@ -659,8 +659,8 @@ export default {
     L.dress(S.buildBench());
     solid(3.4, 17, -188, -176.4, 7.4);
     solid(10, 17, -199, -195.4, 7.4); // the far bank stops short of the door: the last gap is his to bridge
-    L.zone({ x0: 4.6, x1: 10, z0: -199, z1: -195.4, below: 6.9 });
-    L.zone({ x0: 3.4, x1: 17, z0: -195.4, z1: -188, below: 7 }); // the potting sink between them
+    L.zone({ x0: 4.6, x1: 10, z0: -199, z1: -195.4, below: 6.9 }).wet = true; // wet: going in is a splash on the water
+    L.zone({ x0: 3.4, x1: 17, z0: -195.4, z1: -188, below: 7 }).wet = true; // the potting sink between them
     solid(4, 10, -186, -179.5, 12.6);
     L.beat({ at: [3.4, 0.2, -170.8], r: 2.4, lines: [['homama', 'Chapter one called. Tip the can, raise the cork.']] });
     L.piece('metal', {
@@ -1132,7 +1132,8 @@ export default {
     const dew = P.makeDew();
     L.own(dew.mat);
     L.add(L.live(dew.mesh));
-    L.zone({ x0: -30, x1: 30, z0: -246, z1: -218.8, below: 0.7 });
+    L.zone({ x0: -30, x1: 30, z0: -246, z1: -218.8, below: 0.7 }).wet = true; // the dew: a splash at its surface
+    L.zones[L.zones.length - 1].top = 0.43;
     const mir = P.makeMirror();
     L.own(mir.glassMat);
     mir.g.position.set(0, 0, -235);
@@ -1209,7 +1210,7 @@ export default {
     L.beat({ at: [0, 1.1, -216], r: 3.2, lines: [['roji', 'Someone drew us on this stone. In chalk.']] });
     // the slick stretch: a snail trail over the stones, with brass tacks along the fence
     const slick = { x0: -8, x1: 8, z0: -266.6, z1: -246 };
-    L.zone({ ...slick, x0: -30, x1: 30, below: 0.7 }); // no way round through the wet grass either
+    Object.assign(L.zone({ ...slick, x0: -30, x1: 30, below: 0.7 }), { wet: true, top: 0.43 }); // no way round through the wet grass either (the dew lies over it all)
     for (const z of [-249, -256, -263]) {
       L.dress(A.makeStone(L, { r: 4.2 }), [0, 0, z]);
       round(0, z, 4, 1.1, { slick: true });
@@ -1333,7 +1334,8 @@ export default {
     // ============================================================ the tin boat: out to the middle
     // A tin tug is moored at the plinth. His magnet reels it in to the rim; her light on its solar panel
     // runs the motor, and only while the light is on it; a tin can floats in the lane until he pulls it.
-    L.zone({ x0: -19, x1: 19, z0: -321, z1: -283.1, below: 7.6 }); // the water: a splash, and back to the rim
+    L.zone({ x0: -19, x1: 19, z0: -321, z1: -283.1, below: 7.6 }).wet = true;
+    L.zones[L.zones.length - 1].top = 7.36; // the water: a splash, and back to the rim
     L.dress(B.buildPlinth(), [0, 0, -302]);
     round(0, -302, 5.8, 8);
     solid(-7.05, -5.4, -303.4, -302.1, 8); // the gangplank over the moored boat's deck (art/homeward-boat.js)

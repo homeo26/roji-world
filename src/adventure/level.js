@@ -15,6 +15,62 @@ import { makeActor, syncKid } from '../engine/movement.js';
 
 const V = new THREE.Vector3();
 
+// The hint boards, once a frame (no allocation): the caption of the board the played character walked up
+// to, and a board goes faint while that character stands behind it as the camera sees it, or right against
+// it (the camera looks along -z from above and behind).
+function signTick(L, dt) {
+  const host = L.host;
+  const actors = host.actors;
+  const who = host.net && host.net.live ? host.net.mine : host.playing;
+  let mine = null;
+  for (let k = 0; k < actors.length; k++) if (actors[k].who === who) mine = actors[k];
+  for (let i = 0; i < L.signs.length; i++) {
+    const s = L.signs[i];
+    if (s.full && mine) {
+      const dx = mine.pos.x - s.x;
+      const dz = mine.pos.z - s.z;
+      const d2 = dx * dx + dz * dz;
+      const level = Math.abs((mine.y || 0) - s.y) < 2.6;
+      const el = host.say$;
+      if (s.told) {
+        if (d2 > 36 || !level) s.told = false;
+        else if (s.left > 0) {
+          // a story line took the bubble before the caption had its time: say it again when the bubble is free
+          s.left -= dt;
+          if (el && el.firstChild !== s.node && s.again < 3) {
+            s.again++;
+            s.told = false;
+          }
+        }
+      } else if (d2 < 12.25 && level && !(el && el.classList.contains('on'))) {
+        s.told = true;
+        host.say('', s.full, s.ms); // on this device only: the other player reads it when they come
+        s.node = host.say$ ? host.say$.firstChild : null;
+        s.left = s.ms / 1000 - 0.5;
+      }
+      if (d2 > 36) s.again = 0;
+    }
+    // only the one you play: the partner follows close and would keep the board faint while you read it
+    let want = 1;
+    if (mine) {
+      const dx = mine.pos.x - s.x;
+      const dz = mine.pos.z - s.z;
+      const dy = (mine.y || 0) - s.y;
+      if (dz < 0.45 && dz > -s.deep && dy < 3.2 && dy > -1.5 && Math.abs(dx * s.cos - dz * s.sin) < s.half) want = 0.3;
+    }
+    if (s.op !== want) {
+      const d = want - s.op;
+      s.op = Math.abs(d) < 0.02 ? want : s.op + d * Math.min(1, dt * 9);
+      const see = s.op < 0.995;
+      s.wood.opacity = s.paper.opacity = s.op;
+      if (s.wood.transparent !== see) {
+        s.wood.transparent = s.paper.transparent = see;
+        s.wood.needsUpdate = s.paper.needsUpdate = true;
+      }
+    }
+  }
+}
+
 export class Level {
   // mod: the chapter module. ctx: the arena host's context. host: the engine (for burst, say, sendBack)
   constructor(mod, ctx, host) {
@@ -391,26 +447,104 @@ export class Level {
     return e;
   }
 
-  // A hint board: what to do here, in the world rather than in the HUD
-  sign({ at = [0, 0, 0], text = '', facing = 0 } = {}) {
+  // A hint board: what to do here, in the world rather than in the HUD. `text` is what the board says, in six
+  // words or fewer, in letters big enough to read from the camera on a phone (about 11 CSS px tall there:
+  // the board is sized from its words, not the words squeezed onto a board). `full` is the whole sentence:
+  // it comes up as a caption (the line bubble) when the one you play walks up to the board. The board goes
+  // faint while the one you play is behind it or against it, so it never hides them.
+  sign({ at = [0, 0, 0], text = '', full = '', facing = 0 } = {}) {
     const g = new THREE.Group();
     g.position.set(at[0], at[1], at[2]);
     g.rotation.y = facing;
-    const post = util.mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.8, 8), this.pal.darkWood);
-    post.position.y = 0.4;
-    const board = util.mesh(new THREE.BoxGeometry(1.5, 0.52, 0.06), this.pal.wood);
-    board.position.y = 0.95;
-    const tex = this.textPlate(text);
-    const face = util.mesh(new THREE.PlaneGeometry(1.4, 0.44), util.umat('#ffffff', { map: tex, flat: true }), { cast: false, receive: false });
-    face.position.set(0, 0.95, 0.04);
-    g.add(post, board, face);
+    // letters sized for this chapter's camera: 0.048 m of em for each metre from the camera to a board
+    const view = this.mod.camera || {};
+    const { tex, w, h } = this.signPlate(text, { em: 0.048 * Math.hypot((view.back ?? 9.5) + 1.8, (view.height ?? 6.4) - 1.5) });
+    // The board's lower edge. Higher and its top line sat under the hint line at the top of a phone's screen
+    // as the two walk up to it; this low, one of them walking into it makes it go faint (signTick)
+    const low = 0.8;
+    const post = util.mesh(new THREE.CylinderGeometry(0.07, 0.09, low + h * 0.5, 8), this.pal.darkWood);
+    post.position.set(0, (low + h * 0.5) / 2, -0.07);
+    const wood = util.umat(`#${this.pal.wood.color.getHexString()}`, { rough: 0.9 });
+    const paper = util.umat('#ffffff', { map: tex, flat: true });
+    paper.emissive = new THREE.Color('#ffffff'); // the words keep their contrast in a dim room
+    paper.emissiveMap = tex;
+    paper.emissiveIntensity = 0.3;
+    const top = new THREE.Group(); // leans back a little, toward the camera above
+    top.position.y = low + h / 2;
+    top.rotation.x = -0.2;
+    const board = util.mesh(new THREE.BoxGeometry(w + 0.16, h + 0.16, 0.08), wood);
+    const face = util.mesh(new THREE.PlaneGeometry(w, h), paper, { cast: false, receive: false });
+    face.position.z = 0.045;
+    top.add(board, face);
+    g.add(post, top);
     this.add(g);
+    this.live(top); // it fades, so it stays out of the merged scenery
     this.textures = this.textures || [];
     this.textures.push(tex);
+    this.own(wood);
+    this.own(paper);
+    if (!this.signs) {
+      this.signs = [];
+      this.every(signTick);
+    }
+    const said = String(full || '').trim();
+    this.signs.push({ x: at[0], y: at[1], z: at[2], cos: Math.cos(facing), sin: Math.sin(facing), half: w / 2 + 0.5, deep: (low + h) * 1.7 + 1, full: said, ms: Math.min(9000, 2600 + said.length * 55), told: false, node: null, left: 0, again: 0, wood, paper, op: 1 });
     return g;
   }
 
-  // A line of words drawn on a canvas, the way every texture in this game is made
+  // The face of a hint board: at most three short lines, the canvas cut to the words. Returns its texture and
+  // its size in metres. 58 px to the em (a letter is drawn about as many texels tall as a phone shows it in
+  // screen pixels, and a board's canvas holds no more than the old 448 x 140 plate did) and no side over
+  // 512 px, so a phone shows it as it was drawn.
+  signPlate(text, { bg = '#fff6e4', fg = '#40283a', em = 0.56 } = {}) {
+    const PX = 58;
+    const c = document.createElement('canvas');
+    const x = c.getContext('2d');
+    const font = `700 ${PX}px ${util.FONT}`;
+    x.font = font;
+    const words = String(text).trim().split(/\s+/);
+    const total = x.measureText(words.join(' ')).width;
+    // one line for a word or two, else the narrowest wrap in two or three lines (a board taller than wide
+    // stands beside a path without reaching into it)
+    const want = total < PX * 4.6 ? 1 : total < PX * 8.4 ? 2 : 3;
+    const wrap = (max) => {
+      const out = [];
+      let line = '';
+      for (const word of words) {
+        const t = line ? `${line} ${word}` : word;
+        if (line && x.measureText(t).width > max) {
+          out.push(line);
+          line = word;
+        } else line = t;
+      }
+      if (line) out.push(line);
+      return out;
+    };
+    let lines = wrap(total / want + 1);
+    for (let max = total / want + 1; lines.length > want && max < total; max *= 1.06) lines = wrap(max * 1.06);
+    let wide = 0;
+    for (const l of lines) wide = Math.max(wide, x.measureText(l).width);
+    const lh = PX * 1.12;
+    const pad = PX * 0.34;
+    const k = Math.min(1, 512 / (wide + pad * 2), 512 / (lines.length * lh + pad * 1.5)); // long words: the canvas stays under 512
+    c.width = Math.ceil((wide + pad * 2) * k);
+    c.height = Math.ceil((lines.length * lh + pad * 1.5) * k);
+    x.scale(k, k);
+    x.fillStyle = bg;
+    x.fillRect(0, 0, c.width / k, c.height / k);
+    x.fillStyle = fg;
+    x.font = font;
+    x.textAlign = 'center';
+    x.textBaseline = 'middle';
+    for (const [i, l] of lines.entries()) x.fillText(l, c.width / k / 2, c.height / k / 2 + (i - (lines.length - 1) / 2) * lh + PX * 0.04);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    return { tex, w: (c.width / k / PX) * em, h: (c.height / k / PX) * em };
+  }
+
+  // A line of words drawn on a canvas, the way every texture in this game is made. The letters are as big as
+  // the plate allows: they start at 0.32 of its height and come down until every line is on the plate.
   textPlate(text, { w = 448, h = 140, bg = '#fff6e4', fg = '#4a3340' } = {}) {
     const c = document.createElement('canvas');
     c.width = w;
@@ -419,21 +553,26 @@ export class Level {
     x.fillStyle = bg;
     x.fillRect(0, 0, w, h);
     x.fillStyle = fg;
-    x.font = `600 ${Math.round(h * 0.3)}px ${util.FONT}`;
     x.textAlign = 'center';
     x.textBaseline = 'middle';
     const words = String(text).split(' ');
-    const lines = [];
-    let line = '';
-    for (const word of words) {
-      const t = line ? `${line} ${word}` : word;
-      if (x.measureText(t).width > w * 0.9 && line) {
-        lines.push(line);
-        line = word;
-      } else line = t;
+    let lines = [];
+    let px = Math.round(h * 0.32);
+    for (; px >= 8; px -= 2) {
+      x.font = `600 ${px}px ${util.FONT}`;
+      lines = [];
+      let line = '';
+      for (const word of words) {
+        const t = line ? `${line} ${word}` : word;
+        if (x.measureText(t).width > w * 0.9 && line) {
+          lines.push(line);
+          line = word;
+        } else line = t;
+      }
+      if (line) lines.push(line);
+      if (lines.length * px * 1.13 <= h * 0.94) break;
     }
-    if (line) lines.push(line);
-    const lh = h * 0.34;
+    const lh = px * 1.13;
     for (const [i, l] of lines.entries()) x.fillText(l, w / 2, h / 2 + (i - (lines.length - 1) / 2) * lh);
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;

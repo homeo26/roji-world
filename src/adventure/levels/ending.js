@@ -73,7 +73,7 @@ export default {
       round(Math.sin(a) * 21, -16 + Math.cos(a) * 21, 1.6, 8.9);
     }
     // the water is water: whoever steps in is back on the rim, not wading across the fountain
-    L.hazard({ at: [0, 7.1, -16], size: [39, 39], kind: 'none', round: true, below: 7.9 });
+    L.hazard({ at: [0, 7.1, -16], size: [39, 39], kind: 'none', round: true, below: 7.9, wet: true });
     // off the front of the fountain there is no garden to land on: back to the flag instead of standing on the sky
     L.hazard({ at: [0, 0, 6], size: [140, 56], kind: 'none', below: 6 });
     L.checkpoint({ at: [0, 8.9, 5.4], name: 'The fountain rim' });
@@ -170,7 +170,7 @@ export default {
       const z = -92 - i * 10;
       const x = i % 2 ? 7.5 : -7.5;
       L.dress(E.buildMark(L, i), [x, 0.1, z]);
-      L.sign({ at: [x * 0.52, 0.1, z], text: what, facing: i % 2 ? 0.6 : -0.6 });
+      L.sign({ at: [x * 0.52, 0.1, z], text: place, full: what, facing: i % 2 ? 0.6 : -0.6 });
     }
     // what was found slides in as a card, what was missed as an empty frame
     for (const [i, [id, place, line]] of CHAPTERS.entries()) {

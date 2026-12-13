@@ -94,12 +94,12 @@ export default {
     L.checkpoint({ at: [0, 0, 1.4], name: 'The rug' });
     L.beat({ at: [0, 0, 0.4], r: 2.4, lines: [['homama', 'My desk from down here is a whole country.'], ['roji', 'Mine too. My books are mountains now.']] });
     L.beat({ at: [0, 0, -1.7], r: 2, lines: [['roji', 'Listen. Hollow things answer back.'], ['homama', 'You listen. I will be in two places.']] });
-    L.sign({ at: [3.4, 0, -1.6], text: 'Dashed things turn solid when she listens', facing: -0.3 });
+    L.sign({ at: [3.4, 0, -1.6], text: 'She listens. Dashes turn solid.', full: 'Dashed things turn solid when she listens', facing: -0.3 });
     L.piece('echo', { name: 'rug step', at: [0, 1, -3.4], size: [3.2, 0.3, 1.6] });
     L.piece('echo', { name: 'rug step', at: [0, 2, -5.1], size: [3.2, 0.3, 1.7] });
     block(-3.6, 3.6, -6, -9.4, 3, '#c8553d', '#d9705a');
     L.dress(A.boxFile(L), [0, 0, -6]);
-    L.sign({ at: [-2.6, 3, -7], text: 'He leaves a copy on a blue pad', facing: 0.3 });
+    L.sign({ at: [-2.6, 3, -7], text: 'Blue pad: he leaves a copy', full: 'He leaves a copy on a blue pad', facing: 0.3 });
     const s0 = L.piece('spot', { name: 'clip', at: [2.2, 3, -7.9], want: () => !W.g0 && inZ(lead(), -5.6, -9.6) });
     L.beat({ at: [0, 3, -7.2], r: 1.9, lines: [['homama', 'Say hello to the other me.'], ['roji', 'Two of you. I can work with that.']] });
     const gate0 = wallGate(-3.7, 3.7, -9.6, 5.6);
@@ -163,7 +163,7 @@ export default {
     block(-3, 3, -82.5, -85, 10.8, '#8a6fb5');
     block(-5, 5, -85, -90, 10.8, '#c9884f', '#fff8ea');
     const slotCol = gate({ type: 'box', x: 0, z: SLOT[2], hw: 3, hd: 1.25, h: SLOT[1] });
-    L.sign({ at: [-4.2, 6, -70.2], text: 'Push the book onto the low end', facing: 0.5 });
+    L.sign({ at: [-4.2, 6, -70.2], text: 'Book onto the low end', full: 'Push the book onto the low end', facing: 0.5 });
     L.checkpoint({ at: [0, 10.8, -85.9], name: 'The top of the books' });
     const anaWant = () => !W.flower && near(lead(), -1, -88, 4.2) && lead().y > 10;
     const page = L.piece('echo', { name: 'page', at: [-0.9, 10.8, -88], hold: 8, mesh: B.page, label: 'One page glows', want: anaWant });
@@ -210,7 +210,7 @@ export default {
     L.beat({ at: [-3, 6, -116.6], r: 3.4, lines: [['homama', 'The keyboard is typing without us.'], ['roji', 'Then we dance on the beat. Four, three.']], after: () => (W.go = 1) });
     block(-10.7, 10.7, -116.95, -118.25, 6.7, '#d9d2c5');
     const KB = A.keyboard(L);
-    L.sign({ at: [-5.4, 6, -115.6], text: 'Step onto the key that lights, on the beat', facing: 0.2 });
+    L.sign({ at: [-5.4, 6, -115.6], text: 'Step on the lit key', full: 'Step onto the key that lights, on the beat', facing: 0.2 });
     const keyCols = [];
     const keyH = new Float32Array(ROWS.length * NKEY);
     for (const [r, row] of ROWS.entries()) {

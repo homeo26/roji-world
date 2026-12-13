@@ -364,12 +364,15 @@ export function buildRoom(ctx, opts = {}) {
   // ---------------------------------------------------------------- chalkboard tally, banner, frames, lights
   const chalkTex = canvasTexture(640, 384, () => {});
   const chalkCanvas = chalkTex.image;
-  const chalk = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.9), new THREE.MeshStandardMaterial({ map: chalkTex, roughness: 0.95 }));
-  chalk.position.set(0, 2.18, WZ + 0.07);
+  // The tally is read from across the table: the board is a quarter bigger than it was and grows downward
+  // (its top edge is where it was, in view on a phone), and its rows are drawn larger, so a name on it is
+  // about 11 CSS px tall on a phone (it was 7)
+  const chalk = new THREE.Mesh(new THREE.PlaneGeometry(1.875, 1.125), new THREE.MeshStandardMaterial({ map: chalkTex, roughness: 0.95 }));
+  chalk.position.set(0, 2.07, WZ + 0.07);
   g.add(chalk);
-  g.add(flat(at(rbox(1.66, 1.06, 0.06, '#c98f5c', 0.03), 0, 2.18, WZ + 0.01)));
-  g.add(at(rbox(1.3, 0.04, 0.08, '#c98f5c', 0.015), 0, 1.66, WZ + 0.08));
-  for (const [x, c] of [[-0.3, '#fffaf4'], [-0.2, '#ff9eb5'], [0.35, '#ffd166']]) g.add(at(rbox(0.07, 0.025, 0.025, c, 0.01), x, 1.7, WZ + 0.09));
+  g.add(flat(at(rbox(2.035, 1.285, 0.06, '#c98f5c', 0.03), 0, 2.07, WZ + 0.01)));
+  g.add(at(rbox(1.6, 0.04, 0.08, '#c98f5c', 0.015), 0, 1.43, WZ + 0.08));
+  for (const [x, c] of [[-0.3, '#fffaf4'], [-0.2, '#ff9eb5'], [0.35, '#ffd166']]) g.add(at(rbox(0.07, 0.025, 0.025, c, 0.01), x, 1.47, WZ + 0.09));
   const drawChalk = (title, rows) => {
     const c = chalkCanvas.getContext('2d');
     const w = chalkCanvas.width;
@@ -393,11 +396,11 @@ export function buildRoom(ctx, opts = {}) {
       const y = 170 + i * 82;
       c.textAlign = 'left';
       c.fillStyle = color;
-      c.font = `700 48px ${FONT}`;
-      c.fillText(name, 70, y);
+      c.font = `700 78px ${FONT}`;
+      c.fillText(name, 48, y);
       c.textAlign = 'right';
       c.fillStyle = '#fffaf4';
-      c.fillText(String(value), w - 70, y);
+      c.fillText(String(value), w - 48, y);
     });
     chalkTex.needsUpdate = true;
   };

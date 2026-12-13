@@ -45,12 +45,19 @@ export function bannerDraw(text, { bg = '#ef5b6f', fg = '#ffffff', sub = '', sub
     ctx.fillStyle = fg;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = `700 ${h * (sub ? 0.42 : 0.52)}px ${FONT}`;
-    ctx.fillText(text, w / 2, h * (sub ? 0.4 : 0.53));
+    // The words are as big as the banner holds (they were a fifth smaller, and the line under them a
+    // third), and never wider than it
+    const fit = (weight, size, words) => {
+      ctx.font = `${weight} ${size}px ${FONT}`;
+      const tw = ctx.measureText(words).width;
+      if (tw > w * 0.9) ctx.font = `${weight} ${(size * w * 0.9) / tw}px ${FONT}`;
+    };
+    fit(700, h * (sub ? 0.46 : 0.62), text);
+    ctx.fillText(text, w / 2, h * (sub ? 0.37 : 0.54));
     if (sub) {
-      ctx.fillStyle = subFg;
-      ctx.font = `600 ${h * 0.2}px ${FONT}`;
-      ctx.fillText(sub, w / 2, h * 0.76);
+      ctx.fillStyle = '#ffffff';
+      fit(700, h * 0.27, sub);
+      ctx.fillText(sub, w / 2, h * 0.75);
     }
   };
 }

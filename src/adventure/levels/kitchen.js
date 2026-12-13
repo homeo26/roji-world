@@ -117,12 +117,12 @@ export default {
     solid(-15.2, -14.2, -46, 6, undefined);
     solid(11, 12, -46, 6, undefined);
     solid(-14.6, 11.6, 7.2, 8, undefined);
-    const spill = { x0: -14.6, x1: 11.6, z0: -30.8, z1: -15.2, below: 0.12 };
+    const spill = { x0: -14.6, x1: 11.6, z0: -30.8, z1: -15.2, below: 0.12, wet: true }; // wet: going in is a splash
     zones.push(spill);
     L.checkpoint({ at: [0, 0, 2.2], name: 'The cat flap' });
     L.beat({ at: [0, 0, 0.5], r: 3.6, cam: [26, 4.2, -51.5], lines: [['roji', 'Our fridge has weather now. Actual weather.'], ['homama', "Cold cave, warm company. Let's go."]] });
     L.beat({ at: [0, 0, -11.5], r: 3.2, lines: [['roji', 'Spray on three. One, two, hold still.']] });
-    L.sign({ at: [-3.2, 0, -12.6], text: 'Spray the crumb. Ring the fan. Change over at the cookie.' });
+    L.sign({ at: [-3.2, 0, -12.6], text: 'Spray the crumb. Ring the fan.', full: 'Spray the crumb. Ring the fan. Change over at the cookie.' });
 
     const raft = A.makeRaft(L);
     const raftCol = solid(-1.8, 1.8, -24.8, -21.2, -40);
@@ -185,7 +185,7 @@ export default {
     solid(-14.6, 12, -62, -44, 3.2); // the counter
     solid(12, 58.5, -62, -46, 3.2); // the fridge body, up to its shelf
     solid(-14.6, 58.5, -62.8, -62, undefined); // the back wall
-    L.sign({ at: [1.4, 0, -39.4], text: 'Ice from the fridge. Spray a cube to stop it.' });
+    L.sign({ at: [1.4, 0, -39.4], text: 'Spray a cube to stop it', full: 'Ice from the fridge. Spray a cube to stop it.' });
     const cubeLook = {};
     const cubes = [];
     for (let i = 0; i < 5; i++) {
@@ -298,7 +298,7 @@ export default {
         kit.cap.visible = k > 0.4;
       },
     });
-    L.sign({ at: [-0.6, 3.2, -49.2], text: 'Ride the rice bowl up. Mind the steam.' });
+    L.sign({ at: [-0.6, 3.2, -49.2], text: 'Ride the rice bowl up', full: 'Ride the rice bowl up. Mind the steam.' });
     L.checkpoint({ at: [1.5, 5.4, -60.4], name: 'The spice shelf' });
     // keepsake 3: two coffee beans in the grinder drawer, which only stays open on a frozen drip
     const kBeans = L.collect({ at: [-11, -30, -46.2] });
@@ -318,7 +318,7 @@ export default {
     solid(12.3, 18.5, -62, -50, 5.4); // the German cake
     setSteps(stepsX(18.5, 22.1, -61.1, -58.1, 5.4, 3.2, 8), true); // the foil slide
     L.checkpoint({ at: [13, 5.4, -59.4], name: 'The cold cave' }); // on the way across the cake (it stood two metres to the side, and a walk along the way never touched it)
-    zones.push({ x0: 14.1, x1: 17.9, z0: -62, z1: -50, below: 5.5 }); // the cake's soft cream
+    zones.push({ x0: 14.1, x1: 17.9, z0: -62, z1: -50, below: 5.5, wet: true }); // the cake's soft cream
     for (const [i, x] of [15.05, 16.95].entries()) {
       const col = round(x, -59.6, 1.0, -40);
       L.piece('frost', {
@@ -332,7 +332,7 @@ export default {
         },
       });
     }
-    L.sign({ at: [13.1, 5.4, -61.3], text: 'Soft cream. Stiffen a patch, then step.' });
+    L.sign({ at: [13.1, 5.4, -61.3], text: 'Stiffen the cream, then step', full: 'Soft cream. Stiffen a patch, then step.' });
     L.beat({ at: [13.3, 5.4, -59.6], r: 2.2, lines: [['roji', 'Is that your German cake from Tuesday?'], ['homama', 'It was ours. Mostly ours.']] });
     round(20.2, -55.5, 0.95, 3.7); // three stacks of cookies, each a little taller, up to the lid's rim
     round(21.4, -55.5, 0.95, 4.4);
@@ -365,7 +365,7 @@ export default {
         fr.honey.material = p.state.o ? fr.honeyIce : fr.honeyMat;
       },
     });
-    L.sign({ at: [20.4, 3.2, -52.6], text: 'The lid hops when the mixer runs. Freeze the honey then.' });
+    L.sign({ at: [20.4, 3.2, -52.6], text: 'Mixer on? Freeze the honey.', full: 'The lid hops when the mixer runs. Freeze the honey then.' });
     L.checkpoint({ at: [30.6, 8.4, -52.5], name: 'The pecan cake' });
     // keepsake 1: the foil heart, up a frozen drip on the top of the cake
     const poleCol = round(31.2, -60.2, 0.8, -40);
@@ -413,7 +413,7 @@ export default {
         wrapCol.h = p.state.o ? 5.8 : -40;
       },
     });
-    L.sign({ at: [35.2, 3.2, -50], text: 'Toast makes a ramp. A cold wrap makes a bridge.' });
+    L.sign({ at: [35.2, 3.2, -50], text: 'Toast ramp. Cold wrap bridge.', full: 'Toast makes a ramp. A cold wrap makes a bridge.' });
     round(51.6, -54, 2.95, 4.9); // the burger
     round(51.6, -54, 2.45, 5.8);
     solid(54.4, 55.8, -55.5, -52.5, 4.9);
@@ -442,7 +442,7 @@ export default {
       want: () => !W.flap && hinge.frozen,
       run: () => (W.wedge = 0.01),
     });
-    L.sign({ at: [53.4, 3.2, -49.4], text: 'Stiff hinge, then a cube in the gap.' });
+    L.sign({ at: [53.4, 3.2, -49.4], text: 'Stiffen the hinge. Cube the gap.', full: 'Stiff hinge, then a cube in the gap.' });
     zones.push({ x0: 12, x1: 76, z0: -45.8, z1: 0, below: 2 }); // off the front of the fridge or the long counter
 
     // ============================================================ 5. the long counter and the latte river
@@ -491,7 +491,7 @@ export default {
       },
     });
     Object.defineProperty(vents, 'to', { get: () => [70, 8, LADLES[Math.max(0, nextLadle())]] });
-    L.sign({ at: [60.2, 3.2, -57.2], text: 'Shove the cake in together. Then freeze the foam, ring the vents.' });
+    L.sign({ at: [60.2, 3.2, -57.2], text: 'Push the cake in together', full: 'Shove the cake in together. Then freeze the foam, ring the vents.' });
     L.checkpoint({ at: [66, 0.6, END - 12.5], name: 'The sink' });
     // ============================================================ 6. the sink at high tide, and the drying rack
     const bey = B.buildBeyond(L);
@@ -508,6 +508,7 @@ export default {
     const spongeCol = solid(SX - 1.8, SX + 1.8, SZ - 1.4, SZ + 1.4, 1.2);
     const iceCol = solid(58.5, 74.1, END - 23.5, END - 0.3, -40);
     const onSponge = (a) => Math.abs(a.pos.x - SX) < 1.9 && Math.abs(a.pos.z - SZ) < 1.5 && a.y > spongeTop() - 0.3;
+    const SP = [0, 0, SZ]; // where the sponge takes somebody back aboard
     const aboard = (a) => {
       a.pos.set(SX + (a.who === 'roji' ? -0.8 : 0.8), 0, SZ);
       a.y = a.ground = spongeTop();
@@ -515,7 +516,7 @@ export default {
       a.vel.set(0, 0, 0);
     };
     L.beat({ at: [66, 0.6, END - 12.5], r: 3, lines: [['roji', 'We are in the sink. Of course we are.'], ['homama', 'Then we go out the top. The tap still listens to me.']] });
-    L.sign({ at: [69.6, 0.6, END - 19.4], text: 'Plug in. Tap on, from the sponge. Still water takes the frost.' });
+    L.sign({ at: [69.6, 0.6, END - 19.4], text: 'Plug in. Tap on. Frost.', full: 'Plug in. Tap on, from the sponge. Still water takes the frost.' });
     const plugCol = solid(68.4, 71.2, END - 17.4, END - 14.6, 1.1); // square, so a shoulder pushes it and does not slip round
     const tap = L.piece('machine', {
       name: 'Tap',
@@ -604,8 +605,8 @@ export default {
       };
     };
     L.beat({ at: [62.6, 3.2, -236.6], r: 2.4, lines: [['roji', 'The rice cooker. I know what that lid does.'], ['homama', 'So do I. Hold my hand.']] });
-    L.sign({ at: [66.4, 3.2, -239.4], text: 'Hot plate on, from the pan lid. A cold thermostat never clicks off.' });
-    L.sign({ at: [64.7, 6.8, -244.3], text: 'Stand on the cooker lid. Press.' });
+    L.sign({ at: [66.4, 3.2, -239.4], text: 'Keep the thermostat cold', full: 'Hot plate on, from the pan lid. A cold thermostat never clicks off.' });
+    L.sign({ at: [64.7, 6.8, -244.3], text: 'Stand on the lid. Press.', full: 'Stand on the cooker lid. Press.' });
     const cooker = L.piece('machine', {
       name: 'Rice cooker',
       at: [62.6, 6.8, -246],
@@ -617,7 +618,7 @@ export default {
     });
     L.checkpoint({ at: [62.6, 9.2, -257.4], name: 'The dishwasher roof' });
     L.beat({ at: [62.6, 9.2, -257.4], r: 2.4, lines: [['roji', 'We flew. Rice cookers can do that?'], ['homama', 'Ours can. I read the manual.']] });
-    L.sign({ at: [61.2, 9.2, -261.4], text: 'Steam and frost make snow. Three puffs make a drift.' });
+    L.sign({ at: [61.2, 9.2, -261.4], text: 'Steam and frost make snow', full: 'Steam and frost make snow. Three puffs make a drift.' });
     const dry = L.piece('machine', {
       name: 'Dishwasher',
       at: [65.6, 9.2, -259.6],
@@ -653,7 +654,7 @@ export default {
         bey.trayIce.emissiveIntensity = 0.35 + crackle * 0.6;
       },
     });
-    L.sign({ at: [68.4, 11, -262.6], text: 'A frosted tray is a slide. Sit down together.' });
+    L.sign({ at: [68.4, 11, -262.6], text: 'Frost the tray. Slide together.', full: 'A frosted tray is a slide. Sit down together.' });
     // the slide: down the tray, off its lip, over the bread bin and into the frying pan
     const PAN = [66.3, -281.4];
     const slide = (a, delay = 0) => {
@@ -738,12 +739,12 @@ export default {
     });
     zones.push({ x0: 58.5, x1: 74.1, z0: -278, z1: -266.05, below: 8.6, skip: (a) => !!a.ride || !pair(a) });
     zones.push({ x0: 58.5, x1: 74.1, z0: -292, z1: -278, below: 6.5, skip: (a) => !!a.ride || !pair(a) || inPan(a) || (cubeP.frozen && Math.abs(a.pos.x - 66.3) < 1.5 && Math.abs(a.pos.z - W.cz) < 1.5) });
-    L.sign({ at: [PAN[0] + 2.3, 3.7, PAN[1] + 1.5], text: 'Ice skates on a hot hob. Freeze the water. Both on. Ring up.' });
+    L.sign({ at: [PAN[0] + 2.3, 3.7, PAN[1] + 1.5], text: 'Freeze the water. Skate across.', full: 'Ice skates on a hot hob. Freeze the water. Both on. Ring up.' });
 
     // ============================================================ 8. the oven: buns for stairs, a pane of caramel
     L.checkpoint({ at: [66.5, 3.2, -295.4], name: 'Past the hob' });
     L.beat({ at: [66.5, 3.2, -296.4], r: 2.6, lines: [['homama', 'Your cinnamon buns. Heat makes them rise.'], ['roji', 'And cold makes them stay. We are baking a staircase.']] });
-    L.sign({ at: [62.6, 3.2, -298.2], text: 'Oven on: the buns rise. Spray one to set it where it is.' });
+    L.sign({ at: [62.6, 3.2, -298.2], text: 'Spray a bun to set it', full: 'Oven on: the buns rise. Spray one to set it where it is.' });
     solid(58.5, 74.1, -320, -308, 7.4); // the oven
     const LO = [0.55, 1.8, 3];
     const HI = [1.5, 2.6, 9];
@@ -786,7 +787,7 @@ export default {
     });
     L.checkpoint({ at: [66, 7.4, -310.4], name: 'The oven roof' });
     L.beat({ at: [66, 7.4, -310.6], r: 2.4, lines: [['roji', 'Caramel. A whole window of it.'], ['homama', 'Do not eat the way out.']] });
-    L.sign({ at: [69.6, 7.4, -311.6], text: 'Cold makes caramel brittle. Then ring the timer.' });
+    L.sign({ at: [69.6, 7.4, -311.6], text: 'Chill the caramel. Ring the timer.', full: 'Cold makes caramel brittle. Then ring the timer.' });
     solid(58.5, 64.05, -316.5, -313.5, undefined); // a bag of flour
     solid(68.35, 74.1, -316.5, -313.5, undefined); // a bag of sugar
     const paneWall = gate({ type: 'box', x: 66.2, z: -315, hw: 2.15, hd: 0.3 });
@@ -823,7 +824,7 @@ export default {
     solid(58.5, 74.1, ZE, -366, 7.4); // the chest of spice drawers
     zones.push({ x0: 58.5, x1: 74.1, z0: -366, z1: -320.05, below: 6.6, skip: (a) => !pair(a) });
     L.beat({ at: [66.2, 7.4, -316.6], r: 1.5, lines: [['roji', 'The balloon from your birthday. Still up.'], ['homama', 'Heat makes it swell, cold makes it shrink. I lift, you land.']] });
-    L.sign({ at: [70.4, 7.4, -317.8], text: 'Both in the paper case. Hot air lifts it. Cold lets it down.' });
+    L.sign({ at: [70.4, 7.4, -317.8], text: 'Both in. Hot lifts, cold lowers.', full: 'Both in the paper case. Hot air lifts it. Cold lets it down.' });
     const balCol = solid(64.5, 67.5, -319.6, -317, 7.6);
     const caseTop = () => 7.6 + W.by;
     const inCase = (a) => Math.abs(a.pos.x - 66) < 1.45 && Math.abs(a.pos.z - W.bz) < 1.25 && a.y > caseTop() - 0.3 && a.y < caseTop() + 1.6;
@@ -1136,9 +1137,13 @@ export default {
         // whoever stands on the sponge goes up with it
         if (rise > 0 && Math.abs(a.pos.x - SX) < 1.9 && Math.abs(a.pos.z - SZ) < 1.5 && a.y < st && a.y > st - 0.8) a.y = a.ground = st;
         // the sponge is the lifeboat: nobody is left under the water
-        if (pair(a) && W.tide > 0.02 && !pond.frozen && a.y < wy - 0.75 && a.pos.z < END - 0.3 && a.pos.z > END - 23.5 && a.pos.x > 58.5 && a.pos.x < 74.1) {
-          L2.burst(V.set(a.pos.x, wy, a.pos.z), ['#a9d8ee', '#ffffff'], 14);
-          aboard(a);
+        if (pair(a) && !(a.respawn > 0) && W.tide > 0.02 && !pond.frozen && a.y < wy - 0.75 && a.pos.z < END - 0.3 && a.pos.z > END - 23.5 && a.pos.x > 58.5 && a.pos.x < 74.1) {
+          // a splash where they went under, the view eases to the sponge, a hop onto it (the engine's moment)
+          a.backHow = 'water';
+          a.backTop = wy;
+          SP[0] = SX + (a.who === 'roji' ? -0.8 : 0.8);
+          SP[1] = spongeTop() + 0.05;
+          host.sendBack(a, SP);
           once(32768, a.who === 'roji' ? 'homama' : 'roji', 'Back on the sponge. It floats, we do not.');
         }
       }
@@ -1291,7 +1296,7 @@ export default {
         if (a.respawn > 0) continue;
         for (const z of zones) {
           if (a.pos.x < z.x0 || a.pos.x > z.x1 || a.pos.z < z.z0 || a.pos.z > z.z1 || a.y >= z.below || (z.skip && z.skip(a))) continue;
-          L2.burst(V.set(a.pos.x, a.y + 0.3, a.pos.z), ['#c9996a', '#f3e3cc', '#ffffff'], 16);
+          if (z.wet) a.backHow = 'water'; // the latte, the cream: a splash; the rest is a drop or a pop
           L2.sendBack(a);
         }
       }

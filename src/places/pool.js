@@ -182,7 +182,9 @@ export default {
     }
     // the City Pool sign
     const sign = ctx.sign(['Welcome to the', 'City Pool'], { width: 2.8, height: 1.15, accent: '#2bb6c4', color: '#2bb6c4', postHeight: 0.8 });
-    sign.traverse((o) => o.isMesh && [o.material].flat().forEach((m) => m.map && (m.userData.atlasMax = [320, 150])));
+    // the name board keeps its own texture (a wrapping texture stays out of the atlas): in the atlas its
+    // letters were 17 texels tall on a phone, shown 12 CSS px tall
+    sign.traverse((o) => o.isMesh && [o.material].flat().forEach((m) => m.map && (m.map.wrapS = THREE.RepeatWrapping)));
     add(sign, -6.2, 0, D - 1.25, 0.1);
     colliders.push({ type: 'box', x: -6.2, z: D - 1.31, hw: 1.2, hd: 0.12 });
 

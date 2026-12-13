@@ -82,17 +82,19 @@ export class Follower {
   // rather than staying lost. It never does this while it has a job, so it cannot skip its half of a puzzle.
   catchUp(a, lead) {
     const host = this.host;
-    host.ctx.fx?.burst(a.kid.root.position, ['#ffd7e8', '#ffffff'], 12);
     const bx = lead.pos.x - Math.sin(lead.yaw) * 0.9;
     const bz = lead.pos.z - Math.cos(lead.yaw) * 0.9;
     const ok = Math.abs(host.L.physics.support(bx, bz, 0.3, lead.y + 0.3, 0) - lead.y) < 0.3;
+    // At once, as the set pieces count on (a raft that is leaving, a job across the water), but never unseen:
+    // a puff where it stood and a puff where it lands, with a hop
+    host.splash.puff(a.pos.x, a.y + 0.05, a.pos.z, 0.8);
     a.pos.set(ok ? bx : lead.pos.x, 0, ok ? bz : lead.pos.z);
     a.y = a.ground = lead.y;
     a.vy = 3.2;
     a.jumps = 1;
     a.vel.set(0, 0, 0);
     a.yaw = lead.yaw;
-    host.ctx.fx?.burst(a.pos.clone().setY(a.y + 0.6), ['#ffffff', '#ffd98a'], 12);
+    host.splash.puff(a.pos.x, a.y + 0.05, a.pos.z, 0.9);
     host.ctx.sound?.ui('pop');
     this.blocked = this.away = 0;
     this.speak(a, 'Wait for me!');

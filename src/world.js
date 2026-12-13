@@ -112,6 +112,13 @@ export function islandSdf(x, z) {
   return Math.hypot(ox, oz) + Math.min(Math.max(qx, qz), 0) - r;
 }
 
+// How far the shore bulges out of the rounded box toward (x, z), 0 .. 1 m: the same wobble the outline is
+// drawn with, so the walkable edge (main.js islandBounds) can follow the bank that is seen.
+export function shoreWobble(x, z) {
+  const a = Math.atan2(z - ISLAND.cz, x - ISLAND.cx);
+  return 0.5 + (Math.sin(a * 7) * 0.45 + Math.sin(a * 13 + 1.3) * 0.25 + Math.sin(a * 3 + 0.5) * 0.3) * 0.5;
+}
+
 function islandOutline(n = 220, wobble = true) {
   const pts = [];
   for (let i = 0; i < n; i++) {
@@ -1039,41 +1046,87 @@ export function faceBox(w, h, d, body, face, opts) {
   return g;
 }
 
-// A wooden sign board with painted text, facing +Z. lines: [title] or [small label, title].
-export function makeSign(lines, { color = '#7b4f2f', width = 2.4, height = 1.1, accent = '#e5484d', postHeight = 1.25 } = {}) {
-  {
-    const g = new THREE.Group();
-    const wood = mat('#9b6a43', { rough: 0.85 });
-    for (const sx of [-width * 0.38, width * 0.38]) {
-      const post = mesh(new THREE.BoxGeometry(0.12, postHeight + height, 0.12), wood);
-      post.position.set(sx, (postHeight + height) / 2, -0.06);
-      g.add(post);
-    }
-    const tex = canvasTexture(512, Math.round((512 * height) / width), (ctx, w, h) => {
-      ctx.fillStyle = '#f7ead2';
-      roundRect(ctx, 6, 6, w - 12, h - 12, 26);
-      ctx.fill();
-      ctx.lineWidth = 10;
-      ctx.strokeStyle = color;
-      ctx.stroke();
-      ctx.fillStyle = accent;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      if (lines.length === 1) {
-        ctx.font = `600 ${Math.round(h * 0.42)}px ${FONT}`;
-        ctx.fillStyle = '#4a3423';
-        ctx.fillText(lines[0], w / 2, h / 2 + 4);
-      } else {
-        ctx.font = `600 ${Math.round(h * 0.2)}px ${FONT}`;
-        ctx.fillText(lines[0].toUpperCase(), w / 2, h * 0.32);
-        ctx.font = `600 ${Math.round(h * 0.3)}px ${FONT}`;
-        ctx.fillStyle = '#4a3423';
-        ctx.fillText(lines[1], w / 2, h * 0.66);
+// A wooden sign board on two posts, facing +Z. The last line is the name and is what the board is for: its
+// letters are sized for the town's camera (about 18 m away, looking down), so a lower-case letter is about
+// 11 CSS px tall on a phone held sideways and 18 on a laptop, and the board is cut to the words (a name of
+// two words or more goes on two lines, so the board stays narrow). `width` and `height` are the least it
+// may be. A line before the name is a small tag over a rule; "Welcome to" says nothing and is left out.
+// A single mark such as "?" keeps the small board it was given.
+export function makeSign(lines, { color = '#7b4f2f', width = 2.4, height = 1.1, accent = '#e5484d', postHeight = 1.25, em = 0.88 } = {}) {
+  const g = new THREE.Group();
+  const wood = mat('#9b6a43', { rough: 0.85 });
+  const name = String(lines[lines.length - 1]);
+  const tag = lines.length > 1 && !/^welcome\b/i.test(lines[0]) ? String(lines[0]) : '';
+  const mark = name.length <= 2;
+  if (mark) em = height * 0.5;
+  const probe = document.createElement('canvas').getContext('2d');
+  const nameFont = (px) => `700 ${px}px ${FONT}`;
+  const tagFont = (px) => `600 ${Math.round(px * 0.5)}px ${FONT}`;
+  probe.font = nameFont(100);
+  const words = name.split(' ');
+  let rows = [name];
+  if (!mark && words.length > 1 && probe.measureText(name).width > 420) {
+    // the split of the words that leaves the shorter longest line
+    let best = 1e9;
+    for (let i = 1; i < words.length; i++) {
+      const two = [words.slice(0, i).join(' '), words.slice(i).join(' ')];
+      const wide = Math.max(probe.measureText(two[0]).width, probe.measureText(two[1]).width);
+      if (wide < best) {
+        best = wide;
+        rows = two;
       }
-    });
-    const board = faceBox(width, height, 0.1, wood, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8 }));
-    board.position.y = postHeight + height / 2;
-    g.add(board);
-    return g;
+    }
   }
+  let wide = 0;
+  for (const r of rows) wide = Math.max(wide, probe.measureText(r).width);
+  // the tag is never wider than the name: it is made smaller instead (down to a third of the name's size)
+  let tagK = 1;
+  if (tag) {
+    probe.font = tagFont(100);
+    const tw = probe.measureText(tag).width;
+    tagK = Math.max(0.68, Math.min(1, wide / tw));
+    wide = Math.max(wide, tw * tagK);
+  }
+  // in ems of the name
+  const padX = 0.45;
+  const lh = 0.98;
+  const tagH = tag ? 0.78 : 0;
+  const wEm = wide / 100 + padX * 2;
+  const hEm = rows.length * lh + tagH + 0.5;
+  const w = mark ? width : Math.max(width, wEm * em);
+  const h = mark ? height : Math.max(height, hEm * em);
+  const px = Math.min(96, Math.floor(512 / (w / em)), Math.floor(512 / (h / em))); // no side over 512: a phone shows it as drawn
+  const tex = canvasTexture(Math.round((w / em) * px), Math.round((h / em) * px), (ctx, cw, ch) => {
+    ctx.fillStyle = '#f7ead2';
+    roundRect(ctx, 5, 5, cw - 10, ch - 10, px * 0.3);
+    ctx.fill();
+    ctx.lineWidth = Math.max(6, px * 0.1);
+    ctx.strokeStyle = color;
+    ctx.stroke();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#3d2a1c';
+    const top = (ch - (rows.length * lh + tagH) * px) / 2;
+    if (tag) {
+      ctx.font = tagFont(px * tagK);
+      ctx.fillText(tag, cw / 2, top + px * 0.3);
+      ctx.fillStyle = accent;
+      ctx.fillRect(cw / 2 - px * 1.6, top + px * 0.6, px * 3.2, Math.max(3, px * 0.07));
+      ctx.fillStyle = '#3d2a1c';
+    }
+    ctx.font = nameFont(mark ? Math.round(ch * 0.6) : px);
+    for (const [i, r] of rows.entries()) ctx.fillText(r, cw / 2, top + (tagH + (i + 0.5) * lh) * px + px * 0.03);
+  });
+  // The posts stay where the place put them (its collider is as wide as the board it asked for); a board
+  // that reaches past them hangs above head height, so nobody walks through it
+  const low = w > width + 0.3 ? Math.max(postHeight, 1.35) : postHeight;
+  for (const sx of [-width * 0.38, width * 0.38]) {
+    const post = mesh(new THREE.BoxGeometry(0.14, low + h, 0.14), wood);
+    post.position.set(sx, (low + h) / 2, -0.07);
+    g.add(post);
+  }
+  const board = faceBox(w, h, 0.1, wood, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8 }));
+  board.position.y = low + h / 2;
+  g.add(board);
+  return g;
 }
