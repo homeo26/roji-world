@@ -372,7 +372,8 @@ export function buildStudy(R) {
   add(at(rbox(3.1, 0.004, 1.1, '#e3f3e8', 0.004), 13.1, 0.014, -2.25));
   R.windowAt(13.1, 2.4, 0.8, 0.6, '#c7e8d2');
 
-  // The keepsake shelf, which finishing Side by Side unlocks: nothing is built before then
+  // The keepsake shelf, which finishing Side by Side unlocks: nothing is built before then, and it is
+  // looked at again each time the home is entered
   keepsakeShelf(R, 14.2, ZB); // on the wall above her desk, clear of the lab coat and the window
 
   // ---------------------------------------------------------------- study together

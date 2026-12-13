@@ -126,6 +126,7 @@ export function start(adv, { fast = true, route = kitchen } = {}) {
       for (let i = 0; i < 6; i++) {
         await B.hop(x, z, opt);
         if (Math.abs(me().y - h) < 0.2 && Math.hypot(me().pos.x - x, me().pos.z - z) < 1.6) return;
+        marks.push({ name: `miss ${x},${z}`, t: Math.round(adv.time * 10) / 10 });
         await B.wait(0.6);
       }
       fail(`could not jump to ${x},${z} at ${h}`);
@@ -213,11 +214,18 @@ async function* play(B, asH, resume = false) {
     B.hold(false);
   };
 
-  if (resume) {
+  // Each block is the walk from one flag to the next: block k runs when the saved flag is k or earlier
+  // (a reload continues from a flag). The far end of the counter and the oven are functions of their own.
+  const F = Math.max(adv.far || 0, resume ? 5 : 0);
+  if (F >= 8) {
+    yield* beyond(B, asH);
+    return;
+  }
+  if (F > 0) {
     await B.wait(1.5);
     yield 'resumed';
   }
-  if (!resume) {
+  if (F <= 0) {
   // ---- 1. the floor and the latte spill
   B.mark('1 floor and spill');
   await B.wait(2.4);
@@ -269,6 +277,8 @@ async function* play(B, asH, resume = false) {
   await B.until(() => W.raft > 0.98, 20, 'crossing');
   await B.go(-1.5, -32.4);
   yield 'raft-across';
+  }
+  if (F <= 1) { // from flag 1
   await B.go(-2, -33.6);
   await B.together(18);
   if (!asH) {
@@ -278,6 +288,18 @@ async function* play(B, asH, resume = false) {
     await B.until(() => W.peel >= 1, 14, 'the note peeling');
     await B.go(8.6, -36, { r: 0.4 });
     await B.wait(1.5);
+  }
+  if (asH) {
+    // keepsake 2 as Homama: her own press at the far bank's ring starts the draught that lifts the note
+    await B.go(7.2, -35.2);
+    await B.wait(2.5);
+    const far = B.L.pieces.filter((p) => p.name === 'Extractor fan').sort((p, q) => p.pos.z - q.pos.z)[0];
+    await B.go(far.pos.x, far.pos.z, { r: 0.4 });
+    await press(far, 'fan at the far ring');
+    await B.until(() => W.peel >= 1, 14, 'the note peeling');
+    await B.go(8.6, -36, { r: 0.4 });
+    await B.wait(1.5);
+    await B.go(-2, -33.6);
   }
 
   // ---- 2. ice stairs
@@ -316,6 +338,8 @@ async function* play(B, asH, resume = false) {
   await B.hopTo(cx(3.3), -43.25, chY(cx(3.3)) + 1.1, { double: true });
   await B.hopTo(cx(6.2), -43.25, chY(cx(6.2)) + 1.1, { double: true });
   await B.hop(6.6, -45.4);
+  }
+  if (F <= 2) { // from flag 2
   await B.go(7.2, -46.6);
   yield 'counter';
   await B.together(18);
@@ -336,8 +360,26 @@ async function* play(B, asH, resume = false) {
     await B.wait(1.5);
     const cond = B.named('drawer drip');
     await B.face(-9.5, -46.6);
-    await B.until(() => W.drawer > 0.85, 10, 'the drawer opening');
-    await B.use(-9.5, -46.6, () => cond.frozen, 4, 'freeze the drawer drip');
+    // The drawer is open for two seconds in seven, and the frost only holds it if it lands while it is open:
+    // a moment late and it shuts again. A person tries again at the next opening; so does the walker.
+    for (let k = 0; k < 4; k++) {
+      await B.until(() => W.drawer > 0.85, 10, 'the drawer opening');
+      await B.use(-9.5, -46.6, () => cond.frozen, 4, 'freeze the drawer drip');
+      if (cond.state.t > 2.6 && W.drawer > 0.7) break;
+      B.mark('miss the grinder drawer');
+      await B.until(() => !cond.frozen && W.drawer < 0.3, 14, 'the drip thawing');
+    }
+    await B.go(-11, -46.1, { r: 0.4 });
+    await B.wait(1.2);
+    yield 'beans';
+    await B.go(-8, -46.6);
+  }
+  if (asH) {
+    // keepsake 3 as Homama: she waits by the drawer and he freezes the drip that holds it open
+    await B.go(-8.4, -45.6);
+    await B.wait(1.5);
+    const cond = B.named('drawer drip');
+    await B.until(() => W.drawer > 0.85 && cond.frozen, 20, 'Roji freezing the drawer drip');
     await B.go(-11, -46.1, { r: 0.4 });
     await B.wait(1.2);
     yield 'beans';
@@ -356,6 +398,8 @@ async function* play(B, asH, resume = false) {
   if (asH) await B.until(() => vent.frozen, 12, 'Roji shutting the vent');
   else await B.use(-2.2, -58.9, () => vent.frozen, 8, 'shut the vent');
   await B.go(-3.4, -60.4, { timeout: 6 });
+  }
+  if (F <= 3) { // from flag 3
   await B.go(1.5, -60.4);
   yield 'spice-shelf';
   await B.together(18);
@@ -368,6 +412,8 @@ async function* play(B, asH, resume = false) {
   await B.hopTo(8, -60.4, 5.4, { double: true });
   await B.hopTo(10, -60.4, 5.4);
   await B.go(11, -60.4);
+  }
+  if (F <= 4) { // from flag 4
   await B.go(13.4, -59.7);
   await B.wait(5.5); // two lines, a look at the cave
   yield 'german-cake';
@@ -430,7 +476,19 @@ async function* play(B, asH, resume = false) {
     yield 'heart';
     await B.go(31.4, -57.6);
   }
-  } // (everything above is skipped when the walk resumes from the pecan cake's flag)
+  if (asH) {
+    // keepsake 1 as Homama: he freezes the drip, she climbs it
+    const drip = B.named('shelf drip');
+    await B.go(31.2, -58.2);
+    await B.until(() => drip.frozen && drip.state.k > 0.95, 16, 'Roji freezing the shelf drip');
+    await B.hopTo(31.2, -60.1, 9.9, { double: true });
+    await B.hopTo(33, -60.4, 11.2, { double: true });
+    await B.wait(1.6);
+    yield 'heart';
+    await B.go(31.4, -57.6);
+  }
+  }
+  if (F <= 5) { // from flag 5
   B.mark('5 mansaf and the shawarma bridge');
   await B.go(33.6, -58.6);
   await B.go(35, -58.6);
@@ -453,6 +511,8 @@ async function* play(B, asH, resume = false) {
   if (asH) await B.until(() => wrap.frozen, 12, 'Roji stiffening the wrap');
   else await B.use(42.4, -54, () => wrap.frozen, 8, 'stiffen the wrap');
   await B.go(49.6, -54, { timeout: 7 });
+  }
+  if (F <= 6) { // from flag 6
   await B.go(51.6, -54);
   yield 'burger';
   await B.together(18);
@@ -481,6 +541,8 @@ async function* play(B, asH, resume = false) {
   yield 'flap';
   await B.go(57, -54);
   await B.go(60, -54);
+  }
+  if (F <= 7) { // from flag 7
   await B.go(61.4, -54);
   await B.together(18);
 
@@ -520,6 +582,7 @@ async function* play(B, asH, resume = false) {
   B.hold(false);
   await B.until(() => W.ride === 4, 10, 'the spin across the sink');
   yield 'sink';
+  }
   yield* beyond(B, asH);
 }
 
@@ -544,6 +607,12 @@ async function* beyond(B, asH) {
   const hob = B.named('Hob');
   const [SX, SZ] = SPONGE;
 
+  const F = adv.far || 0;
+  if (F >= 12) {
+    yield* ovenOn(B, asH);
+    return;
+  }
+  if (F <= 8) {
   // ---- 8. the sink at high tide
   B.mark('8 the sink at high tide');
   await B.wait(1.5);
@@ -578,6 +647,8 @@ async function* beyond(B, asH) {
   await B.go(63.4, SZ - 4);
   await B.go(62.4, END - 22.6);
   await B.go(62.4, END - 25.4);
+  }
+  if (F <= 9) { // from flag 9
   await B.go(62.5, -230.4);
   yield 'rack';
   await B.together(18);
@@ -615,6 +686,8 @@ async function* beyond(B, asH) {
     await pressOnce(B, cooker, 'rice cooker');
   } else await B.until(() => cooker.running || me().ride || me().y > 9, 16, 'Homama pressing the lid');
   await B.until(() => !me().ride && me().y > 9 && me().pos.z < -255, 8, 'the throw');
+  }
+  if (F <= 10) { // from flag 10
   yield 'roof';
   await B.together(16);
   await B.wait(5); // two lines
@@ -659,6 +732,8 @@ async function* beyond(B, asH) {
   await B.wait(1.5);
   yield 'pan';
 
+  }
+  if (F <= 11) { // from flag 11
   // ---- 10. the frying pan and the hob
   B.mark('10 the frying pan and the hob');
   await B.together(16);
@@ -681,6 +756,7 @@ async function* beyond(B, asH) {
   await B.go(66.5, -295.4);
   yield 'hob';
   await B.together(18);
+  }
 
   yield* ovenOn(B, asH);
 }
@@ -692,6 +768,8 @@ async function* ovenOn(B, asH) {
   const pane = B.named('caramel');
   const bell = B.named('Kitchen timer');
   const buns = B.L.pieces.filter((p) => p.name === 'bun');
+  const F = adv.far || 0;
+  if (F <= 12) {
   // ---- 11. the oven: buns for stairs, a pane of caramel
   B.mark('11 the oven: buns and caramel');
   await B.go(66.5, -296.6);
@@ -733,6 +811,8 @@ async function* ovenOn(B, asH) {
   await B.hopTo(67.3, -306.5, top(2), { double: true });
   yield 'climb';
   await B.hopTo(67.2, -309.4, 7.4, { double: true });
+  }
+  if (F <= 13) { // from flag 13
   await B.go(66, -310.4);
   yield 'ovenroof';
   await B.together(18);
@@ -789,10 +869,13 @@ async function* ovenOn(B, asH) {
   B.hold(false);
   yield 'landed';
   await B.wait(2.4); // a line
+  }
+  if (F <= 14) { // from flag 14
   await B.go(66, -371);
   await B.wait(5); // two lines
   await B.go(66, ZE + 3.8);
   await B.until(() => adv.done, 20, 'both at the study door');
+  }
 }
 // one frame's worth of stick toward a spot on the sled (the ride moves under them)
 function steerTo(B, x, z) {

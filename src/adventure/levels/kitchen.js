@@ -91,6 +91,12 @@ export default {
     const solo = () => !(host.net && host.net.live);
     const near = (a, x, z, d) => Math.hypot(a.pos.x - x, a.pos.z - z) < d;
     const zones = []; // where a fall or a wade puts you back at the last flag
+    // The same question for a spot nobody stands on yet (asked by the follower before it steps, if the
+    // engine has the rule: see _reports/engine-requests.md, soloA). Zones with a rule of their own are left out.
+    L.unsafe = (x, y, z) => {
+      for (const q of zones) if (!q.skip && x >= q.x0 && x <= q.x1 && z >= q.z0 && z <= q.z1 && y < q.below) return true;
+      return false;
+    };
     const once = (bit, who, text) => {
       if (W.said & bit || !L.owner) return;
       W.said |= bit;
@@ -302,7 +308,7 @@ export default {
     const fr = A.buildFridge(L);
     solid(12.3, 18.5, -62, -50, 5.4); // the German cake
     setSteps(stepsX(18.5, 22.1, -61.1, -58.1, 5.4, 3.2, 8), true); // the foil slide
-    L.checkpoint({ at: [13, 5.4, -57.6], name: 'The cold cave' });
+    L.checkpoint({ at: [13, 5.4, -59.4], name: 'The cold cave' }); // on the way across the cake (it stood two metres to the side, and a walk along the way never touched it)
     zones.push({ x0: 14.1, x1: 17.9, z0: -62, z1: -50, below: 5.5 }); // the cake's soft cream
     for (const [i, x] of [15.05, 16.95].entries()) {
       const col = round(x, -59.6, 1.0, -40);

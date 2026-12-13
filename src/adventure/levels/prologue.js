@@ -92,6 +92,10 @@ export default {
     L.beat({ at: [0, 0, 0.4], r: 3, lines: [['roji', 'One more wish before bed?'], ['homama', 'The fountain is listening.']] });
     L.beat({ at: [0, 0, -3.6], r: 1.8, lines: [['homama', 'I came home and you were deep in a build.'], ['roji', 'I baked at midnight and you were asleep.'], ['homama', 'Same house. Never the same room.']] });
     // The wish: the water turns silver, and they shrink where they stand
+    // The moment is the owner's and is shared (`W.s`), so in a room both devices shrink the two and move
+    // them together; the three seconds themselves are a clock of each device's own, started when it sees it.
+    const W = L.shared('wish', { s: 0 });
+    let started = false;
     let shrink = 0;
     let silver = 0;
     L.beat({
@@ -100,15 +104,22 @@ export default {
       cam: [0, 0.6, -9.7],
       lines: [['roji', 'I wish we were closer than ever.'], ['homama', 'Closer than ever. Both of us.'], ['roji', 'The water is going all silver...']],
       after(L2) {
-        shrink = 3;
-        L2.burst(new THREE.Vector3(0, 1.4, -11.5), ['#ffffff', '#cde9ff', '#ffd98a'], 60);
-        L2.ctx.sound?.ui('win');
+        if (L2.owner) W.s = 1;
       },
     });
     L.every((L2, dt) => {
       const h = L2.host;
       if (h.beatCam && !shrink) silver = Math.min(1, silver + dt * 0.18);
       pond.material.emissiveIntensity = silver * 1.4;
+      // not for a device that joins or reloads with the two already past the fountain
+      if (W.s > 0 && !started) {
+        started = true;
+        if (!(h.far > 0) && L2.actors.some((a) => a.pos.z > -30)) {
+          shrink = 3;
+          L2.burst(new THREE.Vector3(0, 1.4, -11.5), ['#ffffff', '#cde9ff', '#ffd98a'], 60);
+          L2.ctx.sound?.ui('win');
+        }
+      }
       if (shrink <= 0) return;
       shrink -= dt;
       const k = Math.max(0.1, shrink / 3);
@@ -188,8 +199,7 @@ export default {
     };
     fence(Z - 33, 0);
     const pad = L.plate({ at: [-4.6, 0, Z - 30.4], r: 0.9, label: 'Pad' });
-    let open1 = false;
-    L.door({ at: [0, 0, Z - 33], size: [3.3, 2.1, 0.35], on: () => (open1 = open1 || !!pad.state.down), color: '#b98a58' });
+    const gate1 = L.door({ at: [0, 0, Z - 33], size: [3.3, 2.1, 0.35], latch: true, on: () => !!pad.state.down, color: '#b98a58' });
     L.sign({ at: [3.2, 0, Z - 30], text: 'The pad lifts the gate. Call your partner onto it.', facing: -0.5 });
     L.beat({ at: [0, 0, Z - 29], r: 2.4, lines: [['roji', 'A pad and a gate. One of us stands, one of us walks.'], ['homama', 'Call me, and I will stand.']] });
 
@@ -199,10 +209,22 @@ export default {
     stone(7.3, Z - 43.0, 1.2, 2.6);
     const hers = L.plate({ at: [4.4, 1.75, Z - 41.6], r: 0.9, color: '#f3a7c4', label: 'Pad up the stone' });
     hers.assist = false; // up a stone the partner will not climb: one of you has to go up there
-    let open2 = false;
-    L.door({ at: [0, 0, Z - 44], size: [3.3, 2.1, 0.35], on: () => (open2 = open2 || !!hers.state.down), color: '#e7a0b8' });
-    L.sign({ at: [-2.6, 0, Z - 40.4], text: 'That pad is up a stone. Calling will not do. Tab swaps who you are.', facing: 0.4 });
-    L.beat({ at: [0, 0, Z - 40.6], r: 2.2, lines: [['roji', 'That pad is up on a stone. Calling will not get you up there.'], ['homama', 'Then press Tab and be me. I am the better climber.']] });
+    L.door({ at: [0, 0, Z - 44], size: [3.3, 2.1, 0.35], latch: true, on: () => !!hers.state.down, color: '#e7a0b8' });
+    // A phone has no Tab key: there the button is called Swap. When Homama is the one being played she
+    // climbs it herself, and in a room nobody can swap at all, so the sign and the two lines say what is true.
+    const swapKey = document.body.classList.contains('touch') ? 'Swap' : 'Tab';
+    const inRoom = !!L.host.net;
+    L.sign({ at: [-2.6, 0, Z - 40.4], text: inRoom ? 'That pad is up a stone. Calling will not do. One of you has to climb.' : `That pad is up a stone. Calling will not do. ${swapKey} swaps who you are.`, facing: 0.4 });
+    const asRoji = [['roji', 'That pad is up on a stone. Calling will not get you up there.'], ['homama', `Then press ${swapKey} and be me. I am the better climber.`]];
+    const asHomama = [['roji', 'That pad is up on a stone. I cannot get up there.'], ['homama', `Then I will climb it. And ${swapKey} makes you me, any time.`]];
+    const together = [['roji', 'That pad is up on a stone.'], ['homama', 'Leave it to me. I am the better climber.']];
+    const swapBeat = L.beat({ at: [0, 0, Z - 40.6], r: 2.2, lines: inRoom ? together : asRoji });
+    L.every(() => {
+      if (swapBeat.done) return;
+      const h = L.host;
+      // with the partner here on their own device there is no Swap: the two lines say so (duo, wave 5)
+      swapBeat.lines = h.net && h.net.live ? together : h.me && h.me.who === 'homama' ? asHomama : asRoji;
+    });
     A.keepsake(L, L.collect({ at: [7.3, 3.4, Z - 43.0] }), 'marble');
     L.checkpoint({ at: [0, 0, Z - 47.4], name: 'Through both gates' });
 
@@ -210,8 +232,13 @@ export default {
     fence(Z - 52.4, 0);
     const left = L.plate({ at: [-4.6, 0, Z - 49.8], r: 0.9, label: 'One each' });
     const right = L.plate({ at: [4.6, 0, Z - 49.8], r: 0.9, label: 'One each' });
-    let open3 = false;
-    L.door({ at: [0, 0, Z - 52.4], size: [3.3, 2.1, 0.35], on: () => (open3 = open3 || (!!left.state.down && !!right.state.down)), color: '#b98a58' });
+    const gate3 = L.door({ at: [0, 0, Z - 52.4], size: [3.3, 2.1, 0.35], latch: true, on: () => !!left.state.down && !!right.state.down, color: '#b98a58' });
+    // A gate that is up for good no longer needs anybody on its pad: with Call left on, the partner used to
+    // stand on the first pad for ever while the player walked on.
+    L.every(() => {
+      pad.assist = !gate1.state.l;
+      left.assist = right.assist = !gate3.state.l;
+    });
     L.sign({ at: [0, 0, Z - 50.6], text: 'Two pads. One each, both at once.' });
     L.beat({ at: [0, 0, Z - 48.6], r: 2.2, lines: [['homama', 'Two pads this time.'], ['roji', 'One each. On three.']] });
 

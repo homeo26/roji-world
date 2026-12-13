@@ -29,10 +29,13 @@ export function buildReflection(L) {
 }
 
 // one stone on the rim per chapter: the keepsake if it was found, an empty frame if it was missed
+// how high a stone stands on the rim: under the step a walker takes without jumping (0.28)
+export const STONE = 0.22;
+
 export function buildPedestal(L, found, i) {
   const g = new THREE.Group();
-  g.add(at(rbox(3.4, 1.1, 3.4, '#c8c0b2', 0.25), 0, 0.55, 0));
-  g.add(at(box(2.6, 0.2, 2.6, '#b2aa9c'), 0, 1.1, 0));
+  g.add(at(rbox(3.4, STONE, 3.4, '#c8c0b2', 0.08), 0, STONE / 2, 0));
+  g.add(at(box(2.9, 0.04, 2.9, '#b2aa9c'), 0, STONE, 0));
   colorBake(g);
   const hold = new THREE.Group();
   if (found) {
@@ -67,7 +70,7 @@ export function showPedestal(ped, laid, t) {
   if (!hold) return;
   hold.visible = laid;
   if (laid) {
-    hold.position.y = 1.2 + Math.sin(t * 1.6) * 0.06;
+    hold.position.y = 1.9 + Math.sin(t * 1.6) * 0.06; // over the head of whoever stands on the stone
     hold.rotation.y = t * 0.7;
   }
 }

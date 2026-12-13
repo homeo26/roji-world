@@ -448,6 +448,10 @@ export class Level {
   // A line from the level. Online, a line the owner's device says is shown on the other device too, so a
   // line said inside `if (L.owner)` is not lost on the guest.
   say(who, text, ms) {
+    // A rule that runs on both devices says its line on both, and the owner's copy of it is sent over as
+    // well: on the other screen the same line came up twice, up to two seconds apart (the seed ride's
+    // lines, a keepsake's). In a room, a line that is already up is not said again.
+    if (this.net && this.net.live && this.net.lineUp(who, text)) return;
     this.host.say(who, text, ms);
     if (this.owner && this.net && this.net.live) this.net.tell('say', [who, String(text).slice(0, 200), ms || 0]);
   }

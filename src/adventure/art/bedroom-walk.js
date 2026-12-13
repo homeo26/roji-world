@@ -260,6 +260,7 @@ export async function* bedroom(B, from = 0, asH = false) {
     await B.wait(1);
   }
   if (from <= 0) {
+    B.mark('@0');
   // ---- 1. the foot of the bed
   await read();
   await look(3);
@@ -275,6 +276,7 @@ export async function* bedroom(B, from = 0, asH = false) {
   B.mark('1 foothills');
   }
   if (from <= 0) {
+    B.mark('@0');
   // ---- 1b. the chair
   await B.go(17, -9.6);
   await read();
@@ -294,6 +296,7 @@ export async function* bedroom(B, from = 0, asH = false) {
   B.mark('1b the chair');
   }
   if (from <= 1) {
+    B.mark('@1');
   // ---- 2. the quilt ridges, and the earring in the fold
   await B.go(0, -16.6);
   await B.go(0, -18.2);
@@ -325,6 +328,7 @@ export async function* bedroom(B, from = 0, asH = false) {
   B.mark('2 ridges');
   }
   if (from <= 2) {
+    B.mark('@2');
   // ---- 3. the pillow trampoline
   await B.go(0, -37);
   await read();
@@ -344,6 +348,7 @@ export async function* bedroom(B, from = 0, asH = false) {
   B.mark('3 pillow trampoline');
   }
   if (from <= 3) {
+    B.mark('@3');
   // ---- 4. the headboard shelf, the books and the bed knob
   await look(3);
   await fold('f5', 0.4, -49);
@@ -361,6 +366,7 @@ export async function* bedroom(B, from = 0, asH = false) {
   B.mark('4 shelf and bed knob');
   }
   if (from <= 4) {
+    B.mark('@4');
   // ---- 4b. the ironing board
   await B.go(27, -57.8);
   await read();
@@ -410,6 +416,7 @@ export async function* bedroom(B, from = 0, asH = false) {
   B.mark('4c drying rack');
   }
   if (from <= 5) {
+    B.mark('@5');
   // ---- 5. the wardrobe door
   await look(4);
   await B.go(4.6, -78);
@@ -427,6 +434,7 @@ export async function* bedroom(B, from = 0, asH = false) {
   B.mark('5 wardrobe door');
   }
   if (from <= 6) {
+    B.mark('@6');
   // ---- 6. the shirt forest and the hanger monorail
   await B.go(0, -93);
   await read();
@@ -472,6 +480,7 @@ export async function* bedroom(B, from = 0, asH = false) {
   B.mark('6 shirt forest and monorail');
   }
   if (from <= 7) {
+    B.mark('@7');
   // ---- 7. the laundry basket: the sock bundle, three times
   await look(3);
   await fold('f13', 1.4, -131);
@@ -516,6 +525,7 @@ export async function* bedroom(B, from = 0, asH = false) {
   B.mark('7 sock bundle');
   }
   if (from <= 8) {
+    B.mark('@8');
   // ---- 8. the crib and the star mobile
   await B.together(30);
   await look(4);
@@ -588,6 +598,7 @@ export async function* bedroom(B, from = 0, asH = false) {
   B.mark('8a window seat');
   }
   if (from <= 9) {
+    B.mark('@9');
   // ---- 8b. the toy shelf
   await B.go(-18, -228.3);
   await read();
@@ -624,6 +635,7 @@ export async function* bedroom(B, from = 0, asH = false) {
   B.mark('8c pillow hills');
   }
   if (from <= 10) {
+    B.mark('@10');
   // ---- 9. under Roji's pillow
   await B.go(0, -245);
   await B.together(30);

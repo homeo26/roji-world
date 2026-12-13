@@ -13,7 +13,7 @@ const KEY = 'roji-arena-sidebyside-progress';
 
 // chapter id, what the shelf calls it, and the three keepsakes in it
 const ROWS = [
-  ['garden', 'The Garden', ['A seed packet', 'A lost trowel', 'A snail shell']],
+  ['garden', 'The Garden', ['A lost button', 'A blue marble', 'The cat\'s bell']],
   ['kitchen', 'The Kitchen', ['A sticky note', 'Two coffee beans', 'A foil heart']],
   ['study', 'The Study', ['A pressed flower', 'A paper crane', 'A memory stick']],
   ['bedroom', 'The Bedroom', ['An earring', 'A ticket stub', 'A knitted bootee']],
@@ -92,24 +92,40 @@ function token(id, i, got) {
 }
 
 // The shelf itself: a board per chapter with its three keepsakes, and the list beside it. x and z place it
-// on the study's back wall; it is only built once the story has been finished.
+// on the study's back wall. It is built once the story has been finished, and looked at again every time
+// the home is entered: the home is built once a visit to the game, so a story finished after that, or a
+// keepsake found on a second play, shows the next time they walk in rather than after a reload.
 export function keepsakeShelf(R, x = 11.4, z = 0) {
-  const p = keepsakeProgress();
-  if (!p.finished) return null;
   const add = (o) => (R.hang ? R.hang(o) : R.add(o));
-  const g = new THREE.Group();
-  for (const [row, [id, title, names]] of ROWS.entries()) {
-    const y = 1.98 - row * 0.19;
-    add(at(rbox(0.52, 0.016, 0.1, mat('#e2c29a', { rough: 0.75 }), 0.006), x, y, z + 0.17));
-    for (const [i, nm] of names.entries()) {
-      const got = !!(p.got[id] && p.got[id].has(i));
-      const o = token(id, i, got);
-      o.scale.setScalar(3); // big enough to tell apart from across the room
-      add(at(o, x - 0.16 + i * 0.16, y + 0.055, z + 0.18));
+  let made = [];
+  let tex = null;
+  let sig = '';
+  const show = () => {
+    const p = keepsakeProgress();
+    const now = p.finished ? ROWS.map(([id]) => [...(p.got[id] || [])].sort().join('')).join('|') : '';
+    if (now === sig) return;
+    sig = now;
+    for (const o of made) o.removeFromParent();
+    made = [];
+    tex?.dispose();
+    tex = null;
+    if (!p.finished) return;
+    const put = (o) => (made.push(o), add(o));
+    for (const [row, [id, , names]] of ROWS.entries()) {
+      const y = 1.98 - row * 0.19;
+      put(at(rbox(0.52, 0.016, 0.1, mat('#e2c29a', { rough: 0.75 }), 0.006), x, y, z + 0.17));
+      for (const i of names.keys()) {
+        const got = !!(p.got[id] && p.got[id].has(i));
+        const o = token(id, i, got);
+        o.scale.setScalar(3); // big enough to tell apart from across the room
+        put(at(o, x - 0.16 + i * 0.16, y + 0.055, z + 0.18));
+      }
     }
-  }
-  const tex = plate(p.n);
-  add(at(rbox(0.3, 0.46, 0.012, mat('#f4c24f', { metal: 0.3, rough: 0.4 }), 0.01), x + 0.42, 1.74, z + 0.13));
-  add(at(mesh(new THREE.PlaneGeometry(0.26, 0.4), umat('#ffffff', { rough: 0.85, map: tex }), { cast: false }), x + 0.42, 1.74, z + 0.142));
-  return g;
+    tex = plate(p.n);
+    put(at(rbox(0.3, 0.46, 0.012, mat('#f4c24f', { metal: 0.3, rough: 0.4 }), 0.01), x + 0.42, 1.74, z + 0.13));
+    put(at(mesh(new THREE.PlaneGeometry(0.26, 0.4), umat('#ffffff', { rough: 0.85, map: tex }), { cast: false }), x + 0.42, 1.74, z + 0.142));
+  };
+  show();
+  R.onEnter?.(show);
+  return { show };
 }

@@ -29,6 +29,7 @@ export const KINDS = {
   giraffes: { kind: 'score', unit: 'points' },
   parkgames: { kind: 'score', unit: 'points' },
   drawpad: { kind: 'free' },
+  sidebyside: { kind: 'coop', unit: 'stars', again: 'Play again' }, // a story the two finish together: no winner, no rematch
   patients: { kind: 'solo', owner: 'roji', doing: 'is treating patients' },
   coding: { kind: 'solo', owner: 'homama', doing: 'is shipping code' },
   drivinglesson: { kind: 'solo', owner: 'roji', doing: 'is having a driving lesson' },

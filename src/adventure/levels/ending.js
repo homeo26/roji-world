@@ -38,7 +38,7 @@ export default {
   tagline: 'Side by Side, the ending',
   finds: 'keepsakes',
   tools: { roji: 'penlight', homama: 'magnet' },
-  spawn: { roji: [-1.6, 8.9, 4 - 0], homama: [1.6, 8.9, 4] },
+  spawn: { roji: [-1.6, 8.9, 5.4], homama: [1.6, 8.9, 5.4] },
   sky: { sky: '#f7c79a', fog: [90, 300], sun: [-26, 10, 24], shadow: 26, intensity: 1.05 },
   camera: { back: 10.5, height: 7 },
 
@@ -66,12 +66,17 @@ export default {
     L.dress(fount.g);
     L.live(fount.water);
     round(0, -16, 23.4, 7.1, { see: true });
-    // the rim: a ring you walk, as one circle of colliders
-    for (let i = 0; i < 26; i++) {
-      const a = (i / 26) * Math.PI * 2;
-      round(Math.sin(a) * 21, -16 + Math.cos(a) * 21, 2.6, 8.9);
+    // the rim: a ring you walk, as one circle of colliders the width of the stone (19.6 to 22.4 from the
+    // middle). Fewer, bigger circles left notches a walker dropped through between two of them
+    for (let i = 0; i < 80; i++) {
+      const a = (i / 80) * Math.PI * 2;
+      round(Math.sin(a) * 21, -16 + Math.cos(a) * 21, 1.6, 8.9);
     }
-    L.checkpoint({ at: [0, 8.9, 4.4], name: 'The fountain rim' });
+    // the water is water: whoever steps in is back on the rim, not wading across the fountain
+    L.hazard({ at: [0, 7.1, -16], size: [39, 39], kind: 'none', round: true, below: 7.9 });
+    // off the front of the fountain there is no garden to land on: back to the flag instead of standing on the sky
+    L.hazard({ at: [0, 0, 6], size: [140, 56], kind: 'none', below: 6 });
+    L.checkpoint({ at: [0, 8.9, 5.4], name: 'The fountain rim' });
     L.beat({
       at: [0, 8.9, 3],
       r: 4,
@@ -89,7 +94,8 @@ export default {
     refl.position.set(0, 7.2, -16);
     L.add(L.live(refl));
 
-    // five pedestals round the rim, one per chapter: step on one and that keepsake is laid
+    // five low stones round the rim, one per chapter: step on one and that keepsake is laid. A stone is a
+    // step you walk onto (lower than a jump), solid, with its plate on top
     const pads = [];
     for (const [i, [id, place, line]] of CHAPTERS.entries()) {
       const a = -0.75 + i * 0.37;
@@ -98,10 +104,11 @@ export default {
       const ped = E.buildPedestal(L, found[id], i);
       ped.position.set(x, 8.9, z);
       L.dress(ped);
-      const plate = L.plate({ at: [x, 9, z], r: 1.9, needs: 1 });
+      solid(x - 1.7, x + 1.7, z - 1.7, z + 1.7, 8.9 + E.STONE);
+      const plate = L.plate({ at: [x, 8.9 + E.STONE, z], r: 1.3, needs: 1 });
       pads.push({ plate, i, id, place, line, ped, x, z });
     }
-    L.sign({ at: [0, 8.9, -1.6], text: 'Lay one keepsake on each stone', facing: Math.PI });
+    L.sign({ at: [-3.9, 8.9, 3.7], text: 'Lay one keepsake on each stone', facing: Math.PI }); // on the rim, between two stones
 
     // ============================================================ the garden bench, full size
     L.ground({ at: [0, 0.02, -60], size: [90, 80], color: '#86c06a' });

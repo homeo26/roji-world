@@ -118,6 +118,8 @@ export default {
     A.regroup(L);
     // A ride does not leave empty: the leaf, the down and the raft only move with somebody standing on them,
     // so a partner who starts fanning early cannot send the ride off without you
+    const byLabelLater = (t) => L.pieces.find((p) => p.label === t);
+    const roofLater = () => L.pieces.filter((p) => p.kind === 'sprout' || p.kind === 'thirsty').find((p) => Math.abs(p.pos.z + 131.2) < 0.6) || { state: { g: 1 } };
     const ridden = (p, r = 1.5) => {
       if (!p || !p.col) return true; // asked before the piece finished being built
       for (const a of L.actors) if (Math.abs(a.y - p.col.h) < 0.45 && Math.hypot(a.pos.x - p.col.x, a.pos.z - p.col.z) < r) return true;
@@ -178,6 +180,34 @@ export default {
     L.sprout({ at: [-0.1, 0, -38.1], grow: 0.6, r: 1.0, seconds: 2.8 });
     stone(0.9, -39.5, 0.85, 0.5);
     L.sprout({ at: [0.0, 0, -40.9], grow: 0.6, r: 1.0, seconds: 2.8 });
+
+    // Alone as Homama: the partner walks straight at a job, so a Call from the bank used to send Roji
+    // into the dew for the leaves out there, every two seconds, for as long as she stood and wondered.
+    // Out on the water a job is his only once he is in reach of it (on the leaf, on a stone); from the
+    // bank he says what the stretch wants instead: he is the one who rides, so be him for it.
+    {
+      const overWater = L.pieces.filter((p) => (p.kind === 'sprout' || p.kind === 'bounce') && ((p.pos.z < -15.4 && p.pos.z > -28.6) || (p.pos.z < -34.1 && p.pos.z > -42.3)));
+      const roji = L.actors.find((a) => a.who === 'roji');
+      const swapKey = document.body.classList.contains('touch') ? 'Swap' : 'Press Tab';
+      // [from z, to z, still to do, his line]: said once each, when she calls from there and it cannot help
+      const asks = [
+        [-16.4, -10.5, () => L.pieces.some((p) => p.kind === 'bounce' && p.pos.z > -29 && p.state.o < 1), `I ride the leaf and you fan. ${swapKey} and be me for the ride.`],
+        [-34.2, -30.8, () => overWater.some((p) => p.pos.z < -34.1 && p.state.g < 1), `Those leaves need my can out there. ${swapKey} and be me.`],
+        [-124.6, -120.4, () => byLabelLater('Blow the water aside') && roofLater().state.g < 1, `You blow, I run. ${swapKey} and be me for the run.`],
+      ];
+      const told = [false, false, false];
+      L.every(() => {
+        for (const p of overWater) p.assist = Math.hypot(roji.pos.x - p.pos.x, roji.pos.z - p.pos.z) < 2.6;
+        const host = L.host;
+        if (host.net || !host.called || host.playing !== 'homama') return;
+        const z = host.me.pos.z;
+        for (const [i, a] of asks.entries()) {
+          if (told[i] || z > a[1] || z < a[0] || !a[2]()) continue;
+          told[i] = true;
+          L.say('roji', a[3], 3200);
+        }
+      });
+    }
 
     // ================================================================ 2: the flower bed and the daisy
     // The brick border, the raised bed behind it, and the taller border at its far end
@@ -516,13 +546,16 @@ export default {
       soak.state.g = 1;
     };
     const dry = A.breeze(L, { pos: sponge.position, useRange: 7, decay: 3, label: 'Fan the sponge dry' });
+    // On the leaf, or hopping on it (the partner jumps up after a player who is above): somebody the lift is for
+    const onLeaf = (x) => x.y > pan.col.h - 0.3 && x.y < pan.col.h + 1.7 && Math.hypot(x.pos.x - pan.col.x, x.pos.z - pan.col.z) < 1.3;
+    const leafRider = () => L.actors.some(onLeaf);
     dry.blow = (L2, dt) => {
-      if (soak.state.g <= 0 || pan.ridden(L2)) return false;
+      if (soak.state.g <= 0 || leafRider()) return false;
       soak.state.g = Math.max(0, soak.state.g - dt / 2.4);
       dry.state.s = 1;
       return true;
     };
-    dry.done = () => soak.state.g <= 0 || pan.ridden(L);
+    dry.done = () => soak.state.g <= 0 || leafRider();
     dry.botDone = () => soak.state.g <= 0.03;
     L.every((L2, dt, t) => {
       if (L2.owner) pan.state.p += Math.max(-0.3 * dt, Math.min(0.3 * dt, soak.state.g - pan.state.p));
@@ -531,6 +564,11 @@ export default {
       sponge.scale.setScalar(1 + 0.14 * soak.state.g);
       ropes[0].scale.y = TOP - sponge.position.y - 0.45;
       ropes[1].scale.y = TOP - (0.35 + 2.85 * k) - 0.05;
+      // The partner, alone: she dries the sponge only while somebody still has to come up (she used to dry it
+      // again the moment both were on the bricks, and walk off them to do it), and he soaks it only for
+      // somebody standing on the leaf (he used to send the empty leaf up before she had stepped on).
+      dry.assist = L2.actors.some((x) => x.y < 2.5 && x.pos.z < -150 && x.pos.z > PZ - 1.2 && !onLeaf(x));
+      soak.assist = leafRider();
       // one of them left standing on the leaf below, the other up on the bricks: say what to do
       const low = L2.actors.find((x) => Math.abs(x.y - pan.col.h) < 0.3 && Math.hypot(x.pos.x - pan.col.x, x.pos.z - pan.col.z) < 1.3);
       const high = L2.actors.find((x) => x !== low && x.y > 3 && x.pos.z < PZ - 1 && x.pos.z > PZ - 3);

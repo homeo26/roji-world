@@ -105,9 +105,10 @@ thorns of a thorn bed, the leaves of a sprout pad, the vanes of a pinwheel).
 `PLANNED` that are not built yet (shown "Locked. Still being built"). So a chapter is on the screen the day
 its line is in `CHAPTERS`, and the ending is one more line (`id: 'ending'`) if it is a level of its own.
 
-- The first card is wide and is where one tap should go: `Continue:` the chapter under way (a finished
-  chapter being played again counts once it is past its first flag), else `Start:` the first chapter not
-  finished, else, with everything finished, `Play again:` the ending (or the last chapter).
+- The first card is wide and is where one tap should go: `Continue:` the chapter under way (the one
+  played last by its own time stamp; a chapter of the story that is not finished comes before a finished
+  one being played again, which counts once it is past its first flag), else `Start:` the first chapter
+  not finished, else, with everything finished, `Play again:` the ending (or the last chapter).
 - Each card says where it stands ("Flag 3 of 9", "Finished", "Finished. Playing again, flag 4 of 9"), what
   was found out of how many, and the time played. A chapter is open when the one before it is finished.
 - The line across the top: "3 of 7 chapters finished, 8 of 18 found, 14:09 played together", and "The whole
@@ -226,7 +227,21 @@ Everything goes through `ctx.save('progress', ...)`, which is `roji-arena-sideby
 localStorage. That key is a progress key by `src/online/profile.js`, so while the player is in a room the
 game's own save mirror puts it at `rooms/<CODE>/save/` and merges it back. Nothing new is needed in the
 database rules. The record is
-`{ chapters: { <id>: { cp, drops: [i], time, done } }, done: [<id>], last, at }`.
+`{ chapters: { <id>: { cp, fl: [cp], drops: [i], beats: [i], time, t0, of, cps, what, done, at } }, done: [<id>], last, at }`.
+
+It is read and written only through `tidy()` (`src/adventure/screen.js`), which gives any stored value
+that shape (an old version's record, half a record, something that is not JSON, a chapter this version
+does not know) and keeps it small for good: at most 64 finds and 160 lines a chapter, 16 chapters, no other
+keys. So do not add a key to the record without adding it to `tidyChapter`, and never one that grows with
+play (a list per visit, a log). The room's save merges two devices' records key by key: lists are joined,
+a plain number is the later device's. That is why the flag is also kept as a list of one (`fl`): the
+further flag survives. `persist()` joins what is in storage with what this copy knows, so a second tab or
+the other device never takes back a flag or a find. `node _reports/harden/savecheck.mjs <worktree>` checks
+all of this without a browser.
+
+If a write does not land (private browsing, a full storage), `src/arena/sidebyside.js` keeps the record
+in memory, tells the players once, and the chapter screen says it. A chapter that cannot be fetched shows
+a card with Try again and Back to town (`loadChapter` in `chapters.js` asks under a new address).
 
 ## Rules that move a character (online)
 
