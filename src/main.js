@@ -2131,6 +2131,7 @@ async function goFullscreen() {
   }
 }
 async function toggleFullscreen() {
+  if (ui.homeScreen) return ui.showHomeScreen(); // an iPhone: the whole screen comes from the home screen
   try {
     if (document.fullscreenElement) await document.exitFullscreen();
     else await goFullscreen();

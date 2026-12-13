@@ -102,7 +102,12 @@ export class UI {
     label('btn-wardrobe', 'shirt', 'Wardrobe', 'C').addEventListener('click', () => h.onWardrobe());
     label('btn-full', 'expand', 'Full screen', 'F').addEventListener('click', () => h.onFullscreen());
     this.canFullscreen = !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
-    if (!this.canFullscreen) $('btn-full').hidden = true;
+    // An iPhone has no full-screen call for a page. Opened from the home screen the game has the whole
+    // screen, so there the button shows how to put it there (and is not needed once it is)
+    const iphone = /iPhone|iPod/.test(navigator.userAgent);
+    const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
+    this.homeScreen = !this.canFullscreen && iphone && !standalone;
+    if (!this.canFullscreen && !this.homeScreen) $('btn-full').hidden = true;
     label('btn-journal', 'book', 'Journal', 'J').addEventListener('click', () => this.toggleJournal());
     label('btn-more', 'menu', 'Menu');
     $('btn-swap').addEventListener('click', () => h.onSwap());
@@ -117,7 +122,7 @@ export class UI {
     narrow.addEventListener('change', placeWardrobe);
 
     // How to play, in this device's words
-    this.help.innerHTML = helpHtml(this.touch, this.canFullscreen);
+    this.help.innerHTML = helpHtml(this.touch, this.canFullscreen || this.homeScreen);
     $('help-close').addEventListener('click', () => this.toggleHelp(false));
     this.help.addEventListener('click', (e) => e.target === this.help && this.toggleHelp(false)); // a tap beside it closes it
     // Starting over clears every stamp, so it asks once more before it does
@@ -631,6 +636,24 @@ export class UI {
     b.innerHTML = `<b>A</b><span>${esc(label || '')}</span>`;
     b.classList.toggle('idle', !label);
     b.setAttribute('aria-label', label ? `Action: ${label}` : 'Action');
+  }
+
+  // Full screen on an iPhone: the three steps that put the game on the home screen
+  showHomeScreen() {
+    if ($('a2hs')) return;
+    const el = document.createElement('div');
+    el.id = 'a2hs';
+    el.innerHTML = `<div role="dialog" aria-modal="true" aria-label="Full screen on iPhone">
+      <b>Full screen on iPhone</b>
+      <ol>
+        <li>Tap ${svgIcon('share', 18)} <b>Share</b> in Safari</li>
+        <li>Choose <b>Add to Home Screen</b></li>
+        <li>Open <b>Roji World</b> from its new icon</li>
+      </ol>
+      <p>It opens with no browser bars. Progress is kept apart there: to bring yours along, start a room in Play together here and join it from the new icon.</p>
+      <button type="button">Got it</button></div>`;
+    el.addEventListener('click', (e) => (e.target === el || e.target.closest('button')) && el.remove());
+    document.body.appendChild(el);
   }
 
   toast(html, ms = 3600) {
