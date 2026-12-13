@@ -131,6 +131,9 @@ export class Adventure {
       if (this.net?.there(a, cp.at[0], cp.at[2])) continue;
       a.pos.set(cp.at[0] + (i ? 0.9 : -0.9), 0, cp.at[2] + (i ? 0.3 : -0.3));
       a.y = a.ground = cp.at[1] || 0;
+      // At a flag past the start the two face up the level (-z), or the way the flag says (`at[3]`), so
+      // "a step behind the player" is the way they came and not over the edge ahead
+      if (cp.i > 0) a.yaw = Number.isFinite(cp.at[3]) ? cp.at[3] : Math.PI;
       a.vel.set(0, 0, 0);
       a.vy = 0;
       a.jumps = 0;
@@ -248,9 +251,23 @@ export class Adventure {
   // Playing alone: take over the other character. Online this is off (each device has its own).
   swap() {
     if (this.net && this.net.live) return;
+    // Swapped away and straight back (a thumb on the wrong button, in the air or on a ride): the partner
+    // goes on with what it was doing, and stays called if it was. A real swap still lets the job go.
+    const f = this.follower;
+    // Not when a tool was used in between: Swap, light the star yourself, Swap back is a real swap, and
+    // the partner starts afresh beside you instead of going back to a job from before
+    const back = this.swapWas && this.time - this.swapWas.t < 2.5 && this.swapWas.used === (this.me.presses || 0) ? this.swapWas : null;
+    this.swapWas = back ? null : { t: this.time, job: f.job, called: this.called, used: this.mate.presses || 0 };
     this.playing = OTHER[this.playing];
-    this.called = false;
-    this.follower.job = null; // the one who had a job is the one being played now
+    for (const a of this.actors) a.aim = null; // what the partner's tool was meant for (follower.js): not the player's
+    this.called = back ? back.called : false;
+    f.job = back && back.job && f.keeps(back.job) ? back.job : null; // the one who had a job is the one being played now
+    if (f.job) f.job.t = 0;
+    f.under = f.blocked = f.away = f.stuck = 0;
+    // The one just let go of takes no job by itself until the window for a Swap back has passed: in two
+    // frames as the partner he pulled himself off the boat to the brass spout, and the boat never left
+    // (swapped back: the partner of before picks its work up again at once, as if nothing had happened)
+    f.idle = back ? 2 : -1.4;
     this.refreshButtons();
     this.ctx.sound?.ui('pop');
     this.ctx.hud.message(`<span style="font-size:.5em">You are</span> ${NAME[this.playing]}`, 900);
@@ -259,7 +276,19 @@ export class Adventure {
   call() {
     this.called = !this.called;
     this.ctx.sound?.ui(this.called ? 'tick' : 'pop');
-    if (this.called && !(this.net && this.net.live)) this.follower.called();
+    if (!(this.net && this.net.live)) {
+      // On and straight off again, or off and straight on (pressed by mistake): the partner goes back to
+      // what it was doing, which may be just following
+      const f = this.follower;
+      const was = this.callWas && this.time - this.callWas.t < 2.5 ? this.callWas : null;
+      // (never a job that is done: Call pressed again a moment after a star lit asks for the next star)
+      const kept = was && was.job && f.keeps(was.job) ? was.job : null;
+      this.callWas = { t: this.time, job: f.job };
+      if (this.called) {
+        if (kept) f.job = kept;
+        else f.called();
+      } else if (was) f.job = kept;
+    }
     // Online there is nobody to send: the other player hears it and sees who called
     if (this.net && this.net.live && this.time - (this.calledAt || -9) > 1.5) {
       this.calledAt = this.time;
@@ -317,6 +346,8 @@ body.touch #sbs-say { bottom: 23%; font-size: .86rem; padding: 8px 13px; }
     this.beatCam = b.cam || null;
     this.beatAfter = b.after || null;
     this.beatLeft = b.cam ? b.lines.length * 2.1 + 0.6 : 0;
+    // Saved as said the moment it starts: a reload a few seconds later does not say the lines again
+    if (this.follower) this.persist();
   }
 
   beatStep(dt) {
@@ -456,9 +487,10 @@ body.touch #sbs-say { bottom: 23%; font-size: .86rem; padding: 8px 13px; }
     return this.mod.finds || (this.L.collects.some((c) => c.kind !== 'drop') ? 'keepsakes' : 'dewdrops');
   }
 
-  finishChapter() {
+  finishChapter(heard = false) {
     if (this.done) return;
     this.done = true;
+    if (!heard && this.net && this.net.live) this.net.tell('fin', Math.round(this.time * 100) / 100);
     const st = this.store.get() || {};
     const doneList = new Set(st.done || []);
     doneList.add(this.mod.id);
@@ -606,6 +638,13 @@ body.touch #sbs-say { bottom: 23%; font-size: .86rem; padding: 8px 13px; }
     const pressed = !!on && !a.toolOn;
     if (pressed) {
       a.presses = (a.presses || 0) + 1;
+      // where it was pressed: the other device replays a press it missed from here, not from where it
+      // draws this character by the time the news arrives (net.js)
+      const at = (a.pressAt ||= [0, 0, 0, 0]);
+      at[0] = a.pos.x;
+      at[1] = a.y;
+      at[2] = a.pos.z;
+      at[3] = a.yaw;
       a.tool.press?.(this.L, a);
     }
     const did = on && a.tool.use(this.L, a, dt, pressed);

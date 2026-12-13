@@ -159,6 +159,10 @@ For free:
   owner's number for `p` instead of stepping six times a second, unless the change is bigger than 0.3 (a
   reset), which is taken at once. The stock mover, puff and seesaw do. Never mark a flag, a count or a
   bit mask as smooth.
+- **The end is told.** The device that first sees the two on the exit tells the other, with its time: both
+  get the result card, with the same minutes on it. In a room the card has one line for the pair ("You did
+  it, side by side!") and its button reads Next chapter while there is one (`src/online/games.js`,
+  `story: true`).
 
 What a chapter must do:
 
@@ -192,12 +196,42 @@ What a chapter must do:
 | `L.moves(actor)` | does this device move that character? Alone: both. In a room: only your own. See "Rules that move a character" below |
 | `L.door({ latch: true })` | stays open once what opens it has been on; the latch is in its state |
 | `exit.assist = false` | an exit that is not open yet: the partner does not go and stand on it |
+| piece `covers(x, y, z)` | would feet at `y` there be sent back? The stock `hazard` has it; give it to a hazard of the chapter's own. The partner asks before every step |
+| `L.unsafe = (x, y, z) => bool` | the chapter's own pools and drop zones, asked the same way |
+| `L.zone(...)` | the partner asks the level's zones too: it does not step where feet at the ground's height would be sent back |
+| piece `fades()` (with a collider `col`) | seconds this step stays solid (glow paint, an echo step; `Infinity` when it stays): the partner does not step onto one with under a second and a half left, and leaves one for the player's spot |
+| piece `useHigh` | how far above or below it a tool still works: a tool job further up or down than that is no job for the partner from where it stands |
+| `actor.aim` | set by the partner code while it uses its tool: the piece its job is about. A tool that takes "the nearest thing" (the magnet) must take only this one when it is set |
+| checkpoint `at: [x, y, z, yaw]` | the way the two face when a reload puts them at this flag (up the level, `Math.PI`, when left out) |
 
 The follower, alone: it comes to a player from straight below as well as from far off; on its way to a job
 it cannot reach while the player is above it or far away, it gives the job up after about three seconds
 and comes; it hops over to a player who has stopped on safe ground after it was sent back to a
 flag twice in a row (a crossing it cannot time), never while the player is being carried by a piece, and
 it lets go of a job it has been walking at for three seconds without getting anywhere.
+
+It looks at the ground ahead (`covers`, `L.unsafe`, and a drop deeper than three metres): it jumps what a
+double jump clears, with a run-up or from standing when the gap is short, and stops at the edge of what it
+does not, where it is brought over two seconds after the player stands safe. Its follow spot (a step
+behind the player) moves to the player's side when the step behind is water or an edge, and stays on a
+piece that carries the two. A player who stands still on something above it for three and a half seconds
+gets the partner beside them. So a chapter should not count on the partner walking into water to cross,
+or on it staying below a player who waits on a ledge: give it a job (a plate, a lever, its tool) to keep
+it somewhere.
+
+What it takes as a job: only what its tool can do from the storey it stands on (`useHigh`), never a piece
+its tool reaches from nowhere (`range` under 0.3: chalk that only the mirror lights). Called with nothing
+to do beside the player, it takes the nearest job to itself, but it does not walk off to one that is far
+from the player (6.5 m) and on another storey (3 m up or down); a tool that reaches such a piece from where
+it stands is still used (the can on the cupboard). It walks the way it faces, so before a step that is
+water, a gap or an edge it turns on the spot.
+
+Swap and Call pressed by mistake: a Swap and a Swap back within two and a half seconds gives the partner
+its job and its Call back, unless the tool was used in between (Swap, light the star yourself, Swap back
+is a real swap: the partner starts afresh beside you); Call on and off within the same time gives it back
+the job it had. A job is only handed back if it is not done, not one the partner has just given up, and
+still in reach of its tool. The one just let go of by a Swap takes no job by itself for two and a half
+seconds.
 
 ## The tool interface
 
@@ -238,6 +272,9 @@ a plain number is the later device's. That is why the flag is also kept as a lis
 further flag survives. `persist()` joins what is in storage with what this copy knows, so a second tab or
 the other device never takes back a flag or a find. `node _reports/harden/savecheck.mjs <worktree>` checks
 all of this without a browser.
+
+A beat is saved as said when it starts (`runBeat`), a flag when it is touched, a find when it is picked up,
+and everything every ten seconds.
 
 If a write does not land (private browsing, a full storage), `src/arena/sidebyside.js` keeps the record
 in memory, tells the players once, and the chapter screen says it. A chapter that cannot be fetched shows

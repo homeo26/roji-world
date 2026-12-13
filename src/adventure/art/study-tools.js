@@ -235,6 +235,7 @@ export function echo(L, spec = {}) {
       return spec.want ? !!spec.want(p) : true;
     },
     done: () => !!p.state.o,
+    fades: () => (p.state.o && p.state.t < 1e8 ? p.state.t : Infinity), // seconds this step stays solid (the partner asks)
     get solid() {
       return p.state.o >= 1 && (!spec.cond || !!spec.cond(p));
     },

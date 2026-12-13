@@ -274,13 +274,27 @@ export function start(adv, { fast = true, from = 0, to = 99, asH = false, route 
       if (adv.playing === 'roji') return R.light(name, s, i);
       const p = B.named(name, i);
       if (!p) fail(`no piece called ${name}`);
+      // lit already with time to cross (her beam took it in with the one before): a player walks on
+      if (p.state.o && p.state.t >= 4) {
+        how.push(`lit already: ${name}${i ? ` ${i + 1}` : ''}`);
+        return p;
+      }
       // lit now: her beam is resting on it this frame (its five seconds are not running down)
       let prev = Infinity;
       let lit = false;
       const fresh = () => lit;
-      const end = adv.time + 3;
+      // can she light it from where she stands? (not from a floor below it, or out of her light's reach)
+      const can = () => Math.hypot(p.pos.x - adv.mate.pos.x, p.pos.z - adv.mate.pos.z) <= p.useRange && Math.abs(p.pos.y - adv.mate.y) <= p.useHigh;
+      let end = adv.time + 3;
+      let more = true;
       let next = 0;
-      while (adv.time < end) {
+      for (;;) {
+        if (adv.time >= end) {
+          // she is not where her light reaches it: a player waits for her to come up before taking over
+          if (!more || can()) break;
+          more = false;
+          end = adv.time + 6;
+        }
         const t = p.state.t || 0;
         lit = !!p.state.o && t > 0 && t >= prev;
         prev = t;

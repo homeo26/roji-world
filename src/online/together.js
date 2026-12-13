@@ -196,6 +196,7 @@ export class Together {
     let tries = 0;
     const again = setInterval(() => {
       if (++tries > 24 || !this.invites.has(inv.sid) || this.sess?.sid === inv.sid || !this.o.room) return clearInterval(again);
+      if (inv.joining) return; // Join was pressed and is waiting for the link
       if (this.live() && !this.o.ui.inv) {
         clearInterval(again);
         show();
@@ -206,6 +207,16 @@ export class Together {
   // Join (or watch) the other player's game
   async accept(inv) {
     const h = this.h;
+    // The invitation of a player who has just reloaded can be answered before this device is live with
+    // them again (they open the story within a second of being back): that is a moment, not "closed".
+    // Wait for the link instead of refusing the Join with the wrong words.
+    // (twelve seconds: as long as the card itself is put back for; the card stays away meanwhile)
+    if (!this.live() && this.o.room && this.invites.has(inv.sid)) {
+      inv.joining = true;
+      this.o.toast(`Joining ${esc(this.o.name())}...`, 2600);
+      for (let i = 0; i < 120 && !this.live() && this.o.room && this.invites.has(inv.sid); i++) await sleep(100);
+      inv.joining = false;
+    }
     if (!this.live() || !this.invites.has(inv.sid)) return this.o.toast(`${esc(this.o.name())} already closed ${esc(inv.title)}.`, 2400);
     this.invites.delete(inv.sid);
     if (inv.mode === 'watch') {
@@ -767,7 +778,7 @@ class Session {
   }
 
   againLabel() {
-    return this.T.live() && this.mode !== 'watch' && this.K.kind !== 'solo' && (this.pState === 'play' || this.pState === 'done') ? this.K.again || 'Rematch' : null;
+    return this.T.live() && this.mode !== 'watch' && this.K.kind !== 'solo' && (this.pState === 'play' || this.pState === 'done') ? (this.K.story && this.myRes?.next && this.K.next) || this.K.again || 'Rematch' : null;
   }
 
   // The game closed on this device. quietly: a rematch replaces it (the other gets a new invitation instead)
@@ -929,7 +940,10 @@ class GameUi {
     const cmp = gone ? { text: `${names.them} ${s.pState === 'away' ? 'lost the connection' : 'left the game'}`, who: null } : compare(s.K, s.myRes, s.pRes, names);
     const theirs = s.pRes ? esc(measure(s.pRes, s.K)) : gone ? 'Left the game' : `<i>${this.status(s) || 'Playing'}</i>`;
     const row = (id, label, text, win) => `<div class="ol-vs-p${win ? ' win' : ''}"><span class="ol-av">${avatar(L[id], 34)}</span> <b>${esc(label)}</b> <span>${text}</span></div>`;
-    const html = `${cmp.text ? `<div class="ol-vs-b ${cmp.who || ''}">${esc(cmp.text)}</div>` : `<div class="ol-vs-b wait">${s.pState === 'play' ? `${esc(names.them)} is still playing...` : ''}</div>`}<div class="ol-vs-rows">${row(me, names.me, esc(measure(s.myRes, s.K)), cmp.who === 'me')}${row(rid, names.them, theirs, cmp.who === 'them')}</div>`;
+    // A story the two finished together: one line for the pair, not a result each
+    const pair = s.K.story && s.pRes && !s.pRes.quit ? `<div class="ol-vs-p win pair"><span class="ol-av">${avatar(L[me], 34)}</span><span class="ol-av">${avatar(L[rid], 34)}</span> <b>${esc(names.me)} and ${esc(names.them)}</b> <span>${esc(measure(s.myRes, s.K))}</span></div>` : null;
+    const html0 = `${cmp.text ? `<div class="ol-vs-b ${cmp.who || ''}">${esc(cmp.text)}</div>` : `<div class="ol-vs-b wait">${s.pState === 'play' ? `${esc(names.them)} is still playing...` : ''}</div>`}<div class="ol-vs-rows">${row(me, names.me, esc(measure(s.myRes, s.K)), cmp.who === 'me')}${row(rid, names.them, theirs, cmp.who === 'them')}</div>`;
+    const html = pair ? `<div class="ol-vs-b both">${esc(cmp.text)}</div><div class="ol-vs-rows">${pair}</div>` : html0;
     if (box.dataset.k !== html) {
       box.innerHTML = html;
       box.dataset.k = html;

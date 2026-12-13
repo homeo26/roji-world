@@ -655,6 +655,13 @@ export function hazard(L, { at = [0, 0, 0], size = [2, 2], kind = 'thorn', path 
       p.state.p = 0;
       p.state.dir = 1;
     },
+    // Would somebody standing at (x, z) with their feet at y be sent back? The follower asks before it steps.
+    covers(x, y, z) {
+      if (path || (dry && dry(L))) return false;
+      if (below !== null ? y > below : Math.abs(y - g.position.y) > 1) return false;
+      if (round) return Math.hypot(x - g.position.x, z - g.position.z) <= size[0] / 2;
+      return Math.abs(x - g.position.x) <= size[0] / 2 && Math.abs(z - g.position.z) <= size[1] / 2;
+    },
     update(L2, dt) {
       if (path) {
         if (L2.owner) {

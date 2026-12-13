@@ -599,6 +599,7 @@ export default {
     filmMesh.userData.live = true;
     L.add(filmMesh);
     const film = snap(A.thirsty(L, { pos: new THREE.Vector3(WX, 3.2, WZ), seconds: 2.4, label: 'Wet the bubble wand', show: (k) => filmMesh.scale.setScalar(Math.max(0.001, k)) }));
+    film.below = 1.8; // the can does nothing from the ground beside the bricks: the partner comes up instead of waiting there
     const SPOTS = [[0, 2.7, -161.3], [0.9, 2.15, -163.7], [0, 1.7, -166.1]]; // where each bubble hangs: its top
     const KEYS = ['a', 'b', 'c'];
     const LIFE = 9;
@@ -634,7 +635,8 @@ export default {
           if (BUB[k] <= 0) continue;
           BUB[k] = Math.max(0, BUB[k] - dt);
           // stood on, it has a moment left
-          if (BUB[k] < LIFE - FLY) for (const x of L2.actors) if (Math.abs(x.y - SPOTS[i][1]) < 0.3 && Math.hypot(x.pos.x - SPOTS[i][0], x.pos.z - SPOTS[i][2]) < 1.05) BUB[k] = Math.min(BUB[k], 1.3);
+          // (the computer partner gets a second more: it turns and lines up before it jumps)
+          if (BUB[k] < LIFE - FLY) for (const x of L2.actors) if (Math.abs(x.y - SPOTS[i][1]) < 0.3 && Math.hypot(x.pos.x - SPOTS[i][0], x.pos.z - SPOTS[i][2]) < 1.05) BUB[k] = Math.min(BUB[k], L2.host.net && L2.host.net.live ? 1.3 : x === L2.host.mate ? 2.3 : 1.3);
         }
         if (wet && puff.state.s > 0.5 && nextBub <= 0) {
           const i = KEYS.findIndex((k) => BUB[k] <= 0);
@@ -763,12 +765,17 @@ export default {
     const root = new THREE.Vector3(-4.2, 0, -227);
     const bloom = A.thirsty(L, { pos: root, seconds: 3.5, label: 'Water the dandelion', show: (k) => clock.scale.setScalar(0.3 + 0.7 * k) });
     const loose = A.breeze(L, { pos: new THREE.Vector3(-3.4, 0, -226.2), useRange: 4.5, decay: 0.2, label: 'Blow the seed loose', rate: 0.6 });
+    // Once the seed is loose there is nothing left to blow: the partner used to stand here fanning for good
+    // (a breeze is never "finished") while the player waited on the seed, a step short of the 7 m at which
+    // it lets a job go, and only a Swap got it aboard
+    loose.done = () => seed.state.p > 0.001 || bloom.state.g < 1;
     // the launch stone and the seed they ride
     stone(1.6, -229.4, 1.2, 0.5);
     stone(0, -232.6, 2.6, 1.0);
     const WAY = [[-4.2, 8.2, -227], [0, 1.05, -232.6], [-1, 4.6, -238], [-3.5, 6.2, -244], [-7.5, 5.4, -252], [-9.5, 3.9, -261], [-8, 4.6, -269], [-4, 5.6, -276], [0, 4.6, -280.6], [0, 3.4, -282.2]];
     const seed = L.mover({ path: WAY, size: [2.9, 0.3, 2.9], speed: 0.0001, drive: () => 0 });
     A.skin(L, seed, A.seedGeo(), { y: 0.15 });
+    seed.together = true; // the partner rides it beside the player and hops back on if it comes off
     const DOCK = 1 / (WAY.length - 1);
     const ride = { p: 0, freed: false, said: 0 };
     const aboard = (a) => Math.abs(a.y - seed.col.h) < 0.45 && Math.hypot(a.pos.x - seed.col.x, a.pos.z - seed.col.z) < 1.7;
@@ -798,7 +805,7 @@ export default {
         if (!ride.freed) ride.p = 0;
         else if (ride.p < DOCK) ride.p = Math.min(DOCK, ride.p + (dt / 4.5) * DOCK);
         else if (ride.p >= 1) ride.p = 1;
-        else if (both) ride.p = Math.min(1, ride.p + (dt / 72) * (1 - DOCK));
+        else if (both) ride.p = Math.min(1, ride.p + (dt / 82) * (1 - DOCK)); // 82 s over the fountain: with a partner who no longer falls, the chapter as Homama measured 7:55 at 72
         else if (ride.p > DOCK) ride.p = Math.max(DOCK, ride.p - (dt / 9) * (1 - DOCK));
         seed.state.p = ride.p;
       }

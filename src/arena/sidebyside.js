@@ -13,12 +13,14 @@ import { Net, keep } from '../adventure/net.js';
 import { CHAPTERS, chapterById, nextChapter, loadChapter, chapterReachable } from '../adventure/chapters.js';
 import { chapterScreen, clock, tidy, readRecord } from '../adventure/screen.js';
 import { choose } from '../engine/choose.js';
+import { activeRoom } from '../online/profile.js';
 
 const NAME = { roji: 'Roji', homama: 'Homama' };
 
 // The record when this device cannot save (private browsing, a full or blocked storage): the story goes
 // on from it until the game is closed, and the chapter screen says so
 let unsaved = null;
+let roomTried = false; // the wait for a room that is still being entered happens once a page
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export default {
@@ -32,6 +34,31 @@ export default {
   goal: 'Each of you has a tool the other does not. Finish a chapter and find its three keepsakes',
 
   async start(ctx) {
+    // A page that was in a room is back in it about half a second after the game is (a reload, a phone
+    // that restores the tab). Opened before that, the story used to start alone and never join, while
+    // the other player waited in the room. It waits for the room (four seconds at most, once a page) and
+    // then opens in it, the way Play again does.
+    if (!ctx.online.inRoom && !roomTried && activeRoom()) {
+      roomTried = true;
+      const A = window.__roji?.arena;
+      const cur = A?.current;
+      const ready = () => {
+        const T = A?.together;
+        return !!(T && T.o.room && (T.live() || (T.o.otherHere && !T.o.liveWaits)));
+      };
+      let inAt = 0;
+      for (let t = 0; A && cur && !ready() && t < 4000; t += 100) {
+        // in the room and nobody else has shown up within a second and a half: alone it is
+        if (A.together?.o.room && (inAt ||= t + 1) && t - inAt > 1500) break;
+        if (t === 300) ctx.hud.message(`<span style="font-size:.42em">Opening room ${activeRoom()}...</span>`, 3800);
+        await sleep(100);
+        if (A.current !== cur || cur.ctx !== ctx) return { update() {} }; // closed meanwhile
+      }
+      if (A && cur && A.current === cur && ready()) {
+        A.again(true); // a session in the room, and the story starts again in it
+        return { update() {} };
+      }
+    }
     // The record goes through tidy() both ways (src/adventure/screen.js), so whatever is in storage reads
     // as a record and nothing in it can grow. A write is read back: if it did not land, the record is
     // kept here and the players are told once.
@@ -201,7 +228,8 @@ export default {
           const all = chapterScreen(rec);
           ctx.finish({
             win: true,
-            team: true, // in a room the card says "You won together!", not who won
+            team: true, // in a room the card has one line for the pair, not who won
+            next: !!after, // the button then reads Next chapter
             stars,
             title: `${chapter.title} - together`,
             text: `${none ? `Finished in ${clock(result.time)}.` : `${result.drops} of ${total} ${adv.findName} found, in ${clock(result.time)}.`}${after ? ` Next: ${after.title}.` : all.finished ? ` ${all.text}` : ' That is every chapter built so far.'}`,
@@ -209,6 +237,13 @@ export default {
             // a best of its own for each chapter: the card of one chapter never shows another's count
             best: none ? { key: chapter.id, value: 1, text: 'Finished' } : { key: chapter.id, value: result.drops, text: `${result.drops} of ${total} ${adv.findName}` },
           });
+          // Alone as well, the button goes on with the story when there is more of it (the card's own
+          // label comes back for the next game: the host reads it from data-label)
+          const btn = document.querySelector('#arena [data-r="again"]');
+          if (btn && after && !ctx.online.inRoom) {
+            if (!btn.dataset.label) btn.dataset.label = btn.textContent;
+            btn.textContent = 'Next chapter';
+          }
         }
       },
       dispose() {

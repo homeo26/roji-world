@@ -29,7 +29,7 @@ export const KINDS = {
   giraffes: { kind: 'score', unit: 'points' },
   parkgames: { kind: 'score', unit: 'points' },
   drawpad: { kind: 'free' },
-  sidebyside: { kind: 'coop', unit: 'stars', again: 'Play again' }, // a story the two finish together: no winner, no rematch
+  sidebyside: { kind: 'coop', unit: 'stars', story: true, again: 'Play again', next: 'Next chapter' }, // a story the two finish together: no winner, no rematch, one line for the pair
   patients: { kind: 'solo', owner: 'roji', doing: 'is treating patients' },
   coding: { kind: 'solo', owner: 'homama', doing: 'is shipping code' },
   drivinglesson: { kind: 'solo', owner: 'roji', doing: 'is having a driving lesson' },
@@ -50,6 +50,7 @@ export function cleanResult(r = {}) {
   const out = {};
   if (r.quit) out.quit = true;
   if (r.team === true) out.team = true; // both on one team: one shared result
+  if (r.next === true) out.next = true; // a story with a chapter after this one
   if (r.win === true || r.win === false || r.win === null) out.win = r.win;
   for (const k of ['score', 'opp', 'time', 'place', 'stars', 'of']) {
     const v = num(r[k]);
@@ -106,6 +107,7 @@ export function compare(K, mine, theirs, names) {
   if (mine.quit && theirs.quit) return { text: '', who: null };
   if (theirs.quit) return { text: `${names.them} left the game`, who: 'me' };
   if (mine.quit) return { text: `${names.me} left the game`, who: 'them' };
+  if (K.story) return { text: 'You did it, side by side!', who: 'both' }; // a story has no winner and no score to add up
   if (mine.team && theirs.team) return { text: mine.win === true ? 'You won together!' : mine.win === null ? 'A draw, together!' : 'Well played, team!', who: 'both' };
   if (K.kind === 'coop') {
     const a = mine.score ?? mine.stars;

@@ -169,6 +169,15 @@ export class Net {
         if (Number.isFinite(t) && t > host.time + 0.25 && t - host.time < 900) host.time = t + 0.1;
       }),
     );
+    // The other device saw the two reach the end: this one ends too, with the same time on its card
+    this.offs.push(
+      this.on.on('fin', (t) => {
+        if (host.done) return;
+        // their time, also when this clock is a moment ahead: the two cards say the same minutes and seconds
+        if (Number.isFinite(t) && (Math.abs(t - host.time) < 3 || (t > host.time && t - host.time < 900))) host.time = t;
+        host.finishChapter(true);
+      }),
+    );
     this.offs.push(
       this.on.on('cp', (i) => {
         const c2 = L.checkpoints[i];
@@ -325,7 +334,7 @@ export class Net {
       // The other screen then draws this character on its own copy of that platform, so nobody is seen
       // trailing behind their ride by the delay of the room.
       const c = this.rideOf(a);
-      const s = (this.out ||= { x: 0, y: 0, z: 0, w: 0, s: 0, t: 0, h: 0, n: '', c: '', rx: 0, ry: 0, rz: 0, at: 0 });
+      const s = (this.out ||= { x: 0, y: 0, z: 0, w: 0, s: 0, t: 0, h: 0, n: '', m: '', c: '', rx: 0, ry: 0, rz: 0, at: 0 });
       s.x = R2(a.pos.x);
       s.y = R2(a.y);
       s.z = R2(a.pos.z);
@@ -334,6 +343,13 @@ export class Net {
       s.t = a.toolOn ? 1 : 0;
       s.h = a.holding ? 1 : 0;
       s.n = `p${a.presses || 0}`; // how often the tool button has gone down (a word, so it is not blended)
+      // ... and where the last press was made (a word too, written again only when there is a new press)
+      if (this.pressN !== (a.presses || 0)) {
+        this.pressN = a.presses || 0;
+        const q = a.pressAt;
+        this.pressWord = q ? `m${R2(q[0])},${R2(q[1])},${R2(q[2])},${R2(q[3])}` : '';
+      }
+      s.m = this.pressWord || '';
       s.c = c ? `c${c.sid}` : '';
       s.rx = c ? R2(a.pos.x - c.x) : 0;
       s.ry = c ? R2(a.y - c.h) : 0;
@@ -414,7 +430,11 @@ export class Net {
     const ids = [];
     for (const p of this.L.pieces) {
       if (!('tool' in p) || ids.length >= 12) continue;
-      if (Math.hypot(p.pos.x - a.pos.x, p.pos.z - a.pos.z) < Math.min(reach, (p.useRange || reach) + 2.5)) ids.push(p.id);
+      const r = Math.min(reach, (p.useRange || reach) + 2.5);
+      // in reach of where they stand, or of where they last pressed: a line that carried them off the
+      // moment they shot it is asked about too
+      const q = a.pressAt;
+      if (Math.hypot(p.pos.x - a.pos.x, p.pos.z - a.pos.z) < r || (q && Math.hypot(p.pos.x - q[0], p.pos.z - q[2]) < r)) ids.push(p.id);
     }
     // ... and about any piece this copy has changed on its own since the owner last spoke of it (a toggle
     // played twice, a recorded ghost): not the numbers that glide, and not more than a few at a time
@@ -510,10 +530,34 @@ export class Net {
     if (Number.isFinite(n)) {
       if (this.seenN === undefined || n < this.seenN) this.seenN = n;
       let missed = Math.min(4, n - this.seenN) - (on && !a.toolOn ? 1 : 0); // this frame's own press counts for one
+      const fresh = n > this.seenN;
       this.seenN = n;
+      // A new press is played from where their device says it was made. This screen draws them a little
+      // late, and a busy device much later: by then they have left the peg on the line they just shot, and
+      // a press replayed from where they are drawn found nothing in reach (the line was strung on their
+      // screen only, and the two could not go on).
+      let back = null;
+      if (fresh && typeof v.m === 'string' && v.m.length > 1) {
+        const m = v.m.slice(1).split(',').map(Number);
+        if (m.length === 4 && m.every(Number.isFinite) && Math.hypot(m[0] - a.pos.x, m[2] - a.pos.z) + Math.abs(m[1] - a.y) > 0.25 && Math.hypot(m[0] - a.pos.x, m[2] - a.pos.z) < 60) {
+          back = [a.pos.x, a.y, a.pos.z, a.yaw];
+          a.pos.x = m[0];
+          a.y = a.ground = m[1];
+          a.pos.z = m[2];
+          a.yaw = m[3];
+        }
+      }
       while (missed-- > 0) {
         a.toolOn = false;
         this.host.useTool(a, 0, true);
+      }
+      if (back) {
+        // this frame's own press too, from the same place; the button then stays as they hold it
+        if (on && !a.toolOn) this.host.useTool(a, 0, true);
+        a.pos.x = back[0];
+        a.y = a.ground = back[1];
+        a.pos.z = back[2];
+        a.yaw = back[3];
       }
     }
     this.host.useTool(a, dt, on);

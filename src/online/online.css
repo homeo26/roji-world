@@ -701,6 +701,15 @@ body.choosing .ol-gstrip {
   background: #fff1c2;
   box-shadow: inset 0 0 0 2px #ffd166;
 }
+/* a story the two finished together: one line for the pair, across the card */
+.ol-vs-p.pair {
+  grid-column: 1 / -1;
+  grid-template-columns: auto auto 1fr auto;
+  align-items: center;
+  justify-items: start;
+  gap: 8px;
+  padding: 8px 12px;
+}
 .ol-vs-p .ol-av .avatar {
   width: 34px;
   height: 34px;

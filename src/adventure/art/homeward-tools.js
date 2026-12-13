@@ -108,6 +108,7 @@ export const magnet = {
     let bestD = Infinity;
     for (const p of L.pieces) {
       if (p.kind !== 'metal' || !p.tool || p.state.c > 0 || p.state.f > 0) continue;
+      if (actor.aim && actor.aim.kind === 'metal' && p !== actor.aim) continue; // the partner pulls what it came for
       const d = Math.hypot(p.pos.x - actor.pos.x, p.pos.z - actor.pos.z);
       if (d > p.useRange || Math.abs(p.pos.y - actor.y) > p.useHigh) continue;
       if (p.ready && !p.ready(actor)) continue; // nearer metal that cannot be pulled from here does not steal the pull
@@ -221,6 +222,7 @@ export function glow(L, spec = {}) {
       return p.state.o >= 1;
     },
     done: () => p.state.o >= 1 && p.state.t > 1.6,
+    fades: () => (p.state.o && p.state.t < 1e8 ? p.state.t : Infinity), // seconds this paint stays solid (the partner asks)
     reset() {
       const was = p.state.o;
       p.state.o = 0;
