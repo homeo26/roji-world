@@ -166,10 +166,12 @@ export function makeGarden() {
       const s = new THREE.Vector3();
       const c = new THREE.Color();
       const r = rng(7);
-      const make = (geo, material, items, fn) => {
+      // cast: a stem 2.4 cm wide and a daisy's 5 cm centre are under one texel of the shadow map (4.5 cm on a
+      // laptop, 9 cm on a phone) and leave no shadow to see; they were 11,000 triangles of the shadow pass
+      const make = (geo, material, items, fn, cast = true) => {
         if (!items.length) return;
         const im = new THREE.InstancedMesh(geo, material, items.length);
-        im.castShadow = true;
+        im.castShadow = cast;
         im.receiveShadow = true;
         items.forEach((it, i) => {
           fn(it, i);
@@ -186,13 +188,13 @@ export function makeGarden() {
         e.set((r() - 0.5) * 0.25, 0, (r() - 0.5) * 0.25);
         m4.compose(v.set(f.x, f.y, f.z), q.setFromEuler(e), s.set(1, f.h, 1));
         f.top = new THREE.Vector3(0, f.h, 0).applyQuaternion(q).add(v);
-      });
+      }, false);
       const kinds = {
         tulip: new THREE.LatheGeometry([[0.0, 0], [0.04, 0.005], [0.06, 0.04], [0.058, 0.08], [0.045, 0.1]].map(([a, b]) => new THREE.Vector2(a, b)), 7),
         daisy: (() => {
           const ps = [];
           for (let k = 0; k < 6; k++) {
-            const p = new THREE.SphereGeometry(0.035, 6, 4);
+            const p = new THREE.SphereGeometry(0.035, 5, 3); // a petal is 4 cm wide: 20 triangles read as 36 did
             p.scale(1, 0.25, 0.55);
             p.translate(0.045, 0, 0);
             p.rotateY((k / 6) * Math.PI * 2);
@@ -200,7 +202,7 @@ export function makeGarden() {
           }
           return mergeGeometries(ps.map((g) => g.toNonIndexed()));
         })(),
-        pom: new THREE.IcosahedronGeometry(0.06, 1),
+        pom: new THREE.SphereGeometry(0.06, 6, 4), // 36 triangles for 80, still round
         rose: new THREE.DodecahedronGeometry(0.055, 0),
       };
       for (const [kind, geo] of Object.entries(kinds)) {
@@ -213,11 +215,12 @@ export function makeGarden() {
       const daisies = list.filter((f) => f.kind === 'daisy').map((f) => ({ ...f, color: '#ffc93c' }));
       make(new THREE.SphereGeometry(0.025, 6, 5), white, daisies, (f) => {
         m4.compose(v.copy(f.top).setY(f.top.y + 0.008), q.identity(), s.set(1, 0.6, 1));
-      });
-      make(new THREE.SphereGeometry(0.06, 6, 4).scale(1, 0.3, 2.1), mat(LEAF2, { rough: 0.8 }), leaves, (l) => {
+      }, false);
+      // (a leaf lies on the bed: its shadow is under itself, so it casts none)
+      make(new THREE.SphereGeometry(0.06, 5, 3).scale(1, 0.3, 2.1), mat(LEAF2, { rough: 0.8 }), leaves, (l) => {
         e.set(l.rx, l.ry, 0);
         m4.compose(v.set(l.x, l.y, l.z), q.setFromEuler(e), s.setScalar(l.s));
-      });
+      }, false);
       return out;
     },
   };
@@ -728,7 +731,7 @@ export function buildExterior(ctx) {
   const garage = buildGarage({ add, dynamic, colliders, hotspots, garden, api, shingles, peachBoards, glassA });
 
   for (const f of garden.build()) add(f);
-  dynamic.push(...colorBake(g, dynamic));
+  dynamic.push(...colorBake(g, dynamic).map((m) => ((m.userData.still = true), m)));
 
   // ---------------------------------------------------------------- colliders and hotspots
   colliders.push(

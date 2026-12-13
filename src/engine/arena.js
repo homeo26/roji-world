@@ -4,6 +4,7 @@ import { Kid } from '../kid.js';
 import { Effects } from '../fx.js';
 import { Car } from '../car.js';
 import { ARENAS } from './manifest.js';
+import { Merger } from '../adventure/merge.js';
 import { choose, closeChoices } from './choose.js';
 import { readBest, saveBest, saveOwn } from '../ui/records.js';
 
@@ -487,6 +488,11 @@ export class ArenaHost {
       return;
     }
     c.game = game;
+    // A game that says `still: true` has its scenery merged: what stands still in its scene and shares a
+    // look becomes one draw call per stretch, and anything the game later moves, hides, reshapes or takes
+    // out is an ordinary object again within four frames (adventure/merge.js)
+    c.merger = (c.mod.still || globalThis.__arenaAllMerge) && c.id !== 'sidebyside' && !globalThis.__arenaNoMerge ? new Merger(scene, { keep: true }) : null;
+    c.mframes = 0;
     c.starting = false;
     c.sess?.started();
   }
@@ -729,6 +735,8 @@ export class ArenaHost {
       }
     });
     for (const k of ['background', 'environment']) if (c.scene?.[k]?.isTexture) c.scene[k].dispose();
+    c.merger?.dispose();
+    c.merger = null;
     c.scene = null;
     c.game = null;
   }
@@ -817,6 +825,13 @@ export class ArenaHost {
       return;
     }
     if (this.current !== c || !c.game) return;
+    if (c.merger && !c.gate) {
+      const f = ++c.mframes;
+      const at = globalThis.__arenaMergeAt || 40; // frames after the start at which it merges (a test at one frame a second sets it lower)
+      if (f === 2) c.merger.prepare();
+      else if (f === at) c.merger.seal();
+      else if (f > at) c.merger.step();
+    }
     c.fx.update(dt, t);
     const shift = c.viewShift || 0;
     if (shift || c.viewShiftNow) {

@@ -65,6 +65,7 @@ const isOpen = (c, i, who) => who === 'homama' || i === 0 || c.done[i - 1] || c.
 
 export default {
   id: 'drivinglesson',
+  still: true, // the host merges the scenery that stands still (engine/arena.js)
   title: 'Driving Lesson',
   tagline: "Abu Sanad's course of eight lessons",
   how: "Follow Abu Sanad's lesson: drive gently, stop at the lines, park in the bay.",

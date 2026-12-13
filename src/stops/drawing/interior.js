@@ -859,7 +859,7 @@ export default {
     R.showPortraits();
 
     // Plain-coloured static furniture becomes a few vertex-coloured meshes
-    dynamic.push(...M.colorBake(g, dynamic));
+    dynamic.push(...M.colorBake(g, dynamic).map((m) => ((m.userData.still = true), m)));
 
     let night = -1;
     return {

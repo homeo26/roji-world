@@ -40,6 +40,7 @@ const UNLOCKS = [
 
 export default {
   id: 'fishing',
+  still: true, // the host merges the scenery that stands still (engine/arena.js)
   title: 'Harbour Fishing',
   tagline: 'Cast, reel and fill your fish book',
   how: 'Three goals on every trip. Cast, wait for the float to dip, then reel the fish in.',

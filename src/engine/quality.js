@@ -8,12 +8,22 @@ import * as THREE from 'three';
 //   that is also three times the usual frame is a hitch (loading, a tab coming back): the window is dropped
 //   and nothing is judged for 1.5 s. Nothing
 //   is judged while the tab is hidden, while no 3D picture is drawn, or in the first seconds of a new place.
-// - Slow is an average over 20 ms (under 50 a second). Two slow windows in a row start a step down.
+// - The aim is the screen's own rate. Frames cannot come faster than the screen shows them, so the shortest
+//   frame time that keeps coming back (the fastest fifth of the last 120 frames, within 6% of a known rate,
+//   seen twice running) is the screen's: 60, 120, 144... The fastest one seen is the screen; until one is
+//   seen, or when frames only ever come at 30, the aim is 60.
+// - Slow is an average more than 10% over the aim's frame time (under 54.5 a second on a 60 Hz screen, under
+//   109 on a 120 Hz one; it was a fixed 20 ms). Two slow windows in a row start a step down.
+// - A screen faster than 60 Hz is chased with the steps nobody sees only (the resolution down to 85%, never
+//   the shadow maps; down to 78% on a screen of two or more dots per CSS pixel), as long as the game still holds 60. If those do not reach the screen's rate, the level
+//   goes back and the rate it does hold becomes the plateau: 120 only where the device can truly do it.
 // - Every step down must pay: the frames must get at least 7% shorter. If they do not, a bigger step is
-//   tried (1, 2, 3 levels, then the bottom). If nothing pays, the frame rate is not ours to change (Low
-//   Power Mode holds an iPhone at 30, or the processor is the limit): the level goes back to where it was,
-//   that frame time becomes the plateau to hold, and stepping down waits (30 s, doubling to 10 min) unless
-//   frames get a quarter longer than the plateau.
+//   tried (1, 2, 3 levels, then the bottom). If nothing pays, the frame rate is not ours to change: the
+//   level goes back to where it was and that frame time becomes the plateau to hold. Then one of two:
+//   every frame is the same length and the script takes under 40% of it: a cap (Low Power Mode's 30, a
+//   browser holding 60 on a 120 Hz screen). Nothing is tried again while the frames stay there. Otherwise
+//   the processor is the limit: lighter frames are asked for (q.light) and stepping down waits (30 s,
+//   doubling to 10 min). Either way frames a quarter longer than the plateau are slow again.
 // - A step up is tried after 10 s of good windows. If the frames turn slow within 3 s, it steps back and
 //   the wait doubles (up to 2 min), so it cannot flap. A step up that holds, or a new place, sets the wait
 //   back to 10 s.
@@ -34,8 +44,14 @@ const STEPS = [
 ];
 const WINDOW = 1500;
 const HITCH = 250;
-const SLOW = 20;
-const GOOD = 18.5;
+const P60 = 1000 / 60;
+const SLOW_K = 1.1; // slow: an average frame this much longer than the aim's
+const GOOD_K = 1.045; // room: within this of the aim
+const SOFT = 0.85; // a screen faster than 60 Hz is chased down to this share of the resolution only
+const SOFT_DENSE = 0.78; // where a screen dot is half a CSS pixel or less (1.56 of 2 with multisampling: crops in the frame report)
+const RATES = [240, 165, 144, 120, 100, 90, 75, 60, 50, 30]; // screens (and caps) a frame time is matched to
+const RING = 120;
+const BUSY = 0.4; // the script's share of a frame from which the processor counts as the limit
 const SETTLE = 700; // after a change of level, before frames count again
 const UP_WAIT = 10000;
 const UP_WAIT_MAX = 120000;
@@ -56,11 +72,24 @@ export function createQuality(renderer, { base = 1, pin = null, off = false, per
     if (!last || last.pr !== pr || last.s !== s) ladder.push({ pr, s });
   }
   const top = ladder.length - 1;
+  let softTop = 0; // the last level nobody sees: the full shadow maps, at least 85% of the resolution
+  for (let i = 0; i <= top; i++) if (ladder[i].s === 1 && ladder[i].pr >= base * (base >= 2 ? SOFT_DENSE : SOFT) - 1e-6) softTop = i;
   const lights = new WeakMap(); // light -> { ox, oy, sx, sy }: the size its game gave it, and the size we set
   const trace = []; // [seconds, level, average frame ms, what happened]: the last 80 changes
   // unit: test tools only. Frame times are divided by it, so a software renderer many times slower than a
   // phone can show the governor at work.
-  const q = { light, level: 0, mode: 'watch', avg: 0, fps: 0, plateau: 0, upWait: UP_WAIT, unit: 1, ladder, trace, off: off || pin != null };
+  // hz: the screen's rate (0 until seen); pace: the rate frames come at now; quick: frames are coming faster
+  // than 100 a second (src/main.js then redraws the shadow map every other frame: still 60 times a second)
+  const q = { light, level: 0, mode: 'watch', avg: 0, fps: 0, plateau: 0, upWait: UP_WAIT, unit: 1, ladder, trace, off: off || pin != null, hz: 0, pace: 0, quick: false, cap: false, script: 0, summary: null };
+  const ring = new Float32Array(RING); // the last frame times
+  const sorted = new Float32Array(RING);
+  let ri = 0;
+  let rn = 0;
+  let p20 = 0; // the frame time the fastest fifth of them reach
+  let cand = 0;
+  let candN = 0;
+  let spentSum = 0; // script time reported by the game for the frames of this window
+  let spentN = 0;
   let scene = null;
   let scanned = null; // the scene whose lights carry the current level
   let scanAt = 0;
@@ -112,6 +141,7 @@ export function createQuality(renderer, { base = 1, pin = null, off = false, per
   const clear = (now) => {
     w0 = now;
     sum = n = longest = 0;
+    spentSum = spentN = 0;
   };
   const setLevel = (l, what) => {
     l = Math.max(0, Math.min(top, l));
@@ -154,19 +184,60 @@ export function createQuality(renderer, { base = 1, pin = null, off = false, per
     lightGood = 0;
     note(what);
   };
+  // The screen's rate, from the frame times themselves (see the rules above)
+  const detect = () => {
+    sorted.set(ring);
+    sorted.sort();
+    p20 = sorted[Math.floor(RING * 0.2)];
+    let r = 0;
+    for (const hz of RATES) {
+      if (Math.abs(p20 - 1000 / hz) < 60 / hz) {
+        r = hz;
+        break;
+      }
+    }
+    if (!r || r !== cand) {
+      cand = r;
+      candN = r ? 1 : 0;
+      return;
+    }
+    if (++candN < 2) return;
+    q.pace = r;
+    if (r > q.hz) {
+      q.hz = r;
+      note(r >= 48 ? `screen ${r} Hz` : `frames at ${r}`);
+    }
+  };
+  // The frame time to hold: the screen's own, or 60 a second while frames have only ever come at 30 (a slow
+  // device and a capped one look the same until a step down is tried)
+  q.aim = () => (q.hz >= 48 ? 1000 / q.hz : P60);
   const judge = (avg, span, now) => {
     if (q.light && !light) {
       lightGood = avg < LIGHT_OFF ? lightGood + span : 0;
       if (lightGood >= 30000) lighten(false, 'processor has room: full frames');
     }
-    const slowLine = Math.max(SLOW, q.plateau * 1.25);
-    const goodLine = Math.max(GOOD, q.plateau * 1.1);
+    const aim = q.aim();
+    const slowLine = Math.max(aim * SLOW_K, q.plateau * 1.25);
+    const goodLine = Math.max(aim * GOOD_K, q.plateau * 1.1);
+    // every frame the same length, and the script a small part of it: the browser holds the rate, not the game
+    const busy = !q.script || q.script >= avg * BUSY;
+    const capped = !busy && p20 >= avg * 0.93;
     if (q.plateau && avg < q.plateau * 0.8) {
       q.plateau = 0; // the cap is gone
+      q.cap = false;
       downHold = DOWN_HOLD;
       downHoldUntil = 0;
       note('cap lifted');
     }
+    // What does not reach the aim becomes the plateau to hold
+    const hold = (back, why) => {
+      q.plateau = avg;
+      q.cap = capped;
+      downHoldUntil = now + downHold;
+      downHold = Math.min(DOWN_HOLD_MAX, downHold * 2);
+      watch();
+      if (back == null || !setLevel(back, why)) note(why);
+    };
     if (q.mode === 'probe') {
       if (avg <= slowLine) {
         note('holds');
@@ -178,22 +249,19 @@ export function createQuality(renderer, { base = 1, pin = null, off = false, per
         probe.before = avg;
         probe.tries = 0;
       } else probe.tries++;
-      if (probe.tries >= PROBE.length || (q.level >= top && probe.tries > 0)) {
-        const back = probe.from;
-        q.plateau = avg;
-        downHoldUntil = now + downHold;
-        downHold = Math.min(DOWN_HOLD_MAX, downHold * 2);
-        watch();
-        if (!setLevel(back, 'lowering does not pay: back, hold')) note('hold');
-        lighten(true, 'the processor is the limit: lighter frames');
+      const soft = probe.limit < top;
+      if (probe.tries >= PROBE.length || (q.level >= probe.limit && probe.tries > 0)) {
+        hold(probe.from, soft ? `holds ${Math.round(1000 / avg)} of ${q.hz}: back` : capped ? 'a cap, not ours to beat: back, hold' : 'lowering does not pay: back, hold');
+        if (!soft && !capped) lighten(true, 'the processor is the limit: lighter frames');
         return;
       }
-      if (q.level >= top) {
+      if (q.level >= probe.limit) {
+        if (soft) return hold(null, `holds ${Math.round(1000 / avg)} of ${q.hz}`); // every unseen step paid; the rest would show
         note('bottom'); // every step paid and it is still slow: the lowest level is the best this device does
         lighten(true, 'still slow at the bottom: lighter frames');
         return watch();
       }
-      setLevel(probe.from + PROBE.slice(0, probe.tries + 1).reduce((a, b) => a + b, 0), probe.tries ? 'try lower' : 'down');
+      setLevel(Math.min(probe.limit, probe.from + PROBE.slice(0, probe.tries + 1).reduce((a, b) => a + b, 0)), probe.tries ? 'try lower' : 'down');
       return;
     }
     if (q.mode === 'trial') {
@@ -214,8 +282,13 @@ export function createQuality(renderer, { base = 1, pin = null, off = false, per
     if (now - levelAt >= 6000) save();
     if (avg > slowLine) {
       goodFor = 0;
-      if (++slowWindows >= 2 && q.level < top && now >= downHoldUntil) {
-        probe = { from: q.level, before: avg, tries: 0 };
+      // (a cap is not tried again while the frames stay on it: they are only slow here once they are a
+      // quarter longer than the plateau)
+      if (++slowWindows >= 2 && q.level < top && (q.cap || now >= downHoldUntil)) {
+        // still at 60 or better, only the faster screen is missed: the unseen steps and no more
+        const limit = avg <= P60 * SLOW_K && aim < P60 ? softTop : top;
+        if (q.level >= limit) return hold(null, `holds ${Math.round(1000 / avg)} of ${q.hz}`);
+        probe = { from: q.level, before: avg, tries: 0, limit };
         q.mode = 'probe';
         setLevel(q.level + 1, 'slow: down');
       }
@@ -245,6 +318,13 @@ export function createQuality(renderer, { base = 1, pin = null, off = false, per
     if (perf) show(now, d);
     const hitch = d > HITCH && d > usual * 3;
     usual += (Math.min(d, usual * 4) - usual) * 0.1;
+    q.quick = usual < 10;
+    if (d > 0 && d < HITCH && !document.hidden) {
+      ring[ri] = d;
+      ri = (ri + 1) % RING;
+      if (rn < RING) rn++;
+      else if (ri % 60 === 0) detect();
+    }
     if (q.off || !s || document.hidden || hitch) {
       if (hitch) restUntil = Math.max(restUntil, now + WINDOW);
       return clear(now);
@@ -257,6 +337,7 @@ export function createQuality(renderer, { base = 1, pin = null, off = false, per
     if (span < WINDOW || n < 5) return;
     q.avg = (sum - longest) / (n - 1);
     q.fps = 1000 / q.avg;
+    q.script = spentN ? spentSum / spentN : 0;
     clear(now);
     judge(q.avg, span, now);
   };
@@ -264,8 +345,22 @@ export function createQuality(renderer, { base = 1, pin = null, off = false, per
   q.rest = (ms = 2500) => {
     restUntil = Math.max(restUntil, last + ms);
   };
+  // The game's own script time for the frame just drawn (src/main.js), in ms
+  let sFrames = 0; // for the ?perf readout: since it was last written
+  let sSum = 0;
+  q.spent = (ms) => {
+    ms /= q.unit;
+    spentSum += ms;
+    spentN++;
+    sSum += ms;
+    sFrames++;
+    if (perf) {
+      tenScript += ms;
+      tenScriptN++;
+    }
+  };
   q.set = (l, what = 'set') => setLevel(l, what);
-  q.state = () => ({ level: q.level, light: q.light, top, mode: q.mode, avg: +q.avg.toFixed(2), pr: +renderer.getPixelRatio().toFixed(3), shadow: ladder[q.level].s, plateau: +q.plateau.toFixed(1), upWait: q.upWait, hold: Math.max(0, Math.round(downHoldUntil - last)), off: q.off });
+  q.state = () => ({ level: q.level, light: q.light, top, softTop, mode: q.mode, avg: +q.avg.toFixed(2), pr: +renderer.getPixelRatio().toFixed(3), shadow: ladder[q.level].s, plateau: +q.plateau.toFixed(1), cap: q.cap, hz: q.hz, pace: q.pace, aim: +q.aim().toFixed(2), script: +q.script.toFixed(2), upWait: q.upWait, hold: Math.max(0, Math.round(downHoldUntil - last)), off: q.off });
 
   // ?perf: a small readout in the corner, twice a second
   let el = null;
@@ -273,6 +368,15 @@ export function createQuality(renderer, { base = 1, pin = null, off = false, per
   let pf = 0;
   let pt = 0;
   let worst = 0;
+  // the ten-second summary: every frame of ten seconds of play (a frame over 5 s is a hidden tab)
+  let tenAt = 0;
+  let tenN = 0;
+  let tenSum = 0;
+  let tenWorst = 0;
+  let tenLong = 0; // frames that took the time of two or more
+  let tenScript = 0;
+  let tenScriptN = 0;
+  let tenLine = 'last 10 s: counting';
   const show = (now, d) => {
     if (!el) {
       el = document.createElement('div');
@@ -288,12 +392,28 @@ export function createQuality(renderer, { base = 1, pin = null, off = false, per
     }
     pf++;
     if (d > worst && d < 5000) worst = d;
+    if (!tenAt) tenAt = now;
+    if (d > 0 && d < 5000) {
+      tenN++;
+      tenSum += d;
+      if (d > tenWorst) tenWorst = d;
+      if (d > q.aim() * 1.7) tenLong++;
+    }
+    if (now - tenAt >= 10000 && tenN) {
+      const avg = tenSum / tenN;
+      q.summary = { fps: +(1000 / avg).toFixed(1), avg: +avg.toFixed(1), worst: Math.round(tenWorst), long: tenLong, frames: tenN, script: tenScriptN ? +(tenScript / tenScriptN).toFixed(1) : 0, level: q.level };
+      tenLine = `last 10 s: ${q.summary.fps} fps  average ${q.summary.avg} ms  worst ${q.summary.worst} ms\n${tenLong} long of ${tenN} frames  script ${q.summary.script} ms`;
+      tenAt = now;
+      tenN = tenSum = tenWorst = tenLong = tenScript = tenScriptN = 0;
+    }
     if (now - pt < 500) return;
     const r = (info || renderer.info).render;
     const c = renderer.domElement;
     const run = window.__boot?.run;
     const mine = run ? `lean ${run.lean | 0}${run.n ? `  ${run.n} errors, first: ${run.ev[0]?.[2] || ''}` : ''}\n` : '';
-    el.textContent = `${lastRuns}${mine}${Math.round((pf * 1000) / (now - pt))} fps  worst ${Math.round(worst)} ms\nlevel ${q.level}/${top}${q.off ? ' fixed' : ''} ${q.mode}${q.light ? ' light' : ''}${q.plateau ? ' cap ' + Math.round(1000 / q.plateau) : ''}\n${c.width}x${c.height}  shadow x${ladder[q.level].s}\n${r.calls} draws  ${Math.round(r.triangles / 1000)}k tris`;
+    const script = sFrames ? (sSum / sFrames).toFixed(1) : '?';
+    el.textContent = `${lastRuns}${mine}${Math.round((pf * 1000) / (now - pt))} fps  worst ${Math.round(worst)} ms  script ${script} ms\nscreen ${q.hz >= 48 ? q.hz + ' Hz' : q.hz ? '? (frames at ' + q.hz + ')' : '?'}  level ${q.level}/${top}${q.off ? ' fixed' : ''} ${q.mode}${q.light ? ' light' : ''}${q.plateau ? (q.cap ? ' cap ' : ' holds ') + Math.round(1000 / q.plateau) : ''}\n${c.width}x${c.height}  shadow x${ladder[q.level].s}\n${r.calls} draws  ${Math.round(r.triangles / 1000)}k tris\n${tenLine}`;
+    sFrames = sSum = 0;
     pf = 0;
     pt = now;
     worst = 0;

@@ -42,6 +42,7 @@ export class Adventure {
     this.time = 0;
     this.drops = 0;
     this.far = 0; // the furthest flag reached: what a reload continues from
+    this.camFar0 = ctx.camera.far; // the camera's own far edge: update() pulls it in to the fog's
     this.beatQueue = [];
     this.beatT = 0;
     this.started = false;
@@ -576,6 +577,14 @@ body.touch #sbs-say { bottom: 23%; font-size: .86rem; padding: 8px 13px; }
     this.marksStep(t);
     this.promptStep(dt);
     this.camStep(dt);
+    // Past the far edge of the fog everything is exactly the colour of the sky behind it, so the camera
+    // need not look further: whole stretches of the level ahead drop out of the frame's work
+    const sc = ctx.scene;
+    const far = !globalThis.__sbsFarAll && sc.fog?.isFog && sc.background?.isColor && sc.background.equals(sc.fog.color) ? Math.min(this.camFar0, sc.fog.far + 1) : this.camFar0;
+    if (ctx.camera.far !== far) {
+      ctx.camera.far = far;
+      ctx.camera.updateProjectionMatrix();
+    }
     for (const a of this.actors) syncKid(a, dt, t);
     if (this.save$ === undefined) this.save$ = 0;
     this.save$ += dt;

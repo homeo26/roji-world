@@ -50,9 +50,10 @@ function shrink(c) {
 const SLOTS = ['map', 'alphaMap', 'emissiveMap', 'aoMap', 'lightMap', 'bumpMap', 'normalMap', 'roughnessMap', 'metalnessMap', 'displacementMap', 'specularMap', 'gradientMap', 'matcap'];
 let renderer = null;
 
-export function installTextureMemory(r, { maxSize = 0, slim: slimOn = false } = {}) {
+export function installTextureMemory(r, { maxSize = 0, slim: slimOn = false, pack: packOn = slimOn } = {}) {
   renderer = r;
   slim = slimOn;
+  packed = packOn;
   share = !new URLSearchParams(location.search).has('noshare');
   if (slim) {
     // every vertex array that reaches the graphics chip is noted, so slimGeometry leaves it as it is
@@ -157,7 +158,11 @@ function emptyArray() {
   this.array = new this.array.constructor(0);
 }
 
-// 4. Phones (slim): vertex data in about half the bytes, on the graphics chip and in the page. The town is
+// 4. Every device (slim): what changes no pixel. Corners that are identical stored once (shareVertices),
+//    no texture coordinates where no material of the mesh has a texture, bone numbers as bytes, and (see
+//    releaseGeometry) the page's own copy of the vertex data let go once the graphics chip has it. A laptop
+//    held 195 MB of vertex buffers and as much again in the page before this.
+//    Phones (slim and pack): vertex data in about half the bytes, on the graphics chip and in the page. The town is
 //    merged meshes of plain triangles with a normal and a colour per corner, 36 bytes each as three.js makes
 //    them: 195 MB of vertex buffers at the start, and as much again in the page. slimGeometry repacks a big
 //    mesh before it is first drawn: normals as signed bytes, colours as bytes, bone numbers as bytes and bone
@@ -168,6 +173,7 @@ function emptyArray() {
 //    Geometry already on the chip, small shapes shared around the game, anything with a custom shader or
 //    morph targets, and geometry marked userData.keepArrays are left alone.
 let slim = false;
+let packed = false; // phones: normals, colours and bone weights in fewer bytes as well (a normal moves by under half a degree)
 let share = true; // ?noshare: repack without sharing vertices (to compare)
 const onGpu = new WeakSet();
 const slimSeen = new WeakSet();
@@ -281,12 +287,12 @@ export function slimGeometry(root) {
     const patched = mats.some((m) => m.onBeforeCompile !== plainHook);
     const before = size();
     const f32 = (a, size) => a && a.array instanceof Float32Array && !a.normalized && (!size || a.itemSize === size);
-    if (f32(A.normal, 3)) g.setAttribute('normal', pack(A.normal, Int8Array, 127, -1));
-    if (f32(A.color) && within(A.color.array, 0, 1)) g.setAttribute('color', pack(A.color, Uint8Array, 255, 0));
+    if (packed && f32(A.normal, 3)) g.setAttribute('normal', pack(A.normal, Int8Array, 127, -1));
+    if (packed && f32(A.color) && within(A.color.array, 0, 1)) g.setAttribute('color', pack(A.color, Uint8Array, 255, 0));
     if (A.uv && !A.uv1 && !patched && mats.every((m) => !SLOTS.some((k) => m[k]))) g.deleteAttribute('uv');
     const si = A.skinIndex;
     if (si && si.array instanceof Uint16Array && within(si.array, 0, 255)) g.setAttribute('skinIndex', new THREE.BufferAttribute(Uint8Array.from(si.array), si.itemSize));
-    if (f32(A.skinWeight, 4) && within(A.skinWeight.array, 0, 1)) g.setAttribute('skinWeight', pack(A.skinWeight, Uint16Array, 65535, 0));
+    if (packed && f32(A.skinWeight, 4) && within(A.skinWeight.array, 0, 1)) g.setAttribute('skinWeight', pack(A.skinWeight, Uint16Array, 65535, 0));
     if (!g.index && share) shareVertices(g);
     stat.slimmed++;
     stat.slimKB += (before - size() - (g.index?.array.byteLength || 0)) / 1024;

@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { shadowProxy } from '../world/shadowproxy.js';
+
+import { cullables } from '../world/cull.js';
 import * as util from '../util.js';
 import { ICONS } from '../icons.js';
 import { Kid } from '../kid.js';
@@ -121,7 +124,10 @@ export class Spaces {
     const O = space.origin;
     inst.group.position.add(O);
     g.scene.add(inst.group);
-    if (inst.bake !== false) util.bakeStatic(inst.group, inst.dynamic || [], mergeGeometries);
+    if (inst.bake !== false) {
+      util.bakeStatic(inst.group, inst.dynamic || [], mergeGeometries);
+      shadowProxy(inst.group, inst.dynamic || []);
+    }
     space.colliders = (inst.colliders || []).map((c) => g.physics.add({ ...c, x: c.x + O.x, z: c.z + O.z }));
     for (const h of inst.holes || []) g.ground?.addHole(O.x + h.x, O.z + h.z, h.hw, h.hd);
     for (const t of inst.ground || []) g.ground?.addTint(O.x + t.x, O.z + t.z, t.hw, t.hd, t.color, t.feather ?? 2);
@@ -316,12 +322,19 @@ export class Spaces {
       if (!g.visible) continue;
       if (this.inside || !(view.intersectsBox(s.bounds) || (shadow && shadow.intersectsBox(s.bounds)))) g.visible = false;
     }
+    for (let i = 0; i < cullables.length; i++) {
+      const c = cullables[i];
+      if (!c.group.visible) continue;
+      if (this.inside || !(view.intersectsBox(c.bounds) || (shadow && shadow.intersectsBox(c.bounds)))) c.group.visible = false;
+    }
   }
 
   // view: { pos, far } the camera position and the distance where the fog hides everything. A place is only
   // skipped once it is fully in the fog as seen from the camera, so it never pops in or out in plain view.
   update(dt, t, playerPos, view = null) {
     for (const rec of Object.values(this.interiors)) if (rec.space) rec.space.inst.group.visible = rec.space === this.inside;
+    // (shown again every frame; cull() hides what is out of sight just before the frame is drawn)
+    for (let i = 0; i < cullables.length; i++) cullables[i].group.visible = !this.inside && (!view || cullables[i].bounds.distanceToPoint(view.pos) < view.far);
     if (this.inside) {
       this.cutaway(this.inside, playerPos, dt);
       this.inside.inst.update?.(dt, t, this.inside.api);

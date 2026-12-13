@@ -83,7 +83,11 @@ function sameMatOk(o, skip) {
 }
 
 function prep(o, rel, color) {
-  let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+  // Corners stay shared: an indexed geometry used to be unrolled to three vertices a triangle here, which
+  // is up to three times the vertex data and vertex work for the same picture. One without an index gets
+  // the plain one, so everything in a bucket merges. (__bakeUnrolled: the vertex count test's "before".)
+  const keepIndex = !globalThis.__bakeUnrolled;
+  let g = o.geometry.index && !keepIndex ? o.geometry.toNonIndexed() : o.geometry.clone();
   const keepUv = color === null;
   for (const name of Object.keys(g.attributes)) if (name !== 'position' && name !== 'normal' && !(keepUv && name === 'uv')) g.deleteAttribute(name);
   if (!g.attributes.normal) g.computeVertexNormals();
@@ -92,7 +96,20 @@ function prep(o, rel, color) {
   g.applyMatrix4(rel);
   const pos = g.attributes.position;
   const n = pos.count;
-  if (rel.determinant() < 0) {
+  if (keepIndex && !g.index) {
+    const idx = n > 65535 ? new Uint32Array(n) : new Uint16Array(n);
+    for (let i = 0; i < n; i++) idx[i] = i;
+    g.setIndex(new THREE.BufferAttribute(idx, 1));
+  }
+  if (rel.determinant() < 0 && g.index) {
+    // Mirrored: flip the winding so faces stay front-facing
+    const ix = g.index;
+    for (let i = 0; i < ix.count; i += 3) {
+      const b = ix.getX(i + 1);
+      ix.setX(i + 1, ix.getX(i + 2));
+      ix.setX(i + 2, b);
+    }
+  } else if (rel.determinant() < 0) {
     // Mirrored: flip the winding so faces stay front-facing
     const nor = g.attributes.normal;
     const uv = g.attributes.uv;

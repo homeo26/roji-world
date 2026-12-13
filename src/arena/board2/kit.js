@@ -63,7 +63,9 @@ function textured(o, skip) {
 }
 
 function prep(o, rel, color) {
-  const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+  // Corners stay shared (see arena/riding/kit.js): no three vertices a triangle for an indexed geometry
+  const keepIndex = !globalThis.__bakeUnrolled;
+  const g = o.geometry.index && !keepIndex ? o.geometry.toNonIndexed() : o.geometry.clone();
   const keepUv = color === null;
   for (const name of Object.keys(g.attributes)) if (name !== 'position' && name !== 'normal' && !(keepUv && name === 'uv')) g.deleteAttribute(name);
   if (!g.attributes.normal) g.computeVertexNormals();
@@ -72,7 +74,20 @@ function prep(o, rel, color) {
   g.applyMatrix4(rel);
   const pos = g.attributes.position;
   const n = pos.count;
-  if (rel.determinant() < 0) {
+  if (keepIndex && !g.index) {
+    const idx = n > 65535 ? new Uint32Array(n) : new Uint16Array(n);
+    for (let i = 0; i < n; i++) idx[i] = i;
+    g.setIndex(new THREE.BufferAttribute(idx, 1));
+  }
+  if (rel.determinant() < 0 && g.index) {
+    // Mirrored: swap two corners of every triangle so faces stay front-facing
+    const ix = g.index.array;
+    for (let i = 0; i < ix.length; i += 3) {
+      const tmp = ix[i + 1];
+      ix[i + 1] = ix[i + 2];
+      ix[i + 2] = tmp;
+    }
+  } else if (rel.determinant() < 0) {
     // Mirrored: swap two corners of every triangle so faces stay front-facing
     const list = [pos, g.attributes.normal, g.attributes.uv].filter(Boolean);
     for (let i = 0; i < n; i += 3) {

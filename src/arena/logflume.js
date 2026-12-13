@@ -220,6 +220,7 @@ function makePreview(ctx, flow) {
     },
     setRider(r) {
       crew.log.root.removeFromParent();
+      disposeTree(crew.log.root); // the two in the old log: off the scene, the host would never free them
       crew = makeCrew(ctx, k, THEMES.day, r);
       scene.add(crew.log.root);
       place();
@@ -231,6 +232,7 @@ function makePreview(ctx, flow) {
     },
     remove() {
       crew.log.root.removeFromParent();
+      disposeTree(crew.log.root);
       if (taken) return;
       for (const o of [world.group, env.hemi, env.sun, env.sun.target]) o.removeFromParent();
       disposeTree(world.group);

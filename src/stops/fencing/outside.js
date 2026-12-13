@@ -665,7 +665,7 @@ export function buildOutside(st) {
   dynamic.push(screen);
 
   // Plain-coloured static parts become a few vertex-coloured meshes
-  dynamic.push(...colorBake(g, dynamic));
+  dynamic.push(...colorBake(g, dynamic).map((m) => ((m.userData.still = true), m)));
 
   // ---------------------------------------------------------------- colliders for the building
   col({ type: 'box', x: bx, z: bz, hw: bw / 2 + 0.06, hd: bd / 2 + 0.06 });

@@ -36,6 +36,7 @@ function batchMat(m) {
   };
   bm.customProgramCacheKey = () => 'kid-batch';
   batchMats.set(key, bm);
+  batchSet.add(bm);
   return bm;
 }
 
@@ -122,6 +123,9 @@ function carrierMat(side) {
 }
 function freeArray() {
   this.array = null;
+}
+function emptyArray() {
+  if (this.array) this.array = new this.array.constructor(0);
 }
 function shadowCarrier(kid, list, side) {
   const root = kid.root;
@@ -218,6 +222,227 @@ function shadowCarrier(kid, list, side) {
   return c;
 }
 
+// ---- A kid's picture in a few draw calls (its "coat")
+// The same idea for the picture: a kid's own solid pieces are copied once into one geometry per kind of
+// material, each point with the number of its piece, its colour and its roughness, and the vertex shader
+// moves every point by its own piece's matrix. A kid is then drawn with one call for all its plain pieces,
+// one for its textured hair and one for each other material two pieces share, however it is posed. The
+// pieces stay where they are in the kid (places and games still reach for them, hide them, move them and
+// hit them with a pointer); they only stop being drawn, and the coat follows them every frame. The coat
+// casts the kid's shadow too (the casting pieces come first in its index), so nothing is copied twice.
+const COAT_PIECES = 40; // matrices one coat's shader takes; pieces over that stay their own draw call
+const COAT_TINY = 600; // a textured coat with fewer casting points than this casts no shadow of its own
+const COAT_SYNC = 30; // updates between checks that the pieces are still the ones that were copied
+const COAT_FAR = 40; // further from the camera than this a kid in view is posed every third update
+const params = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams('');
+const COAT_AUTO = !params.has('nocoat'); // ?nocoat: every kid drawn piece by piece, as before (to compare)
+const LOD_AUTO = !params.has('nolod'); // ?nolod: every kid posed on every update, as before
+let PIC = null; // the frustum of the last picture pass seen
+const coatSphere = new THREE.Sphere(new THREE.Vector3(), 2.2);
+// A coated piece is never drawn itself. No shadow pass asks it (it casts nothing), so who asks is a picture.
+function never(f) {
+  if (f !== PIC && !this.castShadow) {
+    PIC = f;
+    viewFrustums.add(f);
+  }
+  return false;
+}
+const plainStandard = (m) => m.isMeshStandardMaterial && !m.map && !m.transparent && m.metalness === 0 && !(m.emissiveIntensity > 0 && m.emissive.getHex() !== 0);
+const batchSet = new Set(); // the shared materials of batched pieces (colour and roughness per vertex)
+const stockCompile = THREE.Material.prototype.onBeforeCompile;
+const stockRender = THREE.Object3D.prototype.onBeforeRender;
+const fullArray = (a, size) => !!a && a.isBufferAttribute && a.itemSize === size && !!a.array && a.array.length >= a.count * size;
+// Can this piece go into a coat, and which one? Returns the coat's key, or null.
+function coatKey(o) {
+  if (!o.isMesh || o.isSkinnedMesh || o.isInstancedMesh || o.isBatchedMesh || !o.userData.kidOwn || !o.frustumCulled) return null;
+  const m = o.material;
+  const g = o.geometry;
+  if (!m || Array.isArray(m) || !m.visible || m.transparent || m.alphaTest > 0 || m.alphaMap || m.displacementMap || m.alphaToCoverage || m.wireframe) return null;
+  if (o.customDepthMaterial !== undefined || (o.onBeforeRender !== stockRender && !o.onBeforeRender.kidSpy) || !g || g.userData.freed || g.morphAttributes.position) return null;
+  const at = g.attributes;
+  if (!fullArray(at.position, 3) || !(at.position.array instanceof Float32Array) || !fullArray(at.normal, 3) || (g.index && !(g.index.array && g.index.array.length >= g.index.count))) return null;
+  const tail = `${m.side}|${o.receiveShadow}`;
+  if (batchSet.has(m)) return fullArray(at.color, 3) && fullArray(at.batchRough, 1) ? `plain|${m.flatShading}|${tail}` : null;
+  if (m.onBeforeCompile !== stockCompile || m.vertexColors) return null;
+  if (plainStandard(m)) return `plain|${m.flatShading}|${tail}`;
+  if (!m.isMeshStandardMaterial && !m.isMeshBasicMaterial && !m.isMeshLambertMaterial && !m.isMeshPhongMaterial) return null;
+  if ((m.map || m.emissiveMap || m.normalMap || m.roughnessMap || m.metalnessMap || m.aoMap) && !fullArray(at.uv, 2)) return null;
+  return `same|${m.uuid}|${tail}`;
+}
+function coatShader(sh, mats, plain) {
+  sh.uniforms.kidMats = { value: mats };
+  sh.vertexShader = sh.vertexShader
+    .replace('#include <common>', `#include <common>\nattribute float kidPiece;\nuniform mat4 kidMats[${COAT_PIECES}];`)
+    // A normal follows its piece (the division keeps it square to the surface on a piece that is stretched)
+    .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n{ mat3 kidN = mat3(kidMats[int(kidPiece + 0.5)]); objectNormal = kidN * (objectNormal / max(vec3(dot(kidN[0], kidN[0]), dot(kidN[1], kidN[1]), dot(kidN[2], kidN[2])), 1e-12)); }')
+    .replace('#include <begin_vertex>', 'vec3 transformed = (kidMats[int(kidPiece + 0.5)] * vec4(position, 1.0)).xyz;');
+  // Plain pieces: the colour attribute's fourth number is the piece's roughness
+  if (plain) sh.fragmentShader = sh.fragmentShader.replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vColor.a;');
+}
+function coatCarrier(kid, list, key) {
+  const root = kid.root;
+  const plain = key.startsWith('plain|');
+  const m0 = list[0].material;
+  const geos = list.map((o) => o.geometry);
+  const mats0 = list.map((o) => o.material);
+  const textured = !plain && fullArray(geos[0].attributes.uv, 2) && list.every((o) => fullArray(o.geometry.attributes.uv, 2));
+  let nv = 0;
+  let ni = 0;
+  for (const g of geos) {
+    nv += g.attributes.position.count;
+    ni += g.index ? g.index.count : g.attributes.position.count;
+  }
+  const pos = new Float32Array(nv * 3);
+  const nor = new Int16Array(nv * 3);
+  const piece = new Uint8Array(nv);
+  const col = plain ? new Uint16Array(nv * 4) : null;
+  const uv = textured ? new Float32Array(nv * 2) : null;
+  const index = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
+  const q = (x) => Math.round(clamp(x, 0, 1) * 65535);
+  let v = 0;
+  let k = 0;
+  let castN = 0; // how many index entries belong to pieces that cast a shadow (they come first)
+  let castV = 0;
+  list.forEach((o, n) => {
+    const g = geos[n];
+    const a = g.attributes.position;
+    const cnt = a.count;
+    pos.set(a.array.subarray(0, cnt * 3), v * 3);
+    const b = g.attributes.normal;
+    for (let i = 0; i < cnt; i++) {
+      nor[(v + i) * 3] = Math.round(clamp(b.getX(i), -1, 1) * 32767);
+      nor[(v + i) * 3 + 1] = Math.round(clamp(b.getY(i), -1, 1) * 32767);
+      nor[(v + i) * 3 + 2] = Math.round(clamp(b.getZ(i), -1, 1) * 32767);
+    }
+    piece.fill(n, v, v + cnt);
+    if (col) {
+      const m = mats0[n];
+      if (batchSet.has(m)) {
+        const c = g.attributes.color;
+        const r = g.attributes.batchRough;
+        for (let i = 0; i < cnt; i++) {
+          col[(v + i) * 4] = q(c.getX(i));
+          col[(v + i) * 4 + 1] = q(c.getY(i));
+          col[(v + i) * 4 + 2] = q(c.getZ(i));
+          col[(v + i) * 4 + 3] = q(r.getX(i));
+        }
+      } else {
+        const c = [q(m.color.r), q(m.color.g), q(m.color.b), q(m.roughness)];
+        for (let i = 0; i < cnt; i++) col.set(c, (v + i) * 4);
+      }
+    }
+    if (uv) uv.set(g.attributes.uv.array.subarray(0, cnt * 2), v * 2);
+    // A mirrored piece (a left arm made from the right one) has its triangles turned back to face out
+    const flip = o.matrixWorld.determinant() < 0;
+    const k0 = k;
+    if (g.index) for (let i = 0; i < g.index.count; i++) index[k++] = v + g.index.getX(i);
+    else for (let i = 0; i < cnt; i++) index[k++] = v + i;
+    if (flip) {
+      for (let i = k0; i + 2 < k; i += 3) {
+        const t = index[i + 1];
+        index[i + 1] = index[i + 2];
+        index[i + 2] = t;
+      }
+    }
+    if (o.castShadow) {
+      castN = k;
+      castV += cnt;
+    }
+    v += cnt;
+  });
+  // A coat of small trims only (cuffs, a hair tie): their shadows fall inside the limbs' and the hair's
+  if (!plain && castV < COAT_TINY) castN = 0;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3, true));
+  geo.setAttribute('kidPiece', new THREE.BufferAttribute(piece, 1));
+  if (col) geo.setAttribute('color', new THREE.BufferAttribute(col, 4, true));
+  if (uv) geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  geo.setIndex(new THREE.BufferAttribute(index, 1));
+  // Only the graphics chip reads the copy: the arrays go once it has them (the pieces keep theirs)
+  // (an empty array and not none, so code that reads a kid's meshes after all gets nothing instead of an error)
+  for (const a of [...Object.values(geo.attributes), geo.index]) a.onUpload(emptyArray);
+  geo.userData.keepArrays = true; // (texmem.js leaves it alone: it is packed already)
+  // Nothing culls the coat by this sphere (see intersectsFrustum below). It is tiny on purpose: code that
+  // gathers a kid's pieces by size (the silhouette behind a house, feel/xray.js, reads their points) takes
+  // the pieces and leaves the coat, whose points are no longer in the page
+  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 0.01);
+  geo.boundingBox = new THREE.Box3(); // empty: measuring a kid counts its pieces, not this
+  const mats = new Float32Array(COAT_PIECES * 16);
+  let material;
+  if (plain) material = new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 1, metalness: 0, flatShading: m0.flatShading, side: m0.side });
+  else material = m0.clone();
+  material.onBeforeCompile = (sh) => coatShader(sh, mats, plain);
+  material.customProgramCacheKey = () => (plain ? 'kid-coat' : 'kid-coat-same');
+  const depth = new THREE.MeshDepthMaterial();
+  depth.onBeforeCompile = (sh) => {
+    sh.uniforms.kidMats = { value: mats };
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nattribute float kidPiece;\nuniform mat4 kidMats[${COAT_PIECES}];`).replace('#include <begin_vertex>', 'vec3 transformed = (kidMats[int(kidPiece + 0.5)] * vec4(position, 1.0)).xyz;');
+  };
+  depth.customProgramCacheKey = () => 'kid-coat-shadow';
+  const c = new THREE.Mesh(geo, material);
+  c.customDepthMaterial = depth;
+  c.castShadow = castN > 0;
+  c.receiveShadow = list[0].receiveShadow;
+  // Drawn when its latest piece would have been (the silhouette of a hidden kid is drawn before the kid)
+  c.renderOrder = list.reduce((r, o) => Math.max(r, o.renderOrder), list[0].renderOrder);
+  c.matrixAutoUpdate = false; // it stays at the origin: the pieces' own world matrices place the points
+  c.matrixWorldAutoUpdate = false;
+  c.userData.shadowCarrier = true; // (the shadow carriers and code that gathers pieces leave it alone)
+  c.userData.coat = key;
+  c.userData.srcs = list;
+  c.userData.cast0 = list.map((o) => o.castShadow);
+  c.userData.sig = list.map((o) => o.geometry.id + ':' + o.material.id).join(',');
+  c.intersectsFrustum = (f) => {
+    const e = root.matrixWorld.elements;
+    coatSphere.radius = 2.2 * Math.max(1, Math.hypot(e[4], e[5], e[6]));
+    coatSphere.center.set(e[12], e[13] + 0.8, e[14]);
+    const hit = f.intersectsSphere(coatSphere);
+    if (viewFrustums.has(f)) kid.spied(hit);
+    return hit;
+  };
+  // Just before it is drawn, into a shadow map or the picture: where every piece is now. A piece that is
+  // hidden, taken off or under something hidden shrinks to nothing, as it would have dropped out of the pass.
+  const fill = () => {
+    for (let i = 0; i < list.length; i++) {
+      const src = list[i];
+      if (src.geometry !== geos[i] || src.material !== mats0[i]) kid.coatStale(); // changed by a place: copied again shortly
+      if (src.renderOrder > c.renderOrder) c.renderOrder = src.renderOrder;
+      let on = true;
+      let o = src;
+      while (on && o !== root) {
+        if (!o || !o.visible) on = false;
+        else o = o.parent;
+      }
+      if (on) mats.set(src.matrixWorld.elements, i * 16);
+      else mats.fill(0, i * 16, i * 16 + 16);
+    }
+  };
+  c.onBeforeShadow = () => {
+    fill();
+    geo.setDrawRange(0, castN);
+  };
+  c.onBeforeRender = (renderer, scene, camera) => {
+    fill();
+    geo.setDrawRange(0, Infinity);
+    const e = root.matrixWorld.elements;
+    const ce = camera.matrixWorld.elements;
+    kid.camDist = Math.hypot(e[12] - ce[12], e[13] - ce[13], e[14] - ce[14]);
+  };
+  c.raycast = () => {}; // a pointer lands on the pieces, never on it
+  // Code that paints every mesh of a kid in one material (a ghost, a night look) paints the pieces; the coat
+  // keeps its own and is made again from the painted pieces on the next update
+  Object.defineProperty(c, 'material', {
+    get: () => material,
+    set: () => {
+      kid.coatStale();
+    },
+    configurable: true,
+  });
+  root.add(c);
+  return c;
+}
+
 // Is a piece under `part` a bone of a skinned mesh somewhere above it? (a place drew the kid as one skin)
 function inSkin(part) {
   let piece = null;
@@ -238,8 +463,28 @@ export class Kid {
     // builds (skinify) then skins the legs the child keeps, and nothing is left to draw beside the skin.
     const place = this.root.updateMatrixWorld;
     this.root.updateMatrixWorld = (force) => {
-      if (!this.sized && this.legAuto && this.root.scale.y < 0.93) this.sizeLegs();
-      place.call(this.root, force);
+      const root = this.root;
+      if (!this.sized && this.legAuto && root.scale.y < 0.93) this.sizeLegs();
+      // A kid whose update chose not to pose it this time (out of view or far away, see rest) has moved
+      // nothing below its root: if the root is where it was, all its pieces are too
+      // (for the next two passes only: whoever stops calling update may move the pieces by hand after it)
+      if (this.still > 0 && this.placed) {
+        if (root.matrixAutoUpdate) root.updateMatrix();
+        const p = root.parent;
+        if (p) _inv.multiplyMatrices(p.matrixWorld, root.matrix);
+        else _inv.copy(root.matrix);
+        const a = _inv.elements;
+        const b = root.matrixWorld.elements;
+        let same = true;
+        for (let i = 0; i < 16; i++) if (a[i] !== b[i]) same = false;
+        if (same) {
+          this.still--;
+          root.matrixWorldNeedsUpdate = false;
+          return;
+        }
+      }
+      place.call(root, force);
+      this.placed = true; // (until the next pose: see rest)
     };
     // The body hangs in the rig, which lifts it onto its legs when the kid stands (see update)
     this.rig = new THREE.Group();
@@ -282,7 +527,17 @@ export class Kid {
     this.root.add(this.blob);
     // (see viewFrustums above)
     this.blob.intersectsFrustum = (f) => {
-      if (!this.blob.castShadow) viewFrustums.add(f);
+      if (!this.blob.castShadow) {
+        viewFrustums.add(f);
+        // A kid with no coat (a place draws it as one skin): the blob says whether it is in view
+        if (!this.coats.length) {
+          const e = this.root.matrixWorld.elements;
+          coatSphere.radius = 2.2 * Math.max(1, Math.hypot(e[4], e[5], e[6]));
+          coatSphere.center.set(e[12], e[13] + 0.8, e[14]);
+          this.camDist = 0;
+          this.spied(f.intersectsSphere(coatSphere));
+        }
+      }
       return f.intersectsObject(this.blob);
     };
     this.shadowCarriers = [];
@@ -290,6 +545,37 @@ export class Kid {
     this.shadowT = 0;
     this.shadowSeen = false;
     this.shadowIdle = 0;
+    this.coats = [];
+    this.coatSig = null;
+    this.coatT = 0;
+    this.coatWait = 0;
+    this.coatBuilds = 0;
+    this.coatAge = 0;
+    this.wantCoat = false; // a picture pass has drawn the kid piece by piece: time for its coat
+    this.noCoat = false;
+    this.askedAt = -1e9; // when a picture pass last asked whether the kid is in view, and when it was
+    this.seenAt = -1e9;
+    this.camDist = 0;
+    this.calls = 0;
+    this.rested = 0;
+    this.owed = 0;
+    this.still = 0;
+    this.placed = false;
+    this.restKey = null;
+    this.spy = (renderer) => {
+      if (this.wantCoat) return;
+      this.wantCoat = true;
+      // A graphics chip with too few numbers for a vertex shader to take a coat's matrices: no coats there
+      if (renderer?.capabilities && renderer.capabilities.maxVertexUniforms < COAT_PIECES * 4 + 96) {
+        this.noCoat = true;
+        return;
+      }
+      // A kid a place posed and nobody updates gets its coat all the same, once this picture is done
+      setTimeout(() => {
+        if (!this.coats.length && !this.noCoat && this.root.parent) this.autoCoat();
+      }, 0);
+    };
+    this.spy.kidSpy = true;
     this.setLook(look);
   }
 
@@ -299,6 +585,9 @@ export class Kid {
 
   setLook(look) {
     this.look = { ...look };
+    this.dropCoat();
+    this.wantCoat = false; // the new pieces get their coat when a picture has drawn them
+    this.coatWait = 0;
     this.dropShadow();
     for (const c of [...this.body.children]) {
       c.traverse((o) => o.geometry?.dispose());
@@ -317,6 +606,7 @@ export class Kid {
   // - see-through pieces with the same material settings (the cheeks) into one mesh.
   // Moving pieces (torso, mouth, eyes) stay as they are. Set autoBatch to redo it after setLook.
   batch() {
+    this.dropCoat();
     this.dropShadow(); // the pieces get their own shadow flags back before they are sorted by them
     if (!this.sized) this.sizeLegs();
     const joints = [...(this.knees || []), ...(this.elbows || []), ...(this.ankles || [])];
@@ -340,6 +630,9 @@ export class Kid {
         if (!o.isMesh || moving.has(o) || o.children.length || !o.visible || !o.geometry.attributes.normal || o.userData.crown || o.userData.eyeState) continue;
         const m = o.material;
         if (Array.isArray(m) || m.vertexColors) continue;
+        // A phone lets the page's copy of a room's bigger shapes go once they are drawn (texmem.js): a piece
+        // with nothing left to copy stays as it is
+        if (o.geometry.userData.freed || !fullArray(o.geometry.attributes.position, 3) || !fullArray(o.geometry.attributes.normal, 3) || (o.geometry.index && o.geometry.index.array.length < o.geometry.index.count)) continue;
         const shadow = `${o.castShadow}|${o.receiveShadow}|${o.renderOrder}`;
         let key = null;
         let kind = null;
@@ -375,6 +668,14 @@ export class Kid {
           const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
           for (const name of Object.keys(g.attributes)) if (!keepNames.includes(name)) g.deleteAttribute(name);
           for (const name of keepNames) if (!g.attributes[name]) ok = false;
+          // (a phone packs the normals of bigger shapes into bytes: back to numbers that merge with the rest)
+          for (const name of keepNames) {
+            const at = g.attributes[name];
+            if (!at || (at.array instanceof Float32Array && !at.normalized)) continue;
+            const f = new Float32Array(at.count * at.itemSize);
+            for (let i = 0; i < at.count; i++) for (let j = 0; j < at.itemSize; j++) f[i * at.itemSize + j] = at.getComponent(i, j);
+            g.setAttribute(name, new THREE.BufferAttribute(f, at.itemSize));
+          }
           g.clearGroups();
           g.morphAttributes = {};
           g.applyMatrix4(o.matrix);
@@ -400,6 +701,7 @@ export class Kid {
         out.renderOrder = list[0].renderOrder;
         out.userData.batched = true;
         out.userData.own = true;
+        out.userData.kidOwn = list.every((o) => o.userData.kidOwn);
         if (key.endsWith('|true') && key.startsWith('same|')) out.userData.hairTop = true;
         for (const o of list) {
           o.removeFromParent();
@@ -496,6 +798,11 @@ export class Kid {
     this.headCount = this.head.children.length;
     this.underHat = false;
 
+    // The kid's own pieces (a coat takes these and nothing a place adds later), and the piece that says
+    // when a picture first draws the kid
+    B.traverse((o) => o.isMesh && (o.userData.kidOwn = true));
+    if (this.torso?.isMesh && COAT_AUTO) this.torso.onBeforeRender = this.spy;
+
     // Anchor in front of the chest for carried things (gift box, book, plate)
     this.carryAnchor = new THREE.Group();
     this.carryAnchor.position.set(0, 0.5, 0.3);
@@ -545,8 +852,15 @@ export class Kid {
   // speed: ground speed; air: height above ground; turnRate: rad/s
   update(dt, t, speed = 0, air = 0, turnRate = 0) {
     if (this.head.children.length !== this.headCount) this.checkHats();
+    if (this.rest(dt, speed, air)) return;
+    dt += this.owed; // (the time of the updates that were rested, a quarter of a second at most)
+    this.owed = 0;
     this.frames++;
     if (!this.sized) this.sizeLegs();
+    if (this.coats.length) {
+      if (--this.coatT <= 0) this.syncCoat();
+      if (++this.coatAge > 900) this.coatAge = this.coatBuilds = 0;
+    } else if (this.wantCoat && !this.noCoat && --this.coatWait < 0) this.autoCoat();
     if (--this.shadowT <= 0) {
       this.shadowT = SHADOW_SYNC;
       this.syncShadow();
@@ -1384,6 +1698,160 @@ export class Kid {
     this.glancePitch = pitch;
   }
 
+  // A picture pass asked whether the kid is in view (its coat, or the round blob under a kid without one)
+  spied(hit) {
+    const now = performance.now();
+    this.askedAt = now;
+    if (hit) this.seenAt = now;
+  }
+
+  // Should this update leave the kid as it is? A townsperson nobody sees (out of the picture, or in a
+  // place that is hidden) is posed on every twelfth update, one far from the camera on every third, with
+  // the time that passed, so it is where it should be when it comes into view. The two players, a kid no
+  // picture pass has asked about lately (nothing is known about it) and a kid whose pose, hands or move
+  // just changed are posed on every update, as before.
+  rest(dt, speed, air) {
+    this.calls++;
+    let every = 1;
+    if (LOD_AUTO && !this.hi && this.calls > 120 && !this.alwaysPosed) {
+      const now = performance.now();
+      if (now - this.askedAt < 400) every = now - this.seenAt > 250 ? 12 : this.camDist > COAT_FAR ? 3 : 1;
+      else if (this.askedAt > -1e8) {
+        // Asked about before and not now: is it hidden (its room is not shown)?
+        let o = this.root;
+        while (o && o.visible) o = o.parent;
+        if (o) every = 12;
+      }
+    }
+    if (every > 1) {
+      const key = this.restKey || (this.restKey = { pose: null, hands: null, emote: null, side: 0, carried: null, fn: null, air: false });
+      const up = air > 0.01;
+      if (key.pose !== this.pose || key.hands !== this.hands || key.emote !== this.emoteType || key.side !== this.holdSide || key.carried !== this.carried || key.fn !== this.poseFn || key.air !== up) {
+        key.pose = this.pose;
+        key.hands = this.hands;
+        key.emote = this.emoteType;
+        key.side = this.holdSide;
+        key.carried = this.carried;
+        key.fn = this.poseFn;
+        key.air = up;
+        every = 1;
+      }
+    }
+    if (every > 1 && ++this.rested < every) {
+      this.owed = Math.min(0.25, this.owed + dt);
+      this.still = 2;
+      return true;
+    }
+    this.rested = 0;
+    this.still = 0;
+    this.placed = false;
+    return false;
+  }
+
+  // A piece of a coat was changed by a place: the coat is made again on the next update, or shortly by
+  // itself on a kid nobody updates
+  coatStale() {
+    this.coatT = 0;
+    if (this.staleTimer) return;
+    this.staleTimer = setTimeout(() => {
+      this.staleTimer = 0;
+      if (this.coats.length && this.coatT <= 0 && this.root.parent) this.syncCoat();
+    }, 60);
+  }
+
+  // The pieces are drawn one by one again and the coats go (before the pieces are rebuilt or merged)
+  dropCoat() {
+    for (const c of this.coats || []) {
+      const srcs = c.userData.srcs;
+      for (let i = 0; i < srcs.length; i++) {
+        const o = srcs[i];
+        if (o.intersectsFrustum === never) delete o.intersectsFrustum;
+        o.castShadow = c.userData.cast0[i] && (c.castShadow || !c.userData.castWant);
+      }
+      c.removeFromParent();
+      c.geometry.dispose();
+      c.material.dispose();
+      c.customDepthMaterial.dispose();
+    }
+    this.coats = [];
+    this.coatSig = null;
+    this.coatT = 0;
+  }
+
+  // The first time a picture has drawn the kid piece by piece (and after setLook): merge its fixed pieces
+  // and give it its coat. A kid a place turned into one skin, froze or took apart is left as the place made it.
+  autoCoat() {
+    this.coatWait = 90;
+    if (!this.torso?.parent || this.autoBatch === false || inSkin(this.head)) {
+      this.noCoat = true;
+      return;
+    }
+    if (!this.batched || !this.autoBatch) {
+      this.autoBatch = true;
+      this.batch();
+    }
+    this.syncCoat();
+  }
+
+  // Gather the kid's own solid pieces into coats (see coatCarrier above). Runs when a picture first draws
+  // the kid and now and then after it; does nothing while the pieces are the ones already copied.
+  syncCoat() {
+    this.coatT = COAT_SYNC;
+    const cast = new Map();
+    for (const c of this.coats) {
+      const srcs = c.userData.srcs;
+      // Someone switched the whole kid's shadows off, or on again: the coat keeps what they chose
+      if (c.userData.castWant) this.coatShadowOff = !c.castShadow;
+      for (let i = 0; i < srcs.length; i++) {
+        if (srcs[i].castShadow) {
+          c.userData.cast0[i] = true;
+          srcs[i].castShadow = false;
+        }
+        cast.set(srcs[i], c.userData.cast0[i]);
+      }
+    }
+    for (const c of this.shadowCarriers) for (const o of c.userData.srcs) if (!cast.has(o)) cast.set(o, c.castShadow || o.castShadow);
+    const found = [];
+    let sig = '';
+    this.body.traverse((o) => {
+      const key = coatKey(o);
+      if (!key) return;
+      const m = o.material;
+      const casts = cast.has(o) ? cast.get(o) : o.castShadow;
+      found.push([o, key, casts]);
+      sig += `${o.id}:${o.geometry.id}:${m.id}:${casts ? 1 : 0}:${key}:${batchSet.has(m) ? '' : m.color.getHex() + ':' + m.roughness},`;
+    });
+    if (sig === this.coatSig) return;
+    this.dropCoat();
+    this.dropShadow();
+    // A kid something keeps changing (a material swapped every few frames) is better off without a coat
+    if (++this.coatBuilds > 8) {
+      this.noCoat = true;
+      return;
+    }
+    this.coatSig = sig;
+    this.root.updateWorldMatrix(true, true);
+    const groups = new Map();
+    for (const f of found) {
+      if (!groups.has(f[1])) groups.set(f[1], []);
+      groups.get(f[1]).push(f);
+    }
+    for (const [key, all] of groups) {
+      if (all.length < 2) continue;
+      // The casting pieces first (the shadow pass draws that part of the index only)
+      const list = [...all.filter((f) => f[2]), ...all.filter((f) => !f[2])].slice(0, COAT_PIECES);
+      for (const f of list) f[0].castShadow = f[2];
+      const c = coatCarrier(this, list.map((f) => f[0]), key);
+      c.userData.castWant = c.castShadow;
+      if (this.coatShadowOff) c.castShadow = false;
+      for (const f of list) {
+        f[0].castShadow = false;
+        f[0].intersectsFrustum = never;
+      }
+      this.coats.push(c);
+    }
+  }
+
   // The pieces cast their own shadows again and the carriers go (before the pieces are rebuilt or merged)
   dropShadow() {
     for (const c of this.shadowCarriers || []) {
@@ -1468,6 +1936,7 @@ export class Kid {
     const ext = PROP.legExtra * k;
     if (Math.abs(ext - this.leg.ext) < 0.01) return;
     this.refit(legSpec(ext));
+    for (const leg of this.legs) leg.traverse((o) => o.isMesh && o.userData.own && (o.userData.kidOwn = true));
     if (this.batched) this.batch();
   }
 
