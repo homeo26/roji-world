@@ -333,11 +333,21 @@ async function* play(B, asH, resume = false) {
   }
   yield 'ice-stairs';
   const cx = (s) => cubes.find((c) => c.state.o && Math.abs(c.state.x - s) < 1).state.x;
-  await B.go(cx(0.4) - 0.2, -41.4);
-  await B.hopTo(cx(0.4), -43.25, chY(cx(0.4)) + 1.1, { double: true });
-  await B.hopTo(cx(3.3), -43.25, chY(cx(3.3)) + 1.1, { double: true });
-  await B.hopTo(cx(6.2), -43.25, chY(cx(6.2)) + 1.1, { double: true });
-  await B.hop(6.6, -45.4);
+  // Knocked off the stairs to the floor (a Swap pressed in the air spends the second jump): a person walks
+  // back to the first cube and climbs again
+  for (let again = 0; ; again++) {
+    try {
+      await B.go(cx(0.4) - 0.2, -41.4);
+      await B.hopTo(cx(0.4), -43.25, chY(cx(0.4)) + 1.1, { double: true });
+      await B.hopTo(cx(3.3), -43.25, chY(cx(3.3)) + 1.1, { double: true });
+      await B.hopTo(cx(6.2), -43.25, chY(cx(6.2)) + 1.1, { double: true });
+      await B.hop(6.6, -45.4);
+      break;
+    } catch (e) {
+      if (again >= 2) throw e;
+      B.mark('ice stairs again');
+    }
+  }
   }
   if (F <= 2) { // from flag 2
   await B.go(7.2, -46.6);
@@ -551,9 +561,9 @@ async function* play(B, asH, resume = false) {
   await B.wait(4.5); // Mishmish, the glass going over, the line
   yield 'cup';
   await B.wait(3); // the sign
-  await B.go(59.4, -60);
+  await B.go(59.4, asH ? -61 : -59.4);
   for (let i = 0; i < 600 && W.sx < 66; i++) {
-    steerTo(B, 64, -60); // shoulder to the slice, pushing
+    steerTo(B, 64.6, asH ? -61 : -59.4); // shoulder to the slice, pushing, side by side (two walkers aiming at one spot turned each other away from it)
     await B.frames(1);
   }
   if (W.sx < 66) throw new Error('the slice never reached the river');
@@ -631,7 +641,13 @@ async function* beyond(B, asH) {
   yield 'plug';
   await B.wait(2.4); // a line
   await B.go(64.8, SZ);
-  await B.hopTo(SX + (asH ? 0.6 : -0.9), SZ, 1.2);
+  // With two players the other one may have run the tap already: the sponge is on its way up, and the
+  // sink puts anybody left in the water aboard. Standing on it at any height is aboard.
+  try {
+    await B.hopTo(SX + (asH ? 0.6 : -0.9), SZ, 1.2);
+  } catch (e) {
+    if (!(Math.abs(me().pos.x - SX) < 1.9 && Math.abs(me().pos.z - SZ) < 1.5 && me().y > 1.1)) throw e;
+  }
   if (asH) {
     await B.go(SX + 0.6, SZ, { r: 0.25 });
     await pressOnce(B, tap, 'tap');

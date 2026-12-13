@@ -92,9 +92,18 @@ export default {
     const near = (a, x, z, d) => Math.hypot(a.pos.x - x, a.pos.z - z) < d;
     const zones = []; // where a fall or a wade puts you back at the last flag
     // The same question for a spot nobody stands on yet (asked by the follower before it steps, if the
-    // engine has the rule: see _reports/engine-requests.md, soloA). Zones with a rule of their own are left out.
+    // engine has the rule). A zone with a rule of its own (the hob, the cooker top) is asked about somebody
+    // on foot at that spot, on their own device: the partner stops at the hot glass instead of walking on.
+    const spot = { pos: { x: 0, z: 0 }, y: 0, ride: null, own: true };
     L.unsafe = (x, y, z) => {
-      for (const q of zones) if (!q.skip && x >= q.x0 && x <= q.x1 && z >= q.z0 && z <= q.z1 && y < q.below) return true;
+      for (const q of zones) {
+        if (!(x >= q.x0 && x <= q.x1 && z >= q.z0 && z <= q.z1 && y < q.below)) continue;
+        if (!q.skip) return true;
+        spot.pos.x = x;
+        spot.pos.z = z;
+        spot.y = y;
+        if (!q.skip(spot)) return true;
+      }
       return false;
     };
     const once = (bit, who, text) => {
