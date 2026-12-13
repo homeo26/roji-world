@@ -7,7 +7,7 @@ import { World, islandSdf, PADS, FUTURE, CAR_SPOT, snowAt } from './world.js';
 import { Station, BUILDERS, makePony } from './stations.js';
 import { makeScooter } from './scooter.js';
 import { BigMap } from './bigmap.js';
-import { installTextureMemory, releaseCanvases, releaseGeometry, warmAhead, warmDone, warmPlace, warmRoom, warmTotal } from './engine/texmem.js';
+import { installTextureMemory, memoryNote, releaseCanvases, releaseGeometry, warmAhead, warmDone, warmPlace, warmRoom, warmTotal } from './engine/texmem.js';
 import { buildYumYum, buildPlaza } from './places.js';
 import { Kid } from './kid.js';
 import { Car } from './car.js';
@@ -28,7 +28,7 @@ import { Weather, WEATHER_CHOICES } from './engine/weather.js';
 import { WeatherFx } from './weatherfx.js';
 import { choose } from './engine/choose.js';
 import { Physics } from './engine/physics.js';
-import { createQuality } from './engine/quality.js';
+import { createQuality, thinShadows } from './engine/quality.js';
 import { Spaces } from './engine/spaces.js';
 import { Activities } from './engine/activities.js';
 import { ArenaHost } from './engine/arena.js';
@@ -99,8 +99,24 @@ document.addEventListener('selectstart', (e) => !typing(e.target) && e.preventDe
 document.addEventListener('contextmenu', (e) => !typing(e.target) && e.preventDefault());
 
 // ------------------------------------------------------------------ renderer and scene
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: params.has('capture') });
-const BASE_RATIO = Math.min(window.devicePixelRatio, 2);
+// Phones and tablets (LITE) get the lighter build of everything that costs memory: see src/engine/texmem.js.
+// ?hd turns it off on a phone, ?lite turns it on anywhere.
+// LEAN: a start lighter still, after the browser stopped the last run or took the picture away twice (the
+// boot script in index.html keeps the count): 1 = a 512 shadow map, at most 1.5 drawing pixels per CSS pixel
+// and no room made ahead; 2 = textures up to 256 px as well, and one drawing pixel per CSS pixel.
+const TOUCH_DEVICE = window.matchMedia?.('(pointer: coarse)').matches;
+const LEAN = params.has('hd') ? 0 : boot.lean | 0;
+const LITE = !params.has('hd') && (TOUCH_DEVICE || params.has('lite') || LEAN > 0);
+// A dense phone screen (2.5 device pixels or more per CSS pixel) is drawn without multisampling: at 1852x856
+// the four samples are about 50 MB of graphics memory. It is drawn finer instead, see BASE_RATIO. Screens less
+// dense (tablets, older phones) keep it. ?aa=1 puts it back, ?aa=0 takes it off anywhere.
+const ANTIALIAS = params.has('aa') ? params.get('aa') !== '0' : !(LITE && window.devicePixelRatio >= 2.5);
+const renderer = new THREE.WebGLRenderer({ antialias: ANTIALIAS, powerPreference: 'high-performance', preserveDrawingBuffer: params.has('capture') });
+// Without multisampling a dense screen may be drawn up to its own resolution (3 drawing pixels per CSS pixel
+// on an iPhone: 29 MB of buffer where 2 with four samples took 63), where a stair-step is one screen dot. The
+// first visit starts at level 4 (2.16: a sixth more pixels than before, each drawn once instead of resolved
+// from four samples), so the governor only goes finer on a device that shows it has room.
+const BASE_RATIO = LEAN >= 2 ? 1 : Math.min(window.devicePixelRatio, LEAN ? 1.5 : ANTIALIAS ? 2 : 3);
 renderer.setPixelRatio(BASE_RATIO);
 renderer.setSize(window.innerWidth, window.innerHeight);
 // Keeps the frame rate on a slow device by lowering the resolution, then the shadow maps, and puts them back
@@ -111,11 +127,14 @@ const quality = createQuality(renderer, {
   pin: params.has('q') ? +params.get('q') || 0 : null,
   off: params.has('noq') || (params.has('capture') && !params.has('gov')),
   perf: params.has('perf'),
+  start: !ANTIALIAS && BASE_RATIO > 2 ? 4 : 0,
+  light: params.has('light'),
 });
-// Phones and tablets: textures at most 1024 px on a side, and every canvas texture's 2D canvas is let go
-// once it is on the GPU (see src/engine/texmem.js). ?hd turns the size cap off, ?lite turns it on.
-const TOUCH_DEVICE = window.matchMedia?.('(pointer: coarse)').matches;
-installTextureMemory(renderer, { maxSize: params.has('hd') ? 0 : TOUCH_DEVICE || params.has('lite') ? 1024 : 0 });
+// Phones and tablets: textures at most 512 px on a side (1024 until wave 6: 85 MB more on the graphics chip
+// for a difference that shows only in a sign's lettering seen at three times its size; ?texmax=1024 puts
+// it back), and every canvas texture's 2D canvas is let go once it is on the GPU (see src/engine/texmem.js).
+// ?hd turns the size cap off, ?lite turns it on.
+installTextureMemory(renderer, { maxSize: LITE ? +params.get('texmax') || (LEAN >= 2 ? 256 : 512) : 0, slim: LITE });
 // The browser took the 3D drawing away: an iPhone does that to a tab left in the background, and to one that
 // runs out of memory. The town's textures and vertex data are kept only on the graphics chip, so the picture
 // cannot be rebuilt in place: reload straight back into the game (progress is saved as it is made), at once
@@ -124,10 +143,13 @@ installTextureMemory(renderer, { maxSize: params.has('hd') ? 0 : TOUCH_DEVICE ||
 // in a circle. (A loss in the background, or reported as the tab comes back, is the ordinary kind.)
 const GL_LOST = 'rojidev-gl-lost';
 let glLost = false;
+let lostInFront = false;
 let shownAt = -1e9; // when the tab last came to the front
 const glReload = () => {
   if (!glLost || document.hidden) return;
   if (started) setGo({ msg: 'picture' }); // the game starts at once after the reload
+  // (lost while the game was in front: that is a device short of memory, so the reload starts one step lighter)
+  boot.end?.('reload', lostInFront ? Math.max(1, LEAN) : undefined);
   location.reload();
 };
 renderer.domElement.addEventListener('webglcontextlost', (e) => {
@@ -135,6 +157,7 @@ renderer.domElement.addEventListener('webglcontextlost', (e) => {
   if (glLost) return;
   glLost = true;
   const away = document.hidden || performance.now() - shownAt < 3000;
+  lostInFront = !away;
   let again = false;
   try {
     again = !away && Date.now() - (+sessionStorage.getItem(GL_LOST) || 0) < 60000;
@@ -142,12 +165,18 @@ renderer.domElement.addEventListener('webglcontextlost', (e) => {
   } catch {
     /* no session storage: reload once all the same */
   }
+  // (kept for the next visit's ?perf readout; the card's Reload starts the game in its lightest state)
+  boot.run && (boot.run.lost = 1);
+  boot.note?.(`graphics context lost${again ? ' again within a minute' : ''}${away ? ' (tab was away)' : ''}`);
   const el = document.createElement('div');
   el.id = 'gl-lost';
   el.innerHTML = again
     ? '<div><b>Roji World needs a fresh start</b><p>This device ran short of memory for the 3D island. Your progress is saved.</p><button type="button">Reload</button></div>'
     : '<div><b>One moment</b><p>Bringing the island back. Your progress is saved.</p></div>';
-  el.querySelector('button')?.addEventListener('click', () => location.reload());
+  el.querySelector('button')?.addEventListener('click', () => {
+    boot.end?.('reload', 2);
+    location.reload();
+  });
   document.body.appendChild(el);
   if (!again) setTimeout(glReload, 600);
 });
@@ -242,13 +271,16 @@ scene.fog = new THREE.Fog(SKY.clone(), 42, 120);
 // to be made (a second on a slow GPU) while the island could have been built meanwhile.
 renderer.capabilities.getMaxAnisotropy();
 const pmrem = new THREE.PMREMGenerator(renderer);
-scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+// (a phone makes the reflection map from a cube of 128 instead of 256: 1.5 MB for 6, behind a reflection that
+// is drawn at 0.3; the generator's own working copy, as big again, is let go on every device once it is made)
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04, 0.1, 100, LITE ? { size: 128 } : {}).texture;
+pmrem.dispose();
 scene.environmentIntensity = 0.3;
 const hemi = new THREE.HemisphereLight('#fff6ea', '#7fae74', 1.35);
 scene.add(hemi);
 const sun = new THREE.DirectionalLight('#fff0d8', 2.5);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.mapSize.setScalar(+params.get('shadow') || (LEAN ? 512 : LITE ? 1024 : 2048)); // a phone: 8 MB instead of 32
 sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.04;
 sun.shadow.radius = 2;
@@ -348,7 +380,10 @@ await bootStep(0.3, 'Downloading the town');
 const warmPlaces = () => {
   if (params.has('nowarmahead')) return;
   try {
-    warmAhead(scene, camera, spaces.places.map((s) => s.inst.group), { draw: !PARALLEL });
+    // (a phone always draws them: what is on the graphics chip leaves the page at once, so loading never holds
+    // the whole town twice)
+    if (LITE) for (const s of spaces.places) if (s.id !== 'ski') releaseGeometry(s.inst.group, { all: true });
+    warmAhead(scene, camera, spaces.places.map((s) => s.inst.group), { draw: !PARALLEL || LITE });
   } catch (e) {
     if (DEV) console.warn('warm ahead failed', e); // the warm-up before Ready does it all, as it used to
   }
@@ -1861,7 +1896,7 @@ function cullPlaces() {
   camera.updateMatrixWorld();
   viewFrustum.setFromProjectionMatrix(cullMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
   let shadow = null;
-  if (renderer.shadowMap.enabled && sun.castShadow) {
+  if (renderer.shadowMap.enabled && sun.castShadow && !keepShadow()) {
     sun.updateMatrixWorld();
     sun.target.updateMatrixWorld();
     sun.shadow.updateMatrices(sun);
@@ -1876,7 +1911,7 @@ let warmedAt = -1; // how many objects the town had when the warm-up in frame() 
 // While the start screen shows, the insides of the home and the cinema (Weekend 1), built otherwise the first
 // time someone goes in, are built and warmed with their lights on and the kids in them, so going in the first
 // time does not freeze for a few seconds. One room at a time, a few pieces a frame.
-const PREWARM = ['home', 'cinema'];
+const PREWARM = LEAN ? [] : ['home', 'cinema']; // a lean start builds a room when someone goes in
 let homeWarm = false;
 const roomCam = new THREE.PerspectiveCamera(40, 1.6, 0.1, 80);
 function warmHome() {
@@ -1897,7 +1932,10 @@ function warmHome() {
   roomCam.updateMatrixWorld();
   const kids = Object.values(actors).map((a) => a.kid.root);
   if (warmRoom(scene, roomCam, rec.space.inst.group, kids, { max: 40 })) releaseCanvases(rec.space.inst.group);
-  else rec.warm = true;
+  else {
+    rec.warm = true;
+    if (LITE) releaseGeometry(rec.space.inst.group, { all: true }); // nothing in a room is tapped or measured
+  }
 }
 const placeView = { pos: camera.position, far: 120 }; // places past the fog from the camera are not drawn
 const carVel = new THREE.Vector3();
@@ -2022,9 +2060,14 @@ function updateCamera(dt, t) {
   const r0 = center.dot(sunRight);
   const u0 = center.dot(sunUp);
   sunCenter.copy(center).addScaledVector(sunRight, Math.round(r0 / texel) * texel - r0).addScaledVector(sunUp, Math.round(u0 / texel) * texel - u0);
+  // (on a frame that keeps the last shadow map, see frame(), the light stays where that map was drawn from)
+  if (keepShadow()) return;
   sun.position.copy(sunCenter).add(SUN_OFFSET);
   sun.target.position.copy(sunCenter);
 }
+// The processor is the limit (quality.light): every other frame keeps the shadow map of the frame before, a
+// third of the town's draw calls. Moving things' shadows then move at half the frame rate.
+const keepShadow = () => quality.light && (frameCount & 1) === 1 && !!sun.shadow.map && !arena.active;
 
 // ------------------------------------------------------------------ start screen
 const introEl = document.getElementById('intro');
@@ -2786,10 +2829,15 @@ function frame() {
     updateClock();
     updateWeather();
   }
-  if (frameCount % 300 === 150) releaseCanvases(scene); // new rooms and redrawn boards let go of their canvases too
+  if (frameCount % 300 === 150) {
+    releaseCanvases(scene); // new rooms and redrawn boards let go of their canvases too
+    if (LITE && spaces.inside) releaseGeometry(spaces.inside.inst.group, { all: true }); // and a room built on the way in, its arrays
+    if (LITE) thinShadows(scene);
+  }
 
   world.update(dt, t, { W, inside: !!spaces.inside, a: P().pos, b: C().pos });
   placeView.far = scene.fog ? scene.fog.far : 120;
+  spaces.thin = quality.light;
   spaces.update(dt, t, P().pos, placeView);
   // One town object every other frame goes to the GPU from the start screen on, so none of them stalls a frame later
   // when it first comes into view
@@ -2807,7 +2855,9 @@ function frame() {
   cullPlaces();
   online?.late();
   if (started && !spaces.inside && frameCount % 2 === 0) minimap.draw(mount?.type === 'car' ? car.root.position : P().pos, mount?.type === 'car' ? car.yaw : P().yaw, stamps, t, C().pos, car.root.position);
+  renderer.shadowMap.autoUpdate = !keepShadow();
   renderer.render(scene, camera);
+  renderer.shadowMap.autoUpdate = true; // a minigame's own picture always draws its shadows
 
   frameCount++;
   fpsFrames++;
@@ -2823,8 +2873,8 @@ await bootStep(0.97, 'Mixing the paints');
 releaseCanvases(scene);
 // Touch devices: the town's merged buildings keep their vertex data only on the GPU (the ski hill is
 // raycast by a love secret, so it keeps its own)
-if (TOUCH_DEVICE && !params.has('hd')) {
-  for (const s of spaces.places) if (s.id !== 'ski') releaseGeometry(s.inst.group);
+if (LITE) {
+  for (const s of spaces.places) if (s.id !== 'ski') releaseGeometry(s.inst.group, { all: true });
   releaseGeometry(world.statics);
 }
 // Where the browser compiles shaders in the background, start them all now. Elsewhere the warm-up below
@@ -2852,7 +2902,30 @@ if (DEV) boot.log?.push(['programs after precompile', renderer.info.programs.len
   scene.matrixWorldAutoUpdate = true;
   releaseCanvases(scene);
 }
+if (LITE) thinShadows(scene);
 renderer.setAnimationLoop(frame);
+// Every few seconds: where the game is and what memory figures this browser gives, kept for the next visit's
+// ?perf readout (index.html). An iPhone gives no memory figure of its own, so these are the game's counts.
+if (boot.beat) {
+  const where = () => {
+    try {
+      if (!started) return 'start screen';
+      const g = arena.current?.id || arena.current?.def?.id;
+      return (arena.active || gameOpen ? `game ${g || ''}` : spaces.inside ? `inside ${spaces.inside.id}` : 'town') + ` level ${quality.level}`;
+    } catch {
+      return 'playing';
+    }
+  };
+  const figures = () => {
+    const m = renderer.info.memory;
+    const c = renderer.domElement;
+    const heap = performance.memory ? ` heap ${Math.round(performance.memory.usedJSHeapSize / 1048576)} MB` : '';
+    return `${c.width}x${c.height} geometries ${m.geometries} textures ${m.textures} shaders ${renderer.info.programs?.length || 0} ${memoryNote()}${heap}`;
+  };
+  boot.figures = figures;
+  boot.where = where;
+  setInterval(() => !document.hidden && boot.beat(where(), figures()), 5000);
+}
 
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;

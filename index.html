@@ -29,6 +29,85 @@
       (() => {
         const NET = 0.5; // share of the bar for downloading; the rest is building the island
         const B = (window.__boot = { log: [] }); // log: [ms, percent, label] for each step, for tests
+        // The last runs on this device, so that after a crash the next visit can say what the last one saw
+        // (open the game with ?perf) and can start lighter instead of crashing in a circle. A run that did not
+        // end by being closed, hidden or reloaded was stopped by the browser: on a phone that is nearly always
+        // the tab running out of memory. Kept on this device only (the key is not one a room shares).
+        const RUNS = 'rojidev-runs';
+        const query = new URLSearchParams(location.search);
+        let runs = [];
+        try {
+          runs = JSON.parse(localStorage.getItem(RUNS)) || [];
+        } catch (e) {}
+        if (!Array.isArray(runs)) runs = [];
+        const prev = runs[runs.length - 1] || null;
+        const phone = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
+        // lean: how light this run starts. 0 as designed; 1 after a run the browser stopped; 2 after two, or
+        // after the "needs a fresh start" card. It stays where it last worked. ?lean=0 (or 1, 2) sets it.
+        let lean = prev ? Math.max(0, Math.min(2, (prev.next != null ? prev.next : prev.lean) | 0)) : 0;
+        if (prev && !prev.end && (phone || prev.lost)) lean = Math.min(2, lean + 1);
+        if (query.has('lean')) lean = Math.max(0, Math.min(2, +query.get('lean') || 0));
+        const t0 = performance.now();
+        const secs = () => Math.round((performance.now() - t0) / 1000);
+        const run = { at: Date.now(), lean: lean, scr: innerWidth + 'x' + innerHeight + '@' + (window.devicePixelRatio || 1), stage: 'page opened', s: 0, n: 0, ev: [] };
+        runs.push(run);
+        while (runs.length > 5) runs.shift();
+        const keep = () => {
+          run.s = secs();
+          try {
+            localStorage.setItem(RUNS, JSON.stringify(runs));
+          } catch (e) {}
+        };
+        keep();
+        B.lean = lean;
+        B.run = run;
+        // where the game is and what memory figures the browser gives (src/main.js calls it every few seconds)
+        B.beat = (stage, mem) => {
+          if (stage) run.stage = stage;
+          if (mem) run.mem = mem;
+          keep();
+        };
+        // something worth knowing after a crash: the first few are kept with the time and the place
+        B.note = (text) => {
+          run.n++;
+          if (B.where) {
+            try {
+              run.stage = B.where();
+            } catch (e) {}
+          }
+          if (run.ev.length < 8) run.ev.push([secs(), run.stage, String(text).slice(0, 160)]);
+          keep();
+        };
+        B.end = (how, nextLean) => {
+          if (how) run.end = how;
+          else delete run.end;
+          if (nextLean != null) run.next = nextLean; // what the visit after this one starts at
+          keep();
+        };
+        window.addEventListener('pagehide', () => run.end !== 'reload' && B.end('closed'));
+        document.addEventListener('visibilitychange', () => run.end !== 'reload' && B.end(document.hidden ? 'hidden' : null));
+        const ago = (ms) => (ms < 90000 ? Math.round(ms / 1000) + ' s' : ms < 5400000 ? Math.round(ms / 60000) + ' min' : Math.round(ms / 3600000) + ' h');
+        B.last = () => {
+          const out = [];
+          for (let i = runs.length - 2; i >= 0 && out.length < 3; i--) {
+            const r = runs[i];
+            out.push((r.end ? 'run ' : 'STOPPED run ') + ago(run.at - r.at) + ' ago: ' + (r.end || 'not closed') + ' after ' + r.s + ' s at "' + r.stage + '"' + ' lean ' + (r.lean | 0) + ' ' + r.scr);
+            if (r.mem) out.push('  ' + r.mem);
+            for (const e of r.ev || []) out.push('  ' + e[0] + ' s [' + e[1] + '] ' + e[2]);
+            if (r.n > (r.ev || []).length) out.push('  and ' + (r.n - r.ev.length) + ' more');
+          }
+          return out.length ? out.join('\n') : 'no earlier run on this device';
+        };
+        if (query.has('perf')) {
+          // shown from the first moment of loading (the readout itself only comes with the game)
+          document.addEventListener('DOMContentLoaded', () => {
+            const el = document.createElement('div');
+            el.id = 'perf-last';
+            el.style.cssText = 'position:fixed;z-index:9999;left:max(6px,env(safe-area-inset-left));top:max(4px,env(safe-area-inset-top));max-width:72vw;padding:4px 7px;border-radius:8px;background:rgba(20,16,28,.8);color:#ffe9a8;font:600 10px/1.3 ui-monospace,Menlo,monospace;white-space:pre-wrap;pointer-events:none';
+            el.textContent = 'this run: lean ' + lean + '\n' + B.last();
+            document.body.appendChild(el);
+          });
+        }
         const base = new URL('.', location.href).pathname;
         const seen = new Set();
         const early = [];
@@ -95,6 +174,7 @@
           last = performance.now();
           render();
           B.log.push([Math.round(last), shown, label, Math.round(bytes / 1024)]);
+          B.beat('loading ' + shown + '% ' + label);
         };
         B.done = () => {
           done = true;
@@ -106,13 +186,20 @@
           // drawn the choice by now), in the same paint as the first picture of the town
           $('intro').classList.remove('is-failed');
           document.body.classList.add('boot-done');
+          B.beat('start screen');
         };
         // A script error alone is not fatal (the game often carries on); give up only if loading also stops
         B.fail = (msg) => {
           if (!done) error = msg || 'error';
         };
-        window.addEventListener('error', (e) => B.fail(e.message));
-        window.addEventListener('unhandledrejection', (e) => B.fail(String(e.reason)));
+        window.addEventListener('error', (e) => {
+          B.fail(e.message);
+          B.note('error: ' + e.message + (e.filename ? ' @' + e.filename.split('/').pop() + ':' + e.lineno : ''));
+        });
+        window.addEventListener('unhandledrejection', (e) => {
+          B.fail(String(e.reason));
+          B.note('rejected: ' + ((e.reason && (e.reason.stack || e.reason.message)) || e.reason));
+        });
         const watch = setInterval(() => {
           if (done) return clearInterval(watch);
           if (list) onEntries(performance.getEntriesByType('resource')); // in case the observer is not supported

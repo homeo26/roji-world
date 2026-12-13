@@ -25,9 +25,10 @@ const lerp = (a, b, k) => a + (b - a) * k;
 
 // the chapter's own numbers, as one piece, so the host sends them with the rest
 KINDS.hworld = (L) => {
-  const state = { spin: 0, arm: 0, armIn: 0, boat: 0, boatIn: 0, float: 0, float2: 0, float3: 0, chime: 0, brake: 0, mir: 0, leaf: 0, corkHome: 0, raft: 0, tow: 0, lure: 0, tug: 0, ball: 0, round: 0, groom: 0, tail: 0, wave: 0, waveOn: 0, tip: 0, cork: 0, bead: 0, moth: 0, mothX: 0, mothY: 0, mothZ: 0, key: 0, keyY: 0, lock: 0, flap: 0, dawn: 0, said: 0, said2: 0 };
+  const state = { spin: 0, arm: 0, armIn: 0, boat: 0, boatIn: 0, float: 0, float2: 0, float3: 0, chime: 0, brake: 0, mir: 0, leaf: 0, corkHome: 0, raft: 0, tow: 0, lure: 0, tug: 0, ball: 0, round: 0, groom: 0, tail: 0, wave: 0, waveOn: 0, tip: 0, cork: 0, bead: 0, moth: 0, mothX: 0, mothY: 0, mothZ: 0, key: 0, keyY: 0, lock: 0, flap: 0, dawn: 0, clk: 0, said: 0, said2: 0 };
   const zero = { ...state };
-  return { id: 'hworld', kind: 'hworld', pos: new THREE.Vector3(0, -60, 0), state, reset: () => Object.assign(state, zero), update() {} };
+  // smooth: what moves steadily glides on the device the owner feeds six times a second (a boat, a lift and a tug that carry somebody)
+  return { id: 'hworld', kind: 'hworld', pos: new THREE.Vector3(0, -60, 0), state, smooth: { spin: 0.5, arm: 0.3, boat: 0.15, leaf: 0.3, raft: 0.15, chime: 0.5, tip: 0.3, tug: 0.5 }, reset: () => Object.assign(state, zero), update() {} };
 };
 
 // the tin boat: where it is and what it carries; the level moves it and the engine carries its riders
@@ -794,14 +795,15 @@ export default {
         W.chime = clamp(W.chime + (held ? dt / 0.5 : -dt / 0.9), 0, 1);
       }
       const solo = !(host.net && host.net.live);
+      const ct = W.clk; // the shared clock: both devices see the tubes in the same place
       for (const [i, tb] of tubes.entries()) {
-        const sw = CH.rest[i] + Math.sin(t * 1.7) * 1.5 * (i ? -1 : 1);
+        const sw = CH.rest[i] + Math.sin(ct * 1.7) * 1.5 * (i ? -1 : 1);
         const x = lerp(sw, CH.aside[i], W.chime);
         tb.position.set(x, CH.y, CH.z);
-        tb.rotation.z = (1 - W.chime) * Math.cos(t * 1.7) * 0.28 * (i ? -1 : 1);
+        tb.rotation.z = (1 - W.chime) * Math.cos(ct * 1.7) * 0.28 * (i ? -1 : 1);
         if (W.chime > 0.7) continue;
         for (const a of L2.actors) {
-          if (a.respawn > 0 || a.y < 7 || a.y > 10 || (solo && a !== host.me)) continue; // the partner of somebody playing alone ducks under
+          if (!L2.moves(a) || a.respawn > 0 || a.y < 7 || a.y > 10 || (solo && a !== host.me)) continue; // each device judges its own character; the partner of somebody playing alone ducks under
           if (Math.abs(a.pos.z - CH.z) < 1.5 && Math.abs(a.pos.x - x) < 1.5) L2.sendBack(a);
         }
       }
@@ -955,11 +957,14 @@ export default {
       }
       if (L2.owner) W.tug = Math.min(1, W.tug + dt / 0.8);
       const k = W.tug * W.tug * (3 - 2 * W.tug);
-      r.pos.x = lerp(tugFrom[0], 2.2, k);
-      r.pos.z = lerp(tugFrom[2], -198.4, k);
-      r.y = r.ground = lerp(tugFrom[1], 7.4, k) + Math.sin(k * Math.PI) * 1.3;
-      r.vy = 0;
-      r.vel.set(0, 0, 0);
+      if (L2.moves(r)) {
+        // her own device carries her (the other one draws her from what it sends)
+        r.pos.x = lerp(tugFrom[0], 2.2, k);
+        r.pos.z = lerp(tugFrom[2], -198.4, k);
+        r.y = r.ground = lerp(tugFrom[1], 7.4, k) + Math.sin(k * Math.PI) * 1.3;
+        r.vy = 0;
+        r.vel.set(0, 0, 0);
+      }
       if (W.tug >= 1 && L2.owner) {
         W.tug = 0;
         L2.burst(V.set(2.2, 8, -198.4), ['#ffd0cc', '#ffffff'], 10);
@@ -1331,6 +1336,7 @@ export default {
     L.zone({ x0: -19, x1: 19, z0: -321, z1: -283.1, below: 7.6 }); // the water: a splash, and back to the rim
     L.dress(B.buildPlinth(), [0, 0, -302]);
     round(0, -302, 5.8, 8);
+    solid(-7.05, -5.4, -303.4, -302.1, 8); // the gangplank over the moored boat's deck (art/homeward-boat.js)
     round(0, -302, 3.3, 17, { see: true }); // the fountain's column
     const ROUTE = [[-8.2, -303], [-9.6, -309], [-3, -314.2], [6, -313], [12.4, -306], [12.8, -296], [8, -288.6], [0, -284.9]]; // from the plinth (0) round the column to the rim (1)
     const legs = ROUTE.slice(1).map((q, i) => Math.hypot(q[0] - ROUTE[i][0], q[1] - ROUTE[i][1]));
@@ -1429,7 +1435,8 @@ export default {
         else {
           const any = L2.actors.some(aboard);
           const blocked = FLOATS.some((f) => !W[f.key] && W.boat <= f.q + 0.02 && W.boat > f.q - 0.1);
-          if (motor.lit && any && !blocked) W.boat = Math.max(0, W.boat - dt * 0.022); // three quarters of a minute, round the column
+          if (any && W.boat <= 0.03 && W.boat > 0) W.boat = Math.max(0, W.boat - dt * 0.022); // the last metre it glides in by itself: the motor's light goes out at 0.02, and it must not stop a jump short of the plinth
+          else if (motor.lit && any && !blocked) W.boat = Math.max(0, W.boat - dt * 0.022); // three quarters of a minute, round the column
           else if (!motor.lit && (!any || W.boat > 0.02) && W.boat < 1) W.boat = Math.min(1, W.boat + dt * (any ? 0.008 : 0.09)); // it drifts back, slowly under a rider
         }
       }
@@ -1466,8 +1473,30 @@ export default {
     });
     L.exit({ at: [0, 8, -297.7], r: 1.7, needsBoth: true, text: 'Together' });
 
+    // Each device ends the chapter when it sees both of them on the pad, and the other player is drawn a
+    // moment behind. Whoever only brushed the pad's edge ended it on their own screen and walked on, and the
+    // other screen never saw them on it. So once it has ended here, this device's own character stays on
+    // the pad, where the other device sees it.
+    L.every((L2) => {
+      if (!host.done) return;
+      const e = L2.exits[0];
+      for (const a of L2.actors) {
+        if (!L2.moves(a) || a.respawn > 0) continue;
+        const dx = a.pos.x - e.at[0];
+        const dz = a.pos.z - e.at[2];
+        const d = Math.hypot(dx, dz);
+        const keep = Math.max(0.3, e.r - 0.6);
+        if (d > keep) {
+          a.pos.x = e.at[0] + (dx / d) * keep;
+          a.pos.z = e.at[2] + (dz / d) * keep;
+        }
+        a.vel.set(0, 0, 0);
+      }
+    });
+
     // ------------------------------------------------------------ the paws, the tail and the wave
     let resumed = false;
+    let dawnK = -1;
     L.every((L2, dt, t) => {
       // Coming back to a flag past a round (a reload, or the chapter screen): that round is over
       if (!resumed && L2.owner) {
@@ -1491,7 +1520,7 @@ export default {
       const lured = W.lure >= LURE.length;
       const line = W.round === 0 ? -96.4 : W.round === 1 || (W.round === 2 && !lured) ? -103.2 : 0;
       for (const a of L2.actors) {
-        if (a.respawn > 0 || a.y > 2.6) continue;
+        if (!L2.moves(a) || a.respawn > 0 || a.y > 2.6) continue;
         const led = a !== host.me && !(host.net && host.net.live); // the partner of somebody playing alone trots beside the wave
         const scoop = (line && !(led && W.round === 2) && a.pos.z < line && a.pos.z > -128) || (W.round === 2 && lured && !led && a.y < 0.7 && a.pos.z < -114.6 && a.pos.z > -127.4);
         if (!scoop) continue;
@@ -1501,6 +1530,8 @@ export default {
       const groom = W.groom > 0;
       if (L2.owner && W.groom > 0) W.groom = dazzle.lit ? 1 : 0;
       // round one: three paws swiping across the rug, still while he grooms
+      // one clock for what swings and sweeps: the owner's is the one that counts, the other device runs on between its messages
+      W.clk = (W.clk + dt) % (Math.PI * 20);
       const on1 = W.round === 0;
       for (const [i, paw] of paws.entries()) {
         const live = (i < 2 && on1) || (i === 2 && W.round === 2 && lured);
@@ -1512,7 +1543,7 @@ export default {
           paw.rotation.y = Math.sin(t * 1.3) * 0.4;
           continue;
         }
-        const ph2 = t * (groom ? 0 : 0.8) + i * 2.1;
+        const ph2 = (groom ? 0 : W.clk * 0.8) + i * 2.1; // the shared clock: a paw is in the same place on both screens
         const x = Math.sin(ph2) * 9;
         const z = i === 2 ? -116 - Math.cos(ph2 * 0.7) * 6 : -89.4 - i * 5.4;
         // while he grooms, the paws lift away: that is what the three seconds are for
@@ -1520,7 +1551,7 @@ export default {
         if (groom) continue;
         paw.rotation.y = Math.sin(ph2) * 0.5;
         // a paw sends you tumbling: it is a knock, never a loss
-        for (const a of L2.actors) if (!(a.respawn > 0) && a.y < 2.6 && Math.hypot(a.pos.x - x, a.pos.z - z) < 2.9) L2.sendBack(a);
+        for (const a of L2.actors) if (L2.moves(a) && !(a.respawn > 0) && a.y < 2.6 && Math.hypot(a.pos.x - x, a.pos.z - z) < 2.9) L2.sendBack(a);
       }
       // round two: the tail sweeping the doorway like a boom
       const on2 = W.round === 1;
@@ -1530,7 +1561,7 @@ export default {
         const x = Math.sin(W.tail) * 10;
         tail.position.set(x, 1.4, -101);
         tail.rotation.y = Math.cos(W.tail) * 0.6;
-        for (const a of L2.actors) if (!(a.respawn > 0) && a.y < 2.4 && Math.hypot(a.pos.x - x, a.pos.z + 101) < 2.6) L2.sendBack(a);
+        for (const a of L2.actors) if (L2.moves(a) && !(a.respawn > 0) && a.y < 2.4 && Math.hypot(a.pos.x - x, a.pos.z + 101) < 2.6) L2.sendBack(a);
       }
       // Mishmish himself: sitting, then after the ball, flopped and asleep
       const cat = mish.cat;
@@ -1563,8 +1594,8 @@ export default {
       // night into dawn, once they are through the flap
       const lead = host.me;
       const k = clamp((-lead.pos.z - 198) / 54, 0, 1);
-      if (Math.abs(k - W.dawn) > 0.002) {
-        W.dawn = k;
+      if (Math.abs(k - dawnK) > 0.002) {
+        dawnK = k; // each device's own sky, from where its own player is (it used to be shared, and the two fought over it)
         const col = NIGHT.clone().lerp(DAWN, k);
         const sc = L2.ctx.scene;
         sc.background = col;

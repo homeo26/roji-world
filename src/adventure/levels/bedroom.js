@@ -495,8 +495,11 @@ export default {
     bigPillow.position.set(-7, P, -254.3);
     L.add(L.live(bigPillow));
     solid(-7, 5, -258.4, -250.4, undefined);
+    // The other player's shot is decided again on the device that owns the pieces, a moment after they saw
+    // the case tight: a shot that lands just as it springs back still counts there, and holds it again.
+    let caseUp = 9;
     const caseFold = L.piece('crease', { name: 'f12', at: [-2.5, P, -249.2], hold: 3.2, speed: 2.4, stay: () => !!haulLine.state.o, want: () => !haulLine.state.o && caseFold.state.s === 0 });
-    const haulLine = line({ name: 't14', mode: 'tie', keep: true, a: [4.2, P + 0.55, -249.6], b: [8.4, P + 5.4, -251.6], foot: 0.55, range: 3.2, can: () => caseFold.k > 0.6 }, 'peg', null);
+    const haulLine = line({ name: 't14', mode: 'tie', keep: true, a: [4.2, P + 0.55, -249.6], b: [8.4, P + 5.4, -251.6], foot: 0.55, range: 3.2, can: () => caseFold.k > 0.6 || (L.owner && caseUp < 0.8) }, 'peg', null);
     L.dress(A.cyl(0.4, 0.5, 5.6, A.C.wood, 8.4, P + 2.8, -251.9, 10));
     L.dress(A.ball(0.75, A.C.woodDark, 8.4, P + 5.9, -251.9));
     round(8.4, -251.9, 0.55, undefined);
@@ -510,6 +513,27 @@ export default {
     L.dress(A.doorway(), [12.5, 0, -262]);
     L.beat({ at: [11, P + 3.2, -246.6], r: 1.8, cam: [12.5, 14, -262], lines: [['homama', 'Night already. The long way home, then.']] });
     L.exit({ at: [12.6, P + 3.2, -249.4], r: 2.2 });
+
+    // Each device ends the chapter when it sees both of them on the pad, and the other player is drawn a
+    // moment behind. Whoever only brushed the pad's edge ended it on their own screen and walked on, and the
+    // other screen never saw them on it. So once it has ended here, this device's own character stays on
+    // the pad, where the other device sees it.
+    L.every((L2) => {
+      if (!host.done) return;
+      const e = L2.exits[0];
+      for (const a of L2.actors) {
+        if (!L2.moves(a) || a.respawn > 0) continue;
+        const dx = a.pos.x - e.at[0];
+        const dz = a.pos.z - e.at[2];
+        const d = Math.hypot(dx, dz);
+        const keep = Math.max(0.3, e.r - 0.6);
+        if (d > keep) {
+          a.pos.x = e.at[0] + (dx / d) * keep;
+          a.pos.z = e.at[2] + (dz / d) * keep;
+        }
+        a.vel.set(0, 0, 0);
+      }
+    });
 
     for (const m of A.owned.splice(0)) L.own(m);
 
@@ -768,6 +792,8 @@ export default {
         cushCol.h = P + 6.4 * (1 - 0.85 * cushK);
       }
       // ---- Roji's pillow
+      caseUp = caseFold.k > 0.6 ? 0 : caseUp + dt;
+      if (L2.owner && haulLine.state.o && caseFold.state.s === 0) caseFold.state.s = 1; // strung in the margin: the case is tight again and stays
       bigPillow.rotation.z = caseFold.k * 0.035 + W.haul * 0.3;
       ring.visible = !!haulLine.state.o && W.haul < 1;
       ring.scale.setScalar(1 + Math.sin(t * 5) * 0.06);

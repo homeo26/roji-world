@@ -328,6 +328,27 @@ export default {
     L.beat({ at: [FX, 14, -187.2], r: 1.4, lines: [['homama', 'After you, doctor.'], ['roji', 'Side by side, engineer.']] });
     const way = L.exit({ at: [FX, 14, -187.3], r: 1.1, needsBoth: true });
 
+    // Each device ends the chapter when it sees both of them on the pad, and the other player is drawn a
+    // moment behind. Whoever only brushed the pad's edge ended it on their own screen and walked on, and the
+    // other screen never saw them on it. So once it has ended here, this device's own character stays on
+    // the pad, where the other device sees it.
+    L.every((L2) => {
+      if (!host.done) return;
+      const e = L2.exits[0];
+      for (const a of L2.actors) {
+        if (!L2.moves(a) || a.respawn > 0) continue;
+        const dx = a.pos.x - e.at[0];
+        const dz = a.pos.z - e.at[2];
+        const d = Math.hypot(dx, dz);
+        const keep = Math.max(0.3, e.r - 0.6);
+        if (d > keep) {
+          a.pos.x = e.at[0] + (dx / d) * keep;
+          a.pos.z = e.at[2] + (dz / d) * keep;
+        }
+        a.vel.set(0, 0, 0);
+      }
+    });
+
     // falls: off a chair or out of the drawer's lane, and anywhere past the drawer
     L.zone({ z0: -9.9, z1: -45, below: 1.4 });
     L.zone({ z0: -45, z1: -400, below: 4.6 });

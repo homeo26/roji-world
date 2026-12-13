@@ -12,7 +12,7 @@
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export function start(adv, { fast = true, from = 0, to = 99, asH = false } = {}) {
+export function start(adv, { fast = true, from = 0, to = 99, asH = false, route = null } = {}) {
   const L = adv.L;
   const bot = { ax: { x: 0, y: 0 }, held: new Set(), pressed: new Set() };
   const input = adv.ctx.input;
@@ -707,13 +707,26 @@ export function start(adv, { fast = true, from = 0, to = 99, asH = false } = {})
         await B.go(-2.6, -269.4);
         await B.go(0, -268, { r: 0.35 });
         await B.look(3);
-        await B.go(0, -270.9, { r: 0.4, timeout: 12 });
-        await B.light('chalk leaf 1', 0.5);
-        await B.go(0, -275, { r: 0.4, timeout: 12 });
-        await B.light('chalk leaf 2', 0.5);
-        await B.go(0, -277.6, { r: 0.4, timeout: 12 });
-        await B.light('chalk leaf 3', 0.5);
-        await B.go(0, -279.6, { r: 0.4, timeout: 12 });
+        // up the ivy. A chalk leaf that goes out underfoot drops you beside the ivy: a player walks back to
+        // its foot and climbs again, and so does the walk
+        for (let k = 0; ; k++) {
+          try {
+            await B.go(0, -270.9, { r: 0.4, timeout: 12 });
+            await B.light('chalk leaf 1', 0.5);
+            await B.go(0, -275, { r: 0.4, timeout: 12 });
+            await B.light('chalk leaf 2', 0.5);
+            await B.go(0, -277.6, { r: 0.4, timeout: 12 });
+            await B.light('chalk leaf 3', 0.5);
+            await B.go(0, -279.6, { r: 0.4, timeout: 12 });
+            break;
+          } catch (e) {
+            if (e.message === 'done' || k >= 3 || me().y > 7.5) throw e;
+            how.push(`fell off the ivy at ${me().pos.x.toFixed(1)},${me().y.toFixed(1)},${me().pos.z.toFixed(1)}: again from its foot`);
+            await B.go(-2.8, -272.4, { timeout: 10 }).catch(() => 0);
+            await B.go(-2.6, -269.4, { timeout: 10 }).catch(() => 0);
+            await B.go(0, -268, { r: 0.35, timeout: 10 });
+          }
+        }
         await B.go(0.6, -281, { timeout: 8 });
         await B.read(5.2);
       },
@@ -725,6 +738,7 @@ export function start(adv, { fast = true, from = 0, to = 99, asH = false } = {})
         await B.go(0, -281.6);
         await B.callMate(() => B.W.boatIn >= 1, { what: 'the boat reeled in', timeout: 40 });
         await B.read(2.6);
+        await B.go(0, -282.2, { r: 0.3, timeout: 6 }).catch(() => 0); // square to the moored boat: a slanted step off the rim misses its round deck
         await B.go(0, -284.6, { r: 0.6, timeout: 8 });
         const stern = () => { const c = B.named('solar motor'); return [c.pos.x, c.pos.y, c.pos.z]; };
         await B.look(2.4);
@@ -763,6 +777,7 @@ export function start(adv, { fast = true, from = 0, to = 99, asH = false } = {})
           if (!B.W.float2 && B.W.boat < 0.5) await B.callMate(() => B.W.float2 >= 1, { what: 'the second tin can pulled aside', timeout: 20 });
           if (!B.W.float3 && B.W.boat < 0.23) await B.callMate(() => B.W.float3 >= 1, { what: 'the third tin can pulled aside', timeout: 20 });
         }
+        await B.until(() => B.W.boat <= 0.001, 8).catch(() => 0); // it glides the last metre in to its mooring
         if (asH) how.push(`off the boat from ${me().pos.x.toFixed(1)},${me().y.toFixed(1)},${me().pos.z.toFixed(1)}, boat ${B.W.boat.toFixed(2)}, motor at ${B.named('solar motor').pos.x.toFixed(1)},${B.named('solar motor').pos.z.toFixed(1)}`);
         await B.go(-5, -303, { timeout: 10, r: asH ? 1 : 0.45 });
         await B.read(5.2);
@@ -829,5 +844,68 @@ export function start(adv, { fast = true, from = 0, to = 99, asH = false } = {})
     }
     yield { done: true, t: adv.time, marks, how, drops: adv.drops, finished: !!adv.done };
   }
+  if (typeof route === 'function' && route !== start) {
+    // a route of its own (two players: Homama's half of a stretch), with the same helpers and the same report
+    B.bot = bot;
+    B.frame = frame;
+    B.stop = stop;
+    return (async function* () {
+      try {
+        yield* route(B);
+      } catch (e) {
+        if (e.message !== 'done') {
+          yield { done: true, error: e.message, t: adv.time, marks, how, drops: adv.drops, cp: adv.lastCp?.i };
+          return;
+        }
+      }
+      yield { done: true, t: adv.time, marks, how, drops: adv.drops, finished: !!adv.done };
+    })();
+  }
   return run();
+}
+
+// Two players, the tin boat, Homama's half on his own device: he reels the boat in from the rim, walks
+// aboard beside her, pulls each tin can aside as the boat stops at it, and walks off over the gangplank.
+export async function* boatH(B) {
+  const { adv, L, bot } = B;
+  const me = B.me;
+  const pullAt = async (p, done, timeout, what) => {
+    const end = adv.time + timeout;
+    while (!done()) {
+      if (adv.time > end) throw new Error(`${what} never happened`);
+      const a = me();
+      B.stop();
+      a.yaw = Math.atan2(p.pos.x - a.pos.x, p.pos.z - a.pos.z);
+      bot.held.add('action');
+      await B.frame();
+    }
+    bot.held.delete('action');
+  };
+  await B.go(0, -281.6);
+  await pullAt(B.named('tin boat'), () => B.W.boatIn >= 1, 40, 'the boat reeled in');
+  yield { shot: 'boat-in', name: 'boat reeled in', t: adv.time };
+  await B.wait(1.2);
+  await B.go(0, -282.2, { r: 0.3, timeout: 8 });
+  await B.go(0.9, -284.4, { r: 0.5, timeout: 8 });
+  const end = adv.time + 200;
+  while (B.W.boat > 0.001) {
+    if (adv.time > end) throw new Error(`the boat never reached the plinth (boat ${B.W.boat.toFixed(2)}, cans ${B.W.float}${B.W.float2}${B.W.float3})`);
+    const need = (!B.W.float && B.W.boat < 0.79) || (!B.W.float2 && B.W.boat < 0.52) || (!B.W.float3 && B.W.boat < 0.25);
+    let q = null;
+    const a = me();
+    if (need) for (const p of L.pieces) if (p.kind === 'metal' && p.tool && /can/.test(p.name || '') && (!q || Math.hypot(p.pos.x - a.pos.x, p.pos.z - a.pos.z) < Math.hypot(q.pos.x - a.pos.x, q.pos.z - a.pos.z))) q = p;
+    if (q) {
+      a.yaw = Math.atan2(q.pos.x - a.pos.x, q.pos.z - a.pos.z);
+      bot.held.add('action');
+    } else bot.held.delete('action');
+    B.stop();
+    await B.frame();
+  }
+  bot.held.delete('action');
+  yield { shot: 'boat-over', name: 'boat at the plinth', t: adv.time };
+  await B.wait(0.8);
+  await B.go(-5, -303, { timeout: 12, r: 0.8 });
+  await B.go(-4.2, -299.4, { timeout: 10 });
+  await B.go(-0.6, -297.6, { timeout: 12 });
+  await B.until(() => adv.done, 40, 'the exit with both of them on it');
 }

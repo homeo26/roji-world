@@ -126,6 +126,7 @@ export function tapeline(L, spec = {}) {
   tube.visible = false;
   L.add(tube);
   const dir = b.clone().sub(a).normalize();
+  let wait = 0; // seconds a shot on this screen has waited for the owning device's answer
   tube.quaternion.setFromUnitVectors(UP, dir);
   const p = {
     id: L.nextId('tape'),
@@ -135,7 +136,7 @@ export function tapeline(L, spec = {}) {
     a,
     b,
     pos: a.clone().setY(a.y - (spec.foot ?? HANG)),
-    state: { o: 0, k: 0, n: 0 },
+    state: { o: 0, k: 0, n: 0, c: 0 }, // c: the device that owns the pieces has strung it too
     useRange: spec.range || 3.2,
     useHigh: spec.high || 3.6,
     label: spec.label || 'Shoot a line',
@@ -155,13 +156,18 @@ export function tapeline(L, spec = {}) {
     botDone: () => !!p.state.o,
     reset() {
       const was = p.state.o;
-      Object.assign(p.state, { o: 0, k: 0, n: 0 });
+      Object.assign(p.state, { o: 0, k: 0, n: 0, c: 0 });
       if (was) spec.on?.(p, false, L);
     },
     shoot(L2) {
       if (p.state.o) return false;
       p.state.o = 1;
       p.state.k = 0;
+      // The other player's shot is decided again on the device that owns the pieces, from where it sees
+      // them a moment later. Until that device says so (c), the line is only a shot on this screen: it
+      // carries nobody, and it comes down again if the answer does not come (wait, in update).
+      p.state.c = L2.owner ? 1 : 0;
+      wait = 0;
       if (!spec.keep) {
         // two lines at once: a third takes the oldest down
         let top = 0;
@@ -184,11 +190,15 @@ export function tapeline(L, spec = {}) {
     },
     drop(L2) {
       if (!p.state.o) return;
-      Object.assign(p.state, { o: 0, k: 0, n: 0 });
+      Object.assign(p.state, { o: 0, k: 0, n: 0, c: 0 });
       spec.on?.(p, false, L2);
     },
     update(L2, dt, t) {
       const s = p.state;
+      if (s.o && !s.c && !L2.owner) {
+        wait += dt;
+        if (wait > 1.6) p.drop(L2); // the owner never strung it: down here too, so it can be shot again
+      } else wait = 0;
       s.k = s.o ? Math.min(1, s.k + dt * 3.2) : 0;
       tube.visible = s.k > 0 && !p.hidden;
       if (tube.visible) {
@@ -229,7 +239,7 @@ export function tapeline(L, spec = {}) {
           }
           continue;
         }
-        if (!s.o || s.k < 1 || r.respawn > 0 || r.zip || !drives(L2, r)) continue;
+        if (!s.o || !s.c || s.k < 1 || r.respawn > 0 || r.zip || !drives(L2, r)) continue;
         if (mode === 'zip') {
           if (r.zipCool > 0) continue;
           if (Math.hypot(r.pos.x - a.x, r.pos.z - a.z) < 1.05 && Math.abs(r.y - (a.y - HANG)) < 0.9) {

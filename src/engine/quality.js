@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 // The quality governor: keeps the game smooth on a device nobody measured. It watches real frame times
 // while playing and moves along a ladder of picture levels: first the drawing resolution in small steps,
 // then the shadow maps. Level 0 is the picture as designed, and a device with room never leaves it.
@@ -43,8 +44,9 @@ const DOWN_HOLD_MAX = 600000;
 const PAYS = 0.93;
 const PROBE = [1, 2, 3, 99];
 const MIN_SHADOW = 256;
+const LIGHT_OFF = 11; // ms a frame: under this for 30 s, the processor's lever goes off
 
-export function createQuality(renderer, { base = 1, pin = null, off = false, perf = false, info = null } = {}) {
+export function createQuality(renderer, { base = 1, pin = null, off = false, perf = false, info = null, start = 0, light = false } = {}) {
   // The lowest resolution: one drawing pixel per CSS pixel on a dense screen, three quarters of it otherwise
   const floor = base >= 1.5 ? 1 : base * 0.75;
   const ladder = [];
@@ -58,7 +60,7 @@ export function createQuality(renderer, { base = 1, pin = null, off = false, per
   const trace = []; // [seconds, level, average frame ms, what happened]: the last 80 changes
   // unit: test tools only. Frame times are divided by it, so a software renderer many times slower than a
   // phone can show the governor at work.
-  const q = { level: 0, mode: 'watch', avg: 0, fps: 0, plateau: 0, upWait: UP_WAIT, unit: 1, ladder, trace, off: off || pin != null };
+  const q = { light, level: 0, mode: 'watch', avg: 0, fps: 0, plateau: 0, upWait: UP_WAIT, unit: 1, ladder, trace, off: off || pin != null };
   let scene = null;
   let scanned = null; // the scene whose lights carry the current level
   let scanAt = 0;
@@ -140,7 +142,23 @@ export function createQuality(renderer, { base = 1, pin = null, off = false, per
     goodFor = 0;
   };
 
+  // The processor's lever. Resolution and shadow-map size only help when drawing pixels is the limit. When
+  // lowering them does not shorten the frames (or the lowest level is still slow), the script and the draw
+  // calls are: q.light then asks the game for lighter frames (src/main.js: the shadow map redrawn every other
+  // frame, places the players are not in moved every other frame). It goes off again after 30 s of frames
+  // with plenty of room, so it cannot flap with the saving it makes itself. ?light keeps it on.
+  let lightGood = 0;
+  const lighten = (on, what) => {
+    if (q.light === on || light) return;
+    q.light = on;
+    lightGood = 0;
+    note(what);
+  };
   const judge = (avg, span, now) => {
+    if (q.light && !light) {
+      lightGood = avg < LIGHT_OFF ? lightGood + span : 0;
+      if (lightGood >= 30000) lighten(false, 'processor has room: full frames');
+    }
     const slowLine = Math.max(SLOW, q.plateau * 1.25);
     const goodLine = Math.max(GOOD, q.plateau * 1.1);
     if (q.plateau && avg < q.plateau * 0.8) {
@@ -167,10 +185,12 @@ export function createQuality(renderer, { base = 1, pin = null, off = false, per
         downHold = Math.min(DOWN_HOLD_MAX, downHold * 2);
         watch();
         if (!setLevel(back, 'lowering does not pay: back, hold')) note('hold');
+        lighten(true, 'the processor is the limit: lighter frames');
         return;
       }
       if (q.level >= top) {
         note('bottom'); // every step paid and it is still slow: the lowest level is the best this device does
+        lighten(true, 'still slow at the bottom: lighter frames');
         return watch();
       }
       setLevel(probe.from + PROBE.slice(0, probe.tries + 1).reduce((a, b) => a + b, 0), probe.tries ? 'try lower' : 'down');
@@ -245,10 +265,11 @@ export function createQuality(renderer, { base = 1, pin = null, off = false, per
     restUntil = Math.max(restUntil, last + ms);
   };
   q.set = (l, what = 'set') => setLevel(l, what);
-  q.state = () => ({ level: q.level, top, mode: q.mode, avg: +q.avg.toFixed(2), pr: +renderer.getPixelRatio().toFixed(3), shadow: ladder[q.level].s, plateau: +q.plateau.toFixed(1), upWait: q.upWait, hold: Math.max(0, Math.round(downHoldUntil - last)), off: q.off });
+  q.state = () => ({ level: q.level, light: q.light, top, mode: q.mode, avg: +q.avg.toFixed(2), pr: +renderer.getPixelRatio().toFixed(3), shadow: ladder[q.level].s, plateau: +q.plateau.toFixed(1), upWait: q.upWait, hold: Math.max(0, Math.round(downHoldUntil - last)), off: q.off });
 
   // ?perf: a small readout in the corner, twice a second
   let el = null;
+  let lastRuns = '';
   let pf = 0;
   let pt = 0;
   let worst = 0;
@@ -258,13 +279,21 @@ export function createQuality(renderer, { base = 1, pin = null, off = false, per
       el.id = 'perf';
       document.body.appendChild(el);
       pt = now;
+      // What the last runs on this device saw (the boot script in index.html keeps it): first in the readout
+      document.getElementById('perf-last')?.remove();
+      const B = window.__boot;
+      if (B?.last) lastRuns = `${B.last()}\n`;
+      el.style.whiteSpace = 'pre-wrap';
+      el.style.maxWidth = '72vw';
     }
     pf++;
     if (d > worst && d < 5000) worst = d;
     if (now - pt < 500) return;
     const r = (info || renderer.info).render;
     const c = renderer.domElement;
-    el.textContent = `${Math.round((pf * 1000) / (now - pt))} fps  worst ${Math.round(worst)} ms\nlevel ${q.level}/${top}${q.off ? ' fixed' : ''} ${q.mode}${q.plateau ? ' cap ' + Math.round(1000 / q.plateau) : ''}\n${c.width}x${c.height}  shadow x${ladder[q.level].s}\n${r.calls} draws  ${Math.round(r.triangles / 1000)}k tris`;
+    const run = window.__boot?.run;
+    const mine = run ? `lean ${run.lean | 0}${run.n ? `  ${run.n} errors, first: ${run.ev[0]?.[2] || ''}` : ''}\n` : '';
+    el.textContent = `${lastRuns}${mine}${Math.round((pf * 1000) / (now - pt))} fps  worst ${Math.round(worst)} ms\nlevel ${q.level}/${top}${q.off ? ' fixed' : ''} ${q.mode}${q.light ? ' light' : ''}${q.plateau ? ' cap ' + Math.round(1000 / q.plateau) : ''}\n${c.width}x${c.height}  shadow x${ladder[q.level].s}\n${r.calls} draws  ${Math.round(r.triangles / 1000)}k tris`;
     pf = 0;
     pt = now;
     worst = 0;
@@ -273,8 +302,10 @@ export function createQuality(renderer, { base = 1, pin = null, off = false, per
   // Start where this device ended last time (it climbs back up if there is room now)
   if (pin != null) setLevel(pin | 0, 'pinned');
   else if (!off) {
+    let known = false; // this device has been here before, at this base resolution
     try {
       const v = JSON.parse(localStorage.getItem(KEY));
+      known = !!v && v.v === 1 && v.base === base;
       if (v && v.v === 1 && v.base === base && v.l > 0 && v.l <= top) {
         q.upWait = Math.max(UP_WAIT, Math.min(UP_WAIT_MAX, (v.w | 0) / 2));
         setLevel(v.l | 0, 'remembered');
@@ -283,6 +314,35 @@ export function createQuality(renderer, { base = 1, pin = null, off = false, per
     } catch {
       /* no storage, or an old value */
     }
+    // start: where a device with nothing remembered begins (it climbs from there when it has room)
+    if (!known && start > 0) setLevel(Math.min(top, start), 'start');
   }
   return q;
+}
+
+// Phones: a part smaller than a fist (a hand, an eye, a button) stops casting its own shadow. On a 1024 px
+// shadow map over 40 m it is a few texels inside the shadow of the body or the thing it sits on, and each one
+// is a draw call in the shadow pass: 22 of the home view's 171. Called now and then for whatever is new; a
+// mesh still growing in (scale under a half) is looked at again later.
+const judged = new WeakSet();
+const scaleOf = new THREE.Vector3();
+export function thinShadows(root, radius = 0.15) {
+  let n = 0;
+  root.traverse((o) => {
+    if (!o.isMesh || !o.castShadow || o.isInstancedMesh || o.isSkinnedMesh || judged.has(o) || !o.geometry) return;
+    const g = o.geometry;
+    if (!g.boundingSphere) {
+      if (!g.attributes.position?.array?.length) return void judged.add(o);
+      g.computeBoundingSphere();
+    }
+    scaleOf.setFromMatrixScale(o.matrixWorld);
+    const k = Math.max(scaleOf.x, scaleOf.y, scaleOf.z);
+    if (k < 0.5) return;
+    judged.add(o);
+    if (g.boundingSphere.radius * k < radius) {
+      o.castShadow = false;
+      n++;
+    }
+  });
+  return n;
 }

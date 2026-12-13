@@ -59,6 +59,10 @@ export function buildPlinth({ r = 5.8, top = 8 } = {}) {
   g.add(at(cyl(r - 0.5, r - 0.5, 0.08, C.stoneCool, 28), 0, top + 0.02, 0));
   g.add(at(cyl(1.25, 1.25, 0.16, C.brass, 18), -3.3, top + 0.1, 2.9));
   g.add(at(cyl(0.9, 0.9, 0.18, '#e9c476', 18), -3.3, top + 0.12, 2.9));
+  // the gangplank at the boat's mooring: it lies over the deck, so the step off is a walk, not a jump
+  g.add(at(box(1.7, 0.08, 1.3, '#b98a5a'), -6.2, top - 0.02, -0.75));
+  g.add(at(box(0.08, 0.05, 1.3, '#8e643c'), -6.9, top + 0.04, -0.75));
+  g.add(at(box(0.08, 0.05, 1.3, '#8e643c'), -6.3, top + 0.04, -0.75));
   colorBake(g);
   return g;
 }

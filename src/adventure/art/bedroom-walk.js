@@ -208,6 +208,17 @@ export async function* bedroom(B, from = 0, asH = false) {
     await B.wait(0.6);
   };
   // her line: playing her, face the peg and shoot; playing him, call her to it. Then onto it, if it is a ride
+  // Shoot a line and see it stay: in a room the device that owns the pieces decides, and a shot it did not
+  // count comes down again on this screen after a moment. A player shoots again; so does the walk.
+  const string = async (p, timeout, what) => {
+    for (let i = 0; i < 6; i++) {
+      await B.use(p.a.x, p.a.z, () => !!p.state.o, timeout, what);
+      const end = adv.time + 4;
+      while (p.state.o && !p.state.c && adv.time < end) await B.wait(0.1);
+      if (p.state.o && p.state.c) return;
+    }
+    throw new Error(`${what}: the line never stayed`);
+  };
   const shoot = async (name, x, z) => {
     const p = N(name);
     const gone = () => !!me().zip || Math.hypot(p.b.x - me().pos.x, p.b.z - me().pos.z) < Math.hypot(p.a.x - me().pos.x, p.a.z - me().pos.z);
@@ -218,7 +229,7 @@ export async function* bedroom(B, from = 0, asH = false) {
       await B.until(() => !!p.state.o, 45, `partner's line ${name}`);
       B.call(false);
       await B.wait(0.6);
-    } else await B.use(p.a.x, p.a.z, () => !!p.state.o, 25, `line ${name}`);
+    } else await string(p, 25, `line ${name}`);
     // onto the line's near end; it takes you as soon as you are close
     // (standing close enough, the line has taken you already: do not walk back to it)
     if (x !== undefined && !gone()) await walk(x, z, () => gone() || Math.hypot(x - me().pos.x, z - me().pos.z) < 0.35, 12);
@@ -655,7 +666,7 @@ export async function* bedroom(B, from = 0, asH = false) {
   } else {
     await B.go(3.4, -248.5);
     B.call(true);
-    await B.use(4.2, -249.6, () => !!N('t14').state.o, 30, 'pillow line');
+    await string(N('t14'), 30, 'pillow line');
     B.call(false);
   }
   await B.go(6.2, -248.4);

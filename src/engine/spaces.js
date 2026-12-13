@@ -327,14 +327,20 @@ export class Spaces {
       this.inside.inst.update?.(dt, t, this.inside.api);
       return;
     }
-    for (const s of this.places) {
+    this.tick = (this.tick | 0) + 1;
+    for (let i = 0; i < this.places.length; i++) {
+      const s = this.places[i];
       const dx = Math.abs(playerPos.x - s.origin.x) - s.size.w / 2;
       const dz = Math.abs(playerPos.z - s.origin.z) - s.size.d / 2;
       // Far away (beyond the fog and the camera's reach): skip drawing it at all
       s.inst.group.visible = view ? s.bounds.distanceToPoint(view.pos) < view.far : dx < 58 && dz < 52;
       if (!s.inst.update) continue;
       const near = dx < 45 && dz < 40;
-      if (near || s.inst.alwaysUpdate) s.inst.update(dt, t, s.api);
+      if (!near && !s.inst.alwaysUpdate) continue;
+      // thin (the processor is the limit, src/engine/quality.js): a place the player is more than 6 m outside
+      // moves every other frame, in steps twice as long
+      if (this.thin && (dx > 6 || dz > 6)) (this.tick + i) & 1 || s.inst.update(dt * 2, t, s.api);
+      else s.inst.update(dt, t, s.api);
     }
   }
 }
