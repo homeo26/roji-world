@@ -117,7 +117,11 @@ const renderer = new THREE.WebGLRenderer({ antialias: ANTIALIAS, powerPreference
 // on an iPhone: 29 MB of buffer where 2 with four samples took 63), where a stair-step is one screen dot. The
 // first visit starts at level 4 (2.16: a sixth more pixels than before, each drawn once instead of resolved
 // from four samples), so the governor only goes finer on a device that shows it has room.
-const BASE_RATIO = LEAN >= 2 ? 1 : Math.min(window.devicePixelRatio, LEAN ? 1.5 : ANTIALIAS ? 2 : 3);
+// A dense laptop screen (two device pixels or more per CSS pixel) is drawn at 1.7 with multisampling: 28% fewer
+// pixels to shade than at 2, the largest single cost on a laptop's graphics chip, and in crops at full size
+// the two cannot be told apart (.worktrees/_reports/frame-report.md). ?full draws it at 2.
+const DENSE_LAPTOP = !LITE && ANTIALIAS && window.devicePixelRatio >= 2 && !params.has('full');
+const BASE_RATIO = LEAN >= 2 ? 1 : DENSE_LAPTOP ? 1.7 : Math.min(window.devicePixelRatio, LEAN ? 1.5 : ANTIALIAS ? 2 : 3);
 renderer.setPixelRatio(BASE_RATIO);
 renderer.setSize(window.innerWidth, window.innerHeight);
 // Keeps the frame rate on a slow device by lowering the resolution, then the shadow maps, and puts them back
@@ -129,6 +133,7 @@ const quality = createQuality(renderer, {
   off: params.has('noq') || (params.has('capture') && !params.has('gov')),
   perf: params.has('perf'),
   start: !ANTIALIAS && BASE_RATIO > 2 ? 4 : 0,
+  climb: !LITE,
   light: params.has('light'),
 });
 // Phones and tablets: textures at most 512 px on a side (1024 until wave 6: 85 MB more on the graphics chip
@@ -2731,6 +2736,8 @@ window.__roji = {
 
 // The loop: the frame, and how long its script took (for the governor and the ?perf readout)
 function loop(time) {
+  // (a fast screen this device cannot fill is given every second refresh, evenly: src/engine/quality.js)
+  if (started && quality.skip(time > 0 ? time : performance.now())) return;
   const t0 = performance.now();
   frame(time);
   if (started) quality.spent(performance.now() - t0);

@@ -8,26 +8,28 @@ import * as THREE from 'three';
 //   that is also three times the usual frame is a hitch (loading, a tab coming back): the window is dropped
 //   and nothing is judged for 1.5 s. Nothing
 //   is judged while the tab is hidden, while no 3D picture is drawn, or in the first seconds of a new place.
-// - The aim is the screen's own rate. Frames cannot come faster than the screen shows them, so the shortest
-//   frame time that keeps coming back (the fastest fifth of the last 120 frames, within 6% of a known rate,
-//   seen twice running) is the screen's: 60, 120, 144... The fastest one seen is the screen; until one is
-//   seen, or when frames only ever come at 30, the aim is 60.
-// - Slow is an average more than 10% over the aim's frame time (under 54.5 a second on a 60 Hz screen, under
-//   109 on a 120 Hz one; it was a fixed 20 ms). Two slow windows in a row start a step down.
-// - A screen faster than 60 Hz is chased with the steps nobody sees only (the resolution down to 85%, never
-//   the shadow maps; down to 78% on a screen of two or more dots per CSS pixel), as long as the game still holds 60. If those do not reach the screen's rate, the level
-//   goes back and the rate it does hold becomes the plateau: 120 only where the device can truly do it.
-// - Every step down must pay: the frames must get at least 7% shorter. If they do not, a bigger step is
-//   tried (1, 2, 3 levels, then the bottom). If nothing pays, the frame rate is not ours to change: the
-//   level goes back to where it was and that frame time becomes the plateau to hold. Then one of two:
-//   every frame is the same length and the script takes under 40% of it: a cap (Low Power Mode's 30, a
-//   browser holding 60 on a 120 Hz screen). Nothing is tried again while the frames stay there. Otherwise
-//   the processor is the limit: lighter frames are asked for (q.light) and stepping down waits (30 s,
-//   doubling to 10 min). Either way frames a quarter longer than the plateau are slow again.
-// - A step up is tried after 10 s of good windows. If the frames turn slow within 3 s, it steps back and
-//   the wait doubles (up to 2 min), so it cannot flap. A step up that holds, or a new place, sets the wait
-//   back to 10 s.
-// - The level the governor has stayed at for 6 s is remembered on this device (a key no room syncs) for the next visit.
+// - The screen's rate is read from the frames. Frames cannot come faster than the screen shows them, so the
+//   shortest frame time that keeps coming back (the fastest fifth of the last 120 frames, within 6% of a
+//   known rate, seen twice running) is the screen's: 60, 120, 144... The fastest one seen is the screen.
+// - The aim, for the resolution, is 60 a second (the screen's own rate on a slower screen; 60 until a rate
+//   is seen, or when frames only ever come at 30). Slow is an average more than 10% over that frame time
+//   (under 54.5 a second). Two slow windows in a row start a step down.
+// - A screen faster than 60 Hz is never chased with the resolution: a change of level resizes the drawing
+//   buffer, and the browser stalls while it does. A device that cannot fill such a screen is given an even
+//   pace instead (q.div: every second refresh), see below in the code.
+// - Every step down must pay: the frames must get at least 7% shorter. A step is two levels (28% of the
+//   pixels). If it does not pay, a device whose script leaves the processor room gets one more step; then
+//   the frame rate is not ours to change: the level goes back to where it was and that frame time becomes
+//   the plateau to hold. Then one of two: every frame is the same length and the script takes under 40% of
+//   it: a cap (Low Power Mode's 30). Nothing is tried again while the frames stay there. Otherwise the
+//   processor is the limit: lighter frames are asked for (q.light) and stepping down waits (60 s, doubling
+//   to 10 min). Either way frames a quarter longer than the plateau are slow again, and the plateau goes
+//   when frames come 30% shorter than it.
+// - A step up is tried after 45 s of good windows. If the frames turn slow within 3 s, it steps back and
+//   the wait doubles (up to 10 min); it doubles as well when a step that held is lost again within three
+//   minutes, and nothing sets it back. A phone (climb: false) never goes finer than where its visit began.
+// - The level the governor has stayed at for 6 s, and the pace, are remembered on this device (a key no room
+//   syncs) for the next visit.
 const KEY = 'rojidev-quality';
 // [resolution scale, shadow map scale]: the resolution in steps of about 15% of the pixels
 const STEPS = [
@@ -53,18 +55,29 @@ const RATES = [240, 165, 144, 120, 100, 90, 75, 60, 50, 30]; // screens (and cap
 const RING = 120;
 const BUSY = 0.4; // the script's share of a frame from which the processor counts as the limit
 const SETTLE = 700; // after a change of level, before frames count again
-const UP_WAIT = 10000;
-const UP_WAIT_MAX = 120000;
+// A change of level resizes the drawing buffer, and the browser stalls while it does (tens of milliseconds
+// on a graphics chip, most of a second where there is none). So a level is changed as seldom as can be:
+// a step back up waits for 45 s of good frames, the wait doubles each time the step did not hold or was
+// lost again within three minutes, and nothing sets it back. (It was 10 s, set back by every step that held
+// and every new place: a device a little short of its rate changed level every 15 s as the player walked
+// between lighter and heavier parts of the town, and each change was a dropped beat.)
+const UP_WAIT = 45000;
+const UP_WAIT_MAX = 600000;
+const UP_LOST = 180000;
 const DOWN_HOLD = 60000; // (30 s until the camera pass: a try that did not pay is not worth repeating that soon)
 const DOWN_HOLD_MAX = 600000;
 const PAYS = 0.93;
-const PROBE = [1, 3]; // levels below where a try started: one step, then four; if neither pays the resolution is not the limit
+// Levels below where a try started: a step of 28% of the pixels, and one more if the script leaves the processor
+// plenty of room (then the picture is what takes the time, and a first step that did not pay most likely met
+// a heavier view as the player walked on). A device whose script fills its frames gets the one step: two
+// changes for a try that failed, where it used to be three.
+const PROBE = [2, 2];
 // (it was 1, 3, 6, then the bottom: on a laptop held under its screen's rate by its processor that was four changes of
 // sharpness in eight seconds, down to quarter-size shadow maps and back, for nothing)
 const MIN_SHADOW = 256;
 const LIGHT_OFF = 11; // ms a frame: under this for 30 s, the processor's lever goes off
 
-export function createQuality(renderer, { base = 1, pin = null, off = false, perf = false, info = null, start = 0, light = false } = {}) {
+export function createQuality(renderer, { base = 1, pin = null, off = false, perf = false, info = null, start = 0, light = false, climb = true } = {}) {
   // The lowest resolution: one drawing pixel per CSS pixel on a dense screen, three quarters of it otherwise
   const floor = base >= 1.5 ? 1 : base * 0.75;
   const ladder = [];
@@ -82,7 +95,7 @@ export function createQuality(renderer, { base = 1, pin = null, off = false, per
   // phone can show the governor at work.
   // hz: the screen's rate (0 until seen); pace: the rate frames come at now; quick: frames are coming faster
   // than 100 a second (src/main.js then redraws the shadow map every other frame: still 60 times a second)
-  const q = { light, level: 0, mode: 'watch', avg: 0, fps: 0, plateau: 0, upWait: UP_WAIT, unit: 1, ladder, trace, off: off || pin != null, hz: 0, pace: 0, quick: false, cap: false, script: 0, summary: null };
+  const q = { light, level: 0, mode: 'watch', avg: 0, fps: 0, plateau: 0, upWait: UP_WAIT, unit: 1, ladder, trace, off: off || pin != null, hz: 0, pace: 0, quick: false, cap: false, script: 0, summary: null, div: 1 };
   const ring = new Float32Array(RING); // the last frame times
   const sorted = new Float32Array(RING);
   let ri = 0;
@@ -109,6 +122,10 @@ export function createQuality(renderer, { base = 1, pin = null, off = false, per
   let probe = null; // { from, before, tries }
   let trial = null; // { from, windows }
   let saved = -1;
+  let savedDiv = 1;
+  let upAt = -1e9; // when a step up last held
+  let began = 0; // the level this visit started at
+  let climbStop = -1; // no step up from this level or a finer one: a climb past where the visit began that did not hold is not tried twice
   let levelAt = 0; // when the level last changed
   let born = 0;
   let usual = 16.7; // the running frame time, which a single long frame barely moves
@@ -159,10 +176,11 @@ export function createQuality(renderer, { base = 1, pin = null, off = false, per
     return true;
   };
   const save = () => {
-    if (saved === q.level) return;
+    if (saved === q.level && savedDiv === q.div) return;
     saved = q.level;
+    savedDiv = q.div;
     try {
-      localStorage.setItem(KEY, JSON.stringify({ v: 1, base, l: q.level, w: q.upWait }));
+      localStorage.setItem(KEY, JSON.stringify({ v: 2, base, l: q.level, w: q.upWait, d: q.div, hz: q.div > 1 ? q.hz : 0 }));
     } catch {
       /* storage full or blocked: start from the top next time */
     }
@@ -212,7 +230,69 @@ export function createQuality(renderer, { base = 1, pin = null, off = false, per
   };
   // The frame time to hold: the screen's own, or 60 a second while frames have only ever come at 30 (a slow
   // device and a capped one look the same until a step down is tried)
-  q.aim = () => (q.hz >= 48 ? 1000 / q.hz : P60);
+  // (never shorter than 60 a second: a 120 Hz screen the device half fills is not a reason to change the
+  // resolution. It used to be chased with the first steps of the ladder, which never got there and cost a
+  // change of level every time the frame rate wandered. Such a screen gets an even pace instead, below.)
+  q.aim = () => (q.hz >= 48 ? Math.max(P60, 1000 / q.hz) : P60);
+
+  // ---- An even pace on a fast screen. A device that draws 70 to 110 frames a second on a 120 Hz screen
+  // shows each picture for one refresh or for two, as it happens: that unevenness is felt as dropped frames
+  // though none is under 60. Every second refresh, evenly, looks smoother. q.div is how many refreshes a
+  // picture stays (1: every one). It goes up when the frames run a tenth longer than the pace for two
+  // windows, and one step back is tried after 90 s of good frames (the wait trebles when it does not hold).
+  let paceSlow = 0;
+  let paceGood = 0;
+  let paceWait = 90000;
+  let paceTrial = 0; // the div to go back to if the faster pace does not hold
+  let paceLast = 0;
+  const maxDiv = () => (q.hz >= 110 ? Math.floor(q.hz / 55) : 1); // never under 55 a second: 120 and 144 Hz halve, 240 quarters
+  const pace = (avg, span) => {
+    const T = 1000 / q.hz;
+    if (paceTrial) {
+      if (avg > q.div * T * 1.08) {
+        q.div = paceTrial;
+        paceTrial = 0;
+        paceWait = Math.min(1200000, paceWait * 3);
+        note(`pace: every ${q.div} refreshes again`);
+        return true;
+      }
+      if (++paceGood >= 2) {
+        paceTrial = 0;
+        note('pace: holds');
+      }
+      return true;
+    }
+    if (avg > q.div * T * 1.1 && q.div < maxDiv()) {
+      paceGood = 0;
+      if (++paceSlow >= 2) {
+        paceSlow = 0;
+        q.div++;
+        note(`pace: every ${q.div} refreshes`);
+      }
+      return true; // (not slow for the resolution's sake until the pace has had its say)
+    }
+    paceSlow = 0;
+    if (q.div > 1 && avg <= q.div * T * 1.05) {
+      paceGood += span;
+      if (paceGood >= paceWait) {
+        paceTrial = q.div;
+        q.div--;
+        paceGood = 0;
+        note(`pace: trying every ${q.div}`);
+        return true;
+      }
+    } else paceGood = 0;
+    return false;
+  };
+  // Asked by the loop before each frame (src/main.js): true leaves this refresh out. By the clock, not by
+  // counting, so a refresh the browser dropped is not followed by one left out as well.
+  q.skip = (now) => {
+    if (q.div <= 1 || q.off || !q.hz) return false;
+    const T = 1000 / q.hz;
+    if (now - paceLast < (q.div - 0.4) * T) return true;
+    paceLast = now;
+    return false;
+  };
   const judge = (avg, span, now) => {
     if (q.light && !light) {
       lightGood = avg < LIGHT_OFF ? lightGood + span : 0;
@@ -224,7 +304,7 @@ export function createQuality(renderer, { base = 1, pin = null, off = false, per
     // every frame the same length, and the script a small part of it: the browser holds the rate, not the game
     const busy = !q.script || q.script >= avg * BUSY;
     const capped = !busy && p20 >= avg * 0.93;
-    if (q.plateau && avg < q.plateau * 0.8) {
+    if (q.plateau && avg < q.plateau * 0.7) {
       q.plateau = 0; // the cap is gone
       q.cap = false;
       // (the wait before the next try stays as it is: a frame rate that wanders, 70 to 100 on a 120 Hz
@@ -240,6 +320,7 @@ export function createQuality(renderer, { base = 1, pin = null, off = false, per
       watch();
       if (back == null || !setLevel(back, why)) note(why);
     };
+    if (q.mode === 'watch' && q.hz >= 110 && pace(avg, span)) return;
     if (q.mode === 'probe') {
       if (avg <= slowLine) {
         // Fast enough now: because of the step, or by chance? Frames that hover at the line (55 a second
@@ -258,7 +339,7 @@ export function createQuality(renderer, { base = 1, pin = null, off = false, per
         probe.tries = 0;
       } else probe.tries++;
       const soft = probe.limit < top;
-      if (probe.tries >= PROBE.length || (q.level >= probe.limit && probe.tries > 0)) {
+      if (probe.tries >= (busy ? 1 : PROBE.length) || (q.level >= probe.limit && probe.tries > 0)) {
         hold(probe.from, soft ? `holds ${Math.round(1000 / avg)} of ${q.hz}: back` : capped ? 'a cap, not ours to beat: back, hold' : 'lowering does not pay: back, hold');
         if (!soft && !capped) lighten(true, 'the processor is the limit: lighter frames');
         return;
@@ -276,12 +357,13 @@ export function createQuality(renderer, { base = 1, pin = null, off = false, per
       if (avg > slowLine) {
         q.upWait = Math.min(UP_WAIT_MAX, q.upWait * 2);
         const back = trial.from;
+        if (back <= began) climbStop = back;
         watch();
         setLevel(back, 'no room: back down');
         return;
       }
       if (++trial.windows >= 2) {
-        q.upWait = UP_WAIT;
+        upAt = now;
         note('up holds');
         watch();
       }
@@ -296,17 +378,18 @@ export function createQuality(renderer, { base = 1, pin = null, off = false, per
         // still at 60 or better, only the faster screen is missed: the unseen steps and no more
         const limit = avg <= P60 * SLOW_K && aim < P60 ? softTop : top;
         if (q.level >= limit) return hold(null, `holds ${Math.round(1000 / avg)} of ${q.hz}`);
+        if (now - upAt < UP_LOST) q.upWait = Math.min(UP_WAIT_MAX, q.upWait * 2); // the step up was lost again: wait longer next time
         probe = { from: q.level, before: avg, tries: 0, limit };
         q.mode = 'probe';
         // (on a screen faster than 60 Hz that still gets 60, the only levels to try are the ones nobody
         // sees: go to the last of them at once and judge once, two changes instead of three)
-        setLevel(limit < top ? limit : q.level + 1, 'slow: down');
+        setLevel(Math.min(limit, q.level + PROBE[0]), 'slow: down');
       }
       return;
     }
     slowWindows = 0;
     goodFor = avg <= goodLine ? goodFor + span : 0;
-    if (q.level > 0 && goodFor >= q.upWait) {
+    if (q.level > 0 && q.level > climbStop && goodFor >= q.upWait) {
       trial = { from: q.level, windows: 0 };
       q.mode = 'trial';
       setLevel(q.level - 1, 'room: up');
@@ -321,7 +404,6 @@ export function createQuality(renderer, { base = 1, pin = null, off = false, per
     if (!born) born = now;
     if (s !== scene) {
       scene = s;
-      q.upWait = UP_WAIT;
       q.rest(2500); // a new place: its first seconds upload and compile
     }
     if (s && (scanned !== s || (touched && now - scanAt > WINDOW))) fitLights(); // lights a level adds later are found within a window
@@ -370,7 +452,7 @@ export function createQuality(renderer, { base = 1, pin = null, off = false, per
     }
   };
   q.set = (l, what = 'set') => setLevel(l, what);
-  q.state = () => ({ level: q.level, light: q.light, top, softTop, mode: q.mode, avg: +q.avg.toFixed(2), pr: +renderer.getPixelRatio().toFixed(3), shadow: ladder[q.level].s, plateau: +q.plateau.toFixed(1), cap: q.cap, hz: q.hz, pace: q.pace, aim: +q.aim().toFixed(2), script: +q.script.toFixed(2), upWait: q.upWait, hold: Math.max(0, Math.round(downHoldUntil - last)), off: q.off });
+  q.state = () => ({ level: q.level, div: q.div, hz: q.hz, light: q.light, top, softTop, mode: q.mode, avg: +q.avg.toFixed(2), pr: +renderer.getPixelRatio().toFixed(3), shadow: ladder[q.level].s, plateau: +q.plateau.toFixed(1), cap: q.cap, hz: q.hz, pace: q.pace, aim: +q.aim().toFixed(2), script: +q.script.toFixed(2), upWait: q.upWait, hold: Math.max(0, Math.round(downHoldUntil - last)), off: q.off });
 
   // ?perf: a small readout in the corner, twice a second
   let el = null;
@@ -422,7 +504,7 @@ export function createQuality(renderer, { base = 1, pin = null, off = false, per
     const run = window.__boot?.run;
     const mine = run ? `lean ${run.lean | 0}${run.n ? `  ${run.n} errors, first: ${run.ev[0]?.[2] || ''}` : ''}\n` : '';
     const script = sFrames ? (sSum / sFrames).toFixed(1) : '?';
-    el.textContent = `${lastRuns}${mine}${Math.round((pf * 1000) / (now - pt))} fps  worst ${Math.round(worst)} ms  script ${script} ms\nscreen ${q.hz >= 48 ? q.hz + ' Hz' : q.hz ? '? (frames at ' + q.hz + ')' : '?'}  level ${q.level}/${top}${q.off ? ' fixed' : ''} ${q.mode}${q.light ? ' light' : ''}${q.plateau ? (q.cap ? ' cap ' : ' holds ') + Math.round(1000 / q.plateau) : ''}\n${c.width}x${c.height}  shadow x${ladder[q.level].s}\n${r.calls} draws  ${Math.round(r.triangles / 1000)}k tris\n${tenLine}`;
+    el.textContent = `${lastRuns}${mine}${Math.round((pf * 1000) / (now - pt))} fps  worst ${Math.round(worst)} ms  script ${script} ms\nscreen ${q.hz >= 48 ? q.hz + ' Hz' : q.hz ? '? (frames at ' + q.hz + ')' : '?'}  ${q.div > 1 ? 'every ' + q.div + ' refreshes  ' : ''}level ${q.level}/${top}${q.off ? ' fixed' : ''} ${q.mode}${q.light ? ' light' : ''}${q.plateau ? (q.cap ? ' cap ' : ' holds ') + Math.round(1000 / q.plateau) : ''}\n${c.width}x${c.height}  shadow x${ladder[q.level].s}\n${r.calls} draws  ${Math.round(r.triangles / 1000)}k tris\n${tenLine}`;
     sFrames = sSum = 0;
     pf = 0;
     pt = now;
@@ -435,11 +517,18 @@ export function createQuality(renderer, { base = 1, pin = null, off = false, per
     let known = false; // this device has been here before, at this base resolution
     try {
       const v = JSON.parse(localStorage.getItem(KEY));
-      known = !!v && v.v === 1 && v.base === base;
-      if (v && v.v === 1 && v.base === base && v.l > 0 && v.l <= top) {
+      // (v 2: what the builds before 14 December remembered is not used. They changed level every few seconds
+      // on a device a little short of its rate, so the level they left behind is wherever that happened to stop.)
+      known = !!v && v.v === 2 && v.base === base;
+      if (known && v.l > 0 && v.l <= top && (climb || v.l >= start)) {
         q.upWait = Math.max(UP_WAIT, Math.min(UP_WAIT_MAX, (v.w | 0) / 2));
         setLevel(v.l | 0, 'remembered');
         saved = q.level;
+      }
+      // (a fast screen this device half filled last time starts at that pace)
+      if (known && v.d > 1 && v.hz >= 110 && v.d <= Math.floor(v.hz / 55)) {
+        q.hz = v.hz;
+        q.div = savedDiv = v.d | 0;
       }
     } catch {
       /* no storage, or an old value */
@@ -447,6 +536,10 @@ export function createQuality(renderer, { base = 1, pin = null, off = false, per
     // start: where a device with nothing remembered begins (it climbs from there when it has room)
     if (!known && start > 0) setLevel(Math.min(top, start), 'start');
   }
+  began = q.level;
+  // climb: false (phones): never finer than where the visit began. A phone that tried the finer levels heated,
+  // slowed and came back down, a change of level each way, every time the view got lighter or heavier.
+  if (!climb) climbStop = began;
   return q;
 }
 
