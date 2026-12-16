@@ -7,6 +7,12 @@ import { buildSeal } from './car/seal.js';
 // Faces local +Z. The driver sits on the left (+X). Two models: 'classic', a small two-seat convertible
 // (the driving school's car and the cars minigames ask for), and 'seal', Roji and Homama's blue saloon
 // (./car/seal.js). Both fill in the same fields: root, body, wheels, wheelSteer, seats, paint, headMat.
+// The body rocks about the line through the wheel centres (the wheels' own height), like a body on springs
+const PIVOT = new THREE.Vector3(0, 0.34, 0);
+const PIVOT_W = new THREE.Vector3();
+const DIP = 0.07; // radians at most, about 4 degrees: a dip you can see that keeps the body clear of the road
+const ACC_FULL = 12; // m/s/s for the full dip (the car brakes at 16, speeds up at 9)
+
 export class Car {
   constructor(color = '#ff8fb1', model = 'classic') {
     this.root = new THREE.Group();
@@ -251,9 +257,21 @@ export class Car {
     this.wheelSteer.rotation.z = -this.steer * 2;
     // Lean into turns and bob on the road
     this.body.rotation.z = damp(this.body.rotation.z, -(this.turnRate || 0) * Math.abs(this.speed) * 0.012 * (this.lean ?? 1), 6, dt);
-    this.body.rotation.x = damp(this.body.rotation.x, -clamp((this.lastSpeed ?? 0) - this.speed, -1, 1) * 0.6, 6, dt);
+    // Dip on the brakes and sit back under power, from the acceleration itself (m/s/s). It used to come
+    // from the speed the car gained or lost in that one frame, so the same braking asked for 9 degrees at
+    // 60 frames a second and 27 at 20: on a phone the body tipped far enough to bury its own wheels.
+    const acc = dt > 0 ? (this.speed - (this.lastSpeed ?? this.speed)) / dt : 0;
+    this.body.rotation.x = damp(this.body.rotation.x, clamp(-acc / ACC_FULL, -1, 1) * DIP, 6, dt);
     this.lastSpeed = this.speed;
-    this.body.position.y = Math.abs(Math.sin(t * 18)) * 0.02 * Math.min(1, Math.abs(this.speed) / 5) + this.hop;
+    // The body turns about the axle line, not about the road under it. Pitching about the road swung the
+    // nose or the tail straight down through it (the front sat 0.35 m under the road at 30 frames a second),
+    // and the wheels, which stay on the road, looked as if they were below the ground.
+    const sprung = PIVOT_W.copy(PIVOT).applyQuaternion(this.body.quaternion);
+    this.body.position.set(
+      -sprung.x,
+      PIVOT.y - sprung.y + Math.abs(Math.sin(t * 18)) * 0.02 * Math.min(1, Math.abs(this.speed) / 5) + this.hop,
+      -sprung.z,
+    );
     if (this.hop > 0 || this.hopV > 0) {
       this.hopV -= 18 * dt;
       this.hop = Math.max(0, this.hop + this.hopV * dt);
