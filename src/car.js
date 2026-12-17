@@ -12,6 +12,13 @@ const PIVOT = new THREE.Vector3(0, 0.34, 0);
 const PIVOT_W = new THREE.Vector3();
 const DIP = 0.07; // radians at most, about 4 degrees: a dip you can see that keeps the body clear of the road
 const ACC_FULL = 12; // m/s/s for the full dip (the car brakes at 16, speeds up at 9)
+// Drifting (the handbrake held at speed, see steerToward)
+const DRIFT_MIN = 5; // m/s: slower than this the tyres just grip
+const SLIP_MAX = 0.85; // radians the nose turns in past the way the car travels, at most (about 50 degrees)
+const SLIP_OUT = 9; // a second: how fast the tail steps out
+const SLIP_IN = 2.2; // ... and tucks back in while the handbrake is still held (slowly: the slide lingers)
+const SLIP_GRIP = 6; // ... and once it is let go and the tyres bite
+const DRIFT_SPEED = 0.88; // of the top speed, kept all the way round (with grip a U-turn drops to 0.28 of it)
 
 export class Car {
   constructor(color = '#ff8fb1', model = 'classic') {
@@ -21,6 +28,8 @@ export class Car {
     this.speed = 0;
     this.steer = 0;
     this.yaw = 0;
+    this.slip = 0; // how far the nose points away from the way the car travels (radians; 0 with grip)
+    this.drifting = false;
     this.bounce = 0;
     this.hop = 0;
     this.hopV = 0;
@@ -221,11 +230,20 @@ export class Car {
 
   // Point-and-go: turn toward wantYaw (world yaw the stick points at) and roll forward.
   // Slows in sharp turns instead of stopping, so a U-turn is a smooth arc. intent 0..1.
-  steerToward(dt, wantYaw, intent, boost = false) {
+  // drift: the handbrake (Space, or the phone's jump button) is held. At speed the tail then steps out:
+  // the nose turns in further than the car travels (this.slip is the angle between the two; the car moves
+  // along yaw - slip, src/main.js), and the car keeps its speed round the corner where with grip it slows
+  // for it. The path itself is steered exactly as with grip, so a drifting car still goes where it is
+  // pointed and a drifted corner is not wider than a gripped one at the same speed.
+  steerToward(dt, wantYaw, intent, boost = false, drift = false) {
     const max = boost ? 24 : 16; // about twice the scooters' cruise; Shift or a full push for the top speed
     let target = 0;
+    const sliding = drift && !this.reversing && this.speed > DRIFT_MIN;
+    this.drifting = sliding;
+    let slipTo = 0;
     if (wantYaw !== null && intent > 0.05) {
-      const d = Math.atan2(Math.sin(wantYaw - this.yaw), Math.cos(wantYaw - this.yaw));
+      const course = this.yaw - this.slip; // the way it travels (the nose itself, with grip)
+      const d = Math.atan2(Math.sin(wantYaw - course), Math.cos(wantYaw - course));
       // Asked to go the other way from a near stop (nose against a wall): back up while the nose swings round
       if (Math.abs(d) > 2.2 && Math.abs(this.speed) < 1.5) this.reversing = true;
       else if (Math.abs(d) < 1.6 || this.speed > 0.5) this.reversing = false;
@@ -234,12 +252,24 @@ export class Car {
       const turn = clamp(d * 3.4, -rate, rate) * grip;
       this.yaw += turn * dt;
       this.turnRate = turn;
-      this.steer = damp(this.steer, clamp(this.reversing ? -d : d, -0.6, 0.6), 10, dt);
-      target = this.reversing ? -2.6 * Math.min(1, intent) : max * Math.min(1, intent) * clamp(Math.cos(d) * 1.15, 0.28, 1);
+      // the harder it turns, the further the tail steps out (all the way at the full turning rate)
+      if (sliding) slipTo = clamp((turn / rate) * 1.25, -1, 1) * SLIP_MAX;
+      // (in a slide the front wheels point the way the car is going, not the way its nose is: opposite lock)
+      this.steer = damp(this.steer, clamp(this.reversing ? -d : d - this.slip, -0.6, 0.6), 10, dt);
+      target = this.reversing ? -2.6 * Math.min(1, intent) : max * Math.min(1, intent) * (sliding ? DRIFT_SPEED : clamp(Math.cos(d) * 1.15, 0.28, 1));
     } else {
       this.reversing = false;
       this.turnRate = 0;
       this.steer = damp(this.steer, 0, 8, dt);
+    }
+    // The tail steps out fast and comes back slowly while the handbrake is held, and at once when it is
+    // let go. The nose turns by the same amount, so the way the car travels is not changed by it.
+    if (this.slip !== 0 || slipTo !== 0) {
+      const out = Math.abs(slipTo) > Math.abs(this.slip) && slipTo * this.slip >= 0;
+      let next = damp(this.slip, slipTo, sliding ? (out ? SLIP_OUT : SLIP_IN) : SLIP_GRIP, dt);
+      if (slipTo === 0 && Math.abs(next) < 0.004) next = 0;
+      this.yaw += next - this.slip;
+      this.slip = next;
     }
     const dv = target - this.speed;
     // Speeding up forward 9, backward 4, braking (toward a stop) 16

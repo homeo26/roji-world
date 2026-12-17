@@ -13,6 +13,7 @@ import { Kid } from './kid.js';
 import { Car } from './car.js';
 import { Effects } from './fx.js';
 import { Splash } from './feel/splash.js';
+import { DriftFx } from './feel/drift.js';
 import { Sound } from './audio.js';
 import { Input } from './input.js';
 import { UI, Minimap } from './ui.js';
@@ -654,6 +655,17 @@ for (const w of car.wheels) colorBake(w.spin);
 car.yaw = CAR.yaw;
 car.root.position.set(CAR.x, 0, CAR.z);
 car.root.rotation.y = car.yaw;
+// Tyre smoke and skid marks when it slides (Space held at speed: src/car.js, src/feel/drift.js)
+const driftFx = new DriftFx(scene, car);
+// The handbrake: Space, or the phone's jump button, while it is down. A quick tap is still the horn.
+// A press let go within HONK_TAP is the horn; one still down after DRIFT_AFTER is the handbrake, so a honk
+// in the middle of a corner does not twitch the tail out.
+let jumpTouch = false;
+let brakePressed = false; // pressed since the last frame (a tap shorter than one frame still honks)
+let brakeHeld = 0; // seconds it has been down while driving; 0 when up
+const HONK_TAP = 0.22;
+const DRIFT_AFTER = 0.12;
+const handbrake = () => input.keys.has(' ') || jumpTouch;
 scene.add(car.root);
 const carCollider = { type: 'circle', x: CAR.x, z: CAR.z, r: 0.95, isCar: true, h: 1.87, dynamic: true };
 world.addCollider(carCollider);
@@ -849,6 +861,7 @@ const ui = new UI({
   onHands: () => toggleHands(),
   onScooter: () => toggleScooting(),
   onJump: () => jump(),
+  onJumpHold: (v) => (jumpTouch = v),
   onPlay: (id) => playGame(id),
   onFullscreen: () => toggleFullscreen(),
   onOnline: () => openOnline(),
@@ -1353,8 +1366,12 @@ function swapPlayer() {
 function jump() {
   if (!started || gameOpen) return;
   if (mount?.type === 'car') {
-    car.honk();
-    sound.honk();
+    // The driver's Space is the handbrake while it is held and the horn on a quick tap: the driving code
+    // sees which it was when it is let go. A passenger just honks.
+    if (mount.ride) {
+      car.honk();
+      sound.honk();
+    } else brakePressed = true;
     return;
   }
   if (game.activities.active) return;
@@ -1545,12 +1562,16 @@ function enterCar() {
   }
   sound.engine(true);
   sound.honk();
-  toast('Beep beep! Point the stick or the arrows where you want to go. Space honks.', 3200);
+  toast(ui.touch ? 'Beep beep! Point the stick where you want to go. Hold the jump button to drift, tap it to honk.' : 'Beep beep! Point the arrows where you want to go. Hold Space to drift, tap it to honk.', 3800);
 }
 function exitCar() {
   const y = car.yaw;
   const cp = car.root.position;
   sound.roll(0);
+  sound.skid(0);
+  car.slip = 0;
+  brakeHeld = 0;
+  brakePressed = false;
   if (mount.ride) {
     hopOut(P(), cp.clone().add(leftOf(y, -1.6)), y);
     mount = null;
@@ -1981,7 +2002,7 @@ function updateCamera(dt, t) {
   const target = mount?.type === 'car' ? car.root.position : mount?.type === 'pony' ? mount.ctl.pony.root.position : p.pos;
   // In the car the look-ahead and the zoom follow a smoothed speed, so a bump or a brake does not make
   // the camera jump
-  if (mount?.type === 'car') carVel.lerp(lookTmp.set(Math.sin(car.yaw) * car.speed, 0, Math.cos(car.yaw) * car.speed), 1 - Math.exp(-2.5 * dt));
+  if (mount?.type === 'car') carVel.lerp(lookTmp.set(Math.sin(car.yaw - car.slip) * car.speed, 0, Math.cos(car.yaw - car.slip) * car.speed), 1 - Math.exp(-2.5 * dt));
   else carVel.set(0, 0, 0);
   carWide = damp(carWide, mount?.type === 'car' ? clamp(carVel.length() / 24, 0, 1) * 0.18 : 0, 2, dt);
   // Look ahead of where they are going. The look-ahead eases on its own, slowly, so turning right round
@@ -2354,10 +2375,22 @@ function updatePlayer(dt, ax) {
   }
   if (mount?.type === 'car') {
     const want = intent > 0.05 ? Math.atan2(dirX, dirZ) : null;
-    car.steerToward(dt, want, intent, runK > 0.5);
+    const brake = handbrake();
+    if (brake) brakeHeld += dt;
+    else {
+      if ((brakeHeld > 0 || brakePressed) && brakeHeld < HONK_TAP) {
+        car.honk();
+        sound.honk();
+      }
+      brakeHeld = 0;
+    }
+    brakePressed = false;
+    car.steerToward(dt, want, intent, runK > 0.5, brake && brakeHeld > DRIFT_AFTER);
     const cp = car.root.position;
     const before = car.speed;
-    const v = carV.set(Math.sin(car.yaw) * car.speed, 0, Math.cos(car.yaw) * car.speed);
+    // (it travels the way it is sliding, which in a drift is not the way its nose points)
+    const course = car.yaw - car.slip;
+    const v = carV.set(Math.sin(course) * car.speed, 0, Math.cos(course) * car.speed);
     // Small steps (at most 0.3 m each), so a fast car on a slow phone cannot jump through a thin fence
     const steps = Math.max(1, Math.ceil((Math.abs(car.speed) * dt) / 0.3));
     for (let i = 0; i < steps; i++) {
@@ -2365,9 +2398,10 @@ function updatePlayer(dt, ax) {
       cp.z += (v.z * dt) / steps;
       physics.resolve(cp, car.radius, v, CAR_RES);
     }
-    const fwd = v.x * Math.sin(car.yaw) + v.z * Math.cos(car.yaw);
+    const fwd = v.x * Math.sin(course) + v.z * Math.cos(course);
     if (Math.abs(fwd) < Math.abs(before) - 3) {
       car.speed = fwd * 0.7;
+      car.slip *= 0.3; // a bump ends the slide
       sound.kick();
     } else car.speed = fwd;
     placeCarCollider(cp.x, cp.z);
@@ -2625,6 +2659,7 @@ window.__roji = {
   scene,
   world,
   car,
+  driftFx,
   camera,
   stations,
   actors,
@@ -2756,6 +2791,7 @@ function frame(time) {
     setSkyTint(null);
     sound.rain(0);
     sound.roll(0);
+    sound.skid(0);
     arena.frame(dt, t);
     online?.background();
     return;
@@ -2945,6 +2981,7 @@ function frame(time) {
   if (!arena.active) game.life.emit('tick', dt, t);
   fx.update(dt, t);
   splash.update(dt);
+  sound.skid(started && !spaces.inside ? driftFx.update(dt, day.dark, camera) : 0);
   updateCamera(dt, t);
   xray.update(dt, started && !spaces.inside && mount?.type !== 'car' && !game.activities.active && !wardrobeTarget && introBlend > 0.98, P(), actors);
   weatherFx.update(dt, t, W, camLook, !spaces.inside);
