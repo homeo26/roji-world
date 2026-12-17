@@ -212,6 +212,9 @@ export class UI {
     $('t-emote').setAttribute('aria-haspopup', 'true');
     $('t-emote').addEventListener('pointerdown', press(() => this.toggleWheel()));
     $('t-jump').addEventListener('pointerdown', press(() => h.onJump()));
+    // (held, it is the car's handbrake: the game asks whether it is down)
+    $('t-jump').addEventListener('pointerdown', () => h.onJumpHold?.(true));
+    for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) $('t-jump').addEventListener(ev, () => h.onJumpHold?.(false));
     $('t-action').addEventListener('pointerdown', press(() => h.onAction('auto')));
 
     // Panels

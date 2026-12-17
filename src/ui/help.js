@@ -12,6 +12,7 @@ const KEYS = () => [
     [`${k('W', 'A', 'S', 'D')} or arrows`, 'walk, drive, ride'],
     [k('Shift'), 'run'],
     [k('Space'), 'jump; again in the air to flip'],
+    [`${k('Space')} in the car`, 'hold to drift, tap to honk'],
     ['Click the ground', 'walk there'],
   ]],
   ['Do things', [
@@ -37,6 +38,7 @@ const TOUCH = () => [
   ['Move', [
     [`${ic('stick')} Thumbstick`, 'walk; push to the edge to run'],
     [`${ic('up')} Up arrow`, 'jump; again in the air to flip'],
+    [`${ic('up')} in the car`, 'hold to drift, tap to honk'],
     [`${ic('tap')} Tap the ground`, 'walk there'],
   ]],
   ['Do things', [

@@ -304,6 +304,31 @@ export class Sound {
     this.rollFilter.frequency.setTargetAtTime(500 + v * 900, this.ctx.currentTime, 0.12);
   }
 
+  // Tyres sliding sideways: a narrow band of the same noise, higher and louder the harder the slide
+  // (level 0 to 1; 0 lets it die away). Made on the first slide, like the roll above.
+  skid(level) {
+    if (!this.ctx) return;
+    const v = Math.max(0, Math.min(1, level));
+    if (!this.skidGain) {
+      if (v < 0.05 || this.muted) return;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noise;
+      src.loop = true;
+      this.skidFilter = this.ctx.createBiquadFilter();
+      this.skidFilter.type = 'bandpass';
+      this.skidFilter.Q.value = 9;
+      this.skidGain = this.ctx.createGain();
+      this.skidGain.gain.value = 0;
+      src.connect(this.skidFilter).connect(this.skidGain).connect(this.sfx);
+      src.start();
+      this.skidLevel = -1;
+    }
+    if (Math.abs(v - this.skidLevel) < 0.04 && (v > 0 || this.skidLevel === 0)) return;
+    this.skidLevel = v;
+    this.skidGain.gain.setTargetAtTime(v * 0.075, this.ctx.currentTime, v > 0 ? 0.05 : 0.14);
+    this.skidFilter.frequency.setTargetAtTime(1150 + v * 650, this.ctx.currentTime, 0.1);
+  }
+
   jump() {
     if (!this.ctx) return;
     this.tone(330, this.ctx.currentTime, 0.22, { slideTo: 660, gain: 0.08, type: 'triangle' });
