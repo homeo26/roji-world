@@ -57,12 +57,18 @@ export function shotKick(p, aim, k, s, { err = null } = {}) {
   const atGoal = t > 0.4 && t < 32 && Math.abs(zt) < GW + 3;
   let curl = 0;
   if (zone === 'low') curl = (Math.abs(zt) > 0.6 && atGoal ? Math.sign(zt * s) : 1) * (6 + 4 * (k / LOW_END));
-  const spinKind = zone === 'low' ? 'side' : zone === 'drive' ? 'top' : 'back';
-  const spinAmt = zone === 'low' ? curl : zone === 'drive' ? 3 : 6 + 4 * ((k - HIGH_START) / (1 - HIGH_START));
-  let vy = zone === 'low' ? 0.5 + 0.9 * (k / LOW_END) : zone === 'drive' ? 2.2 : 5;
+  // (the top of the power bar, aimed at the goal, is the hardest driven shot; aimed anywhere else it is a
+  // lofted ball with backspin: a clearance or a ball over the top)
+  const driven = zone === 'drive' || (zone === 'high' && atGoal);
+  const spinKind = zone === 'low' ? 'side' : driven ? 'top' : 'back';
+  const spinAmt = zone === 'low' ? curl : driven ? 3 : 6 + 4 * ((k - HIGH_START) / (1 - HIGH_START));
+  let vy = zone === 'low' ? 0.5 + 0.9 * (k / LOW_END) : driven ? 2.2 : 5;
   let yaw = 0;
   // the height it crosses the goal line at
-  const want = zone === 'low' ? null : (zone === 'drive' ? 0.45 + 0.85 * ((k - LOW_END) / (HIGH_START - LOW_END)) : 1.3 + 2.2 * ((k - HIGH_START) / (1 - HIGH_START))) + (err?.h || 0);
+  // (the ball's centre: under the bar's 1.45 m with the ball's 0.24 m and a margin. It used to climb to 1.3 m
+  // at the top of a driven shot, which hit the bar, and to 3.5 m at full power, which cleared it: holding
+  // the button for the hardest shot, the natural thing to do, missed every time.)
+  const want = zone === 'low' ? null : (zone === 'drive' ? 0.45 + 0.4 * ((k - LOW_END) / (HIGH_START - LOW_END)) : 0.85 + 0.05 * ((k - HIGH_START) / (1 - HIGH_START))) + (err?.h || 0);
   if (atGoal && want !== null) vy = clamp((want - R + 0.5 * G * (t / speed) ** 2) / (t / speed), 0.3, 10);
   const fly = (yy, vvy) => {
     const c = Math.cos(yy);

@@ -53,8 +53,8 @@ export function intercept(g, pl) {
 }
 
 function go(pl, x, z, spd, sprint = false) {
-  pl.go.x = clamp(x, -BX + 0.45, BX - 0.45);
-  pl.go.z = clamp(z, -BZ + 0.45, BZ - 0.45);
+  pl.go.x = clamp(x, -BX + 0.8, BX - 0.8); // (as near the boards as a player can stand: football.js bounds)
+  pl.go.z = clamp(z, -BZ + 0.8, BZ - 0.8);
   pl.go.spd = spd;
   pl.go.sprint = sprint;
 }
@@ -189,7 +189,7 @@ function defend(g, pl, c, lvl) {
     const tz = close ? g.ball.p.z + (gz / gl) * 0.55 : c.p.z + (gz / gl) * 0.9;
     go(pl, tx, tz, pl.top, d > 3);
     const bd = hyp(g.ball.p.x - pl.p.x, g.ball.p.z - pl.p.z);
-    const loose = hyp(g.ball.p.x - c.p.x, g.ball.p.z - c.p.z) > 0.6;
+    const loose = hyp(g.ball.p.x - c.p.x, g.ball.p.z - c.p.z) > 1.05; // (a dribbled ball runs up to 0.85 m ahead of the feet)
     if (bd < 1.35 && pl.tackleCd <= 0 && g.rand() < (loose ? 0.45 : 0.08) + lvl * 0.025 - (c.human ? 0.03 : 0)) g.tackle(pl, g.ball.p.x - pl.p.x, g.ball.p.z - pl.p.z);
     return;
   }

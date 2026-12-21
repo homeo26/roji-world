@@ -1,7 +1,8 @@
 // Football: a 3D match in the Sunny Kicks stadium. Team up with your partner against the Sunny Stars,
 // or play one vs one against your partner, each with a goalkeeper. Two short halves, first to 3 goals.
 // The ball has real physics (football/ball.js, a fixed 120 Hz step): it rolls, bounces, curls and spins,
-// is nudged ahead with each dribbling touch and can be lost, tackled loose or saved by a diving keeper.
+// stays at the feet of the kid a person dribbles it with (the computer's players nudge it ahead with each
+// touch), and can be lost, tackled loose or saved by a diving keeper. A person's shot is helped onto the goal.
 // Controls: stick to run (Sprint or Shift to run faster), hold Shoot to charge and let go to shoot where
 // the stick (or the mouse) points; Pass (hold for a lofted pass, Chip in one vs one); on defence the
 // buttons are Tackle and Switch (team mode).
@@ -31,10 +32,13 @@ const PG = 18; // gravity on the players' hops
 const REACH = 0.66; // a foot plays the ball this far from the body
 const CONTROL = 14; // a ball faster than this (against the player) bounces off instead of being controlled
 const KEEP = 1.9; // a dribbler this far from the ball has lost it
+const CARRY = 1.7; // closer than this a dribbled ball is kept at the feet (see carry)
+const STUMBLE = 0.3; // seconds a tackled player is off balance
+const EDGE = 0.8; // how near the boards a player can stand (see bounds)
 const HUMAN_TOP = 5.3;
 const SPRINT = 1.22;
 const ZONE_COLOR = { low: '#7fd3a7', drive: '#ffd166', high: '#ef5b6f' };
-const ZONE_TEXT = { low: 'Low shot', drive: 'Drive', high: 'High shot' };
+const ZONE_TEXT = { low: 'Low shot', drive: 'Drive', high: 'Power shot' };
 
 const LOOKS = {
   pip: { id: 'pip', name: 'Pip', gender: 'boy', skin: '#fbe6d8', hair: '#b5773d', hairstyle: 'spiky', outfit: 'tee-pants', top: '#ffd166', bottom: '#2c3e66', shoes: '#3b2b3f', accent: '#ffd166' },
@@ -244,6 +248,7 @@ export default {
         spot: V(),
         tag: null,
         sprinting: false,
+        far: 0, // seconds the ball they dribble has been out of their reach (carry)
       };
       players.push(pl);
       return pl;
@@ -551,7 +556,9 @@ export default {
       sgn,
       field,
       keeperOf,
-      level: (team) => (net && mode === 'duel' ? 3 : team === myTeam ? 3 : level),
+      // (the Sunny Stars' skill climbs 1.3 a level, to 10.4 at the top: with the ball at their feet and their
+      // shots on the goal, the two players had become too much for the upper levels as they stood)
+      level: (team) => (net && mode === 'duel' ? 3 : team === myTeam ? 3 : level * 1.3),
       rand: Math.random,
       ballPath,
       shoot: (pl, aim, k, err) => queueKick(pl, { kind: 'shot', aim, k, err }),
@@ -585,13 +592,16 @@ export default {
         if (hyp(b.p.x - fx, b.p.z - fz) < R + 0.48 && b.p.y < 0.85) return { kind: 'poke', dx, dz, d };
       }
       if (d > REACH + 0.1) return null;
-      if (pl.touchCd <= 0 && !pl.queued && b.p.y < 0.62 && d <= REACH) {
-        const front = (dx * Math.sin(pl.yaw) + dz * Math.cos(pl.yaw)) / (d || 1);
-        if (b.ctrl === pl) return { kind: 'dribble', dx, dz, d, front };
-        // a ball someone dribbles close to their feet is won only by a tackle; one they let run is anyone's
+      if (pl.touchCd <= 0 && !pl.queued && b.p.y < 0.62 && d <= REACH && b.ctrl === pl) {
+        if (!pl.human) return { kind: 'dribble', dx, dz, d };
+      } else if (pl.touchCd <= 0 && !pl.queued && b.p.y < 0.62 && d <= REACH) {
+        // a ball someone dribbles close to their feet is won only by a tackle; one they let run is anyone's.
+        // A person takes it off a computer player by getting a foot to it first (nearer to the ball than
+        // its dribbler is): running in for the ball wins it, without having to time the Tackle button.
         const c = b.ctrl;
         const cd = c && c !== pl ? hyp(b.p.x - c.p.x, b.p.z - c.p.z) : 9;
-        const theirs = cd < 1.0 && (cd < d + 0.3 || simT - (b.touchAt || 0) < 0.3);
+        // (clearly first, the higher the level: by 5 cm at the first, by 30 cm at the last)
+        const theirs = cd < 1.0 && (pl.human && !c.human ? cd < d - 0.05 - helpLevel() * 0.03 : cd < d + 0.3 || simT - (b.touchAt || 0) < 0.3);
         const rv = hyp(b.v.x - pl.v.x, b.v.z - pl.v.z);
         if (!theirs && rv <= CONTROL) return { kind: 'first', dx, dz, d, rv };
       }
@@ -600,10 +610,53 @@ export default {
         const nz = dz / (d || 1);
         // the body: someone else's ball bounces off; our own is pushed along, never walked through
         if (b.ctrl === pl) return { kind: 'push', nx, nz, d };
+        // (not the ball they have just kicked: struck from the far side of their body, toward where they
+        // aim, it used to bounce straight back off their own legs)
+        if (b.last === pl && pl.touchCd > 0.08) return null;
         if ((b.v.x - pl.v.x) * nx + (b.v.z - pl.v.z) * nz < -0.3) return { kind: 'block', nx, nz, d };
       }
       return null;
     }
+    // Close control, for the kids a person runs. The ball they dribble stays at their feet: just ahead of
+    // the way the stick points, round them when they turn, still when they stand.
+    // It used to be nudged ahead by a touch every quarter of a second and then roll free, as the computer's
+    // players still dribble. For a person that ran it 0.7 to 1.2 m off the foot, which the computer's
+    // defenders read as a loose ball and tackled at once; it kept its old line through a turn; it rolled
+    // away from a player who stopped; and against the boards its own dribbler pinned it there (a casual
+    // match had it at the boards for 27% of the play).
+    function carry(pl, b, h) {
+      if (pl.stun > 0 || pl.y > 0.35 || b.p.y > R + 0.25) return;
+      const dx = b.p.x - pl.p.x;
+      const dz = b.p.z - pl.p.z;
+      const d = hyp(dx, dz);
+      if (d > CARRY || d < 1e-4) return;
+      // a ball that will not come (it lies beyond a post, a net or another player) is not theirs for long
+      pl.far = d > REACH + 0.3 ? pl.far + h : 0;
+      if (pl.far > 0.6) {
+        pl.far = 0;
+        b.ctrl = null;
+        return;
+      }
+      const m = moveDir(pl);
+      const sp = hyp(pl.v.x, pl.v.z);
+      const want = m ? Math.atan2(m[0], m[1]) : pl.yaw;
+      const at = Math.atan2(dx, dz);
+      const turn = Math.atan2(Math.sin(want - at), Math.cos(want - at));
+      // it goes round the player, never through them: at most a step of the way round at a time
+      const ang = at + clamp(turn, -1.1, 1.1);
+      // a stride's length ahead, a little more at a run, and tapped on with each step
+      const lead = 0.56 + sp * 0.035 + (pl.sprinting ? 0.08 : 0) + (sp > 1 ? Math.sin(simT * 11 + pl.idx) * 0.045 : 0);
+      const rad = Math.abs(turn) > 1.1 ? clamp(d, 0.52, lead) : lead;
+      const tx = pl.p.x + Math.sin(ang) * rad;
+      const tz = pl.p.z + Math.cos(ang) * rad;
+      b.v.x = damp(b.v.x, pl.v.x + (tx - b.p.x) * 11, 18, h);
+      b.v.z = damp(b.v.z, pl.v.z + (tz - b.p.z) * 11, 18, h);
+      if (b.p.y <= R + 0.02) b.v.y = Math.min(b.v.y, 0);
+      Ball.rolling(b.v, b.w);
+      if (d <= REACH + 0.25) b.touchAt = simT;
+    }
+    // The computer's players dribble with a touch every quarter of a second that rolls the ball on ahead of
+    // them (so a person can get a foot to it first)
     function dribbleOf(pl, dx, dz, d) {
       const m = moveDir(pl);
       const out = { v: V(), w: V(), cd: 0.12 };
@@ -676,7 +729,7 @@ export default {
     const pokeOf = (pl, dx, dz, d) => pokeKick(pl.dashDir, { x: dx / (d || 1), z: dz / (d || 1) });
 
     function stumble(pl) {
-      pl.stun = 0.45;
+      pl.stun = STUMBLE;
       pl.kid.squash = 0.75;
       pl.hold = pl.passHold = 0;
       pl.queued = null;
@@ -687,6 +740,7 @@ export default {
     function touches() {
       for (const pl of players) {
         if (pl.remote || pl.role === 'keeper') continue;
+        if (ball.ctrl === pl && pl.human && !ball.held && !following) carry(pl, ball, STEP);
         const t = touchKind(pl, ball);
         if (!t) continue;
         if (t.kind === 'push') {
@@ -738,6 +792,10 @@ export default {
             popFor({ [pl.idx]: 'Tackle!', [victim.idx]: `${pl.name} tackles you!`, '*': `${pl.name} tackles!` }, colors[pl.team], 800);
           }
         } else {
+          // (only a hard ball takes a moment to bring down: a slow one off the body is played at once.
+          // Every bump used to cost 0.15 s, so a ball rolling back into a player again and again was never
+          // theirs to play)
+          const hard = hyp(ball.v.x - pl.v.x, ball.v.z - pl.v.z) > 4;
           const r = blockOf(pl, ball, t.nx, t.nz);
           ball.v.copy(r.v);
           ball.w.copy(r.w);
@@ -746,7 +804,7 @@ export default {
           if (prev && prev !== pl) ball.ctrl = null;
           ball.last = pl;
           ball.shot = false;
-          pl.touchCd = Math.max(pl.touchCd, 0.15);
+          if (hard) pl.touchCd = Math.max(pl.touchCd, 0.15);
           sfx('kick', 0.3);
         }
         contact(pl);
@@ -838,6 +896,31 @@ export default {
       return { kind: lofted ? 'loft' : 'space', aim: { x: p.aim.x, z: p.aim.z } };
     }
 
+    // The two helps a person gets (the shot onto the goal, the foot in first) ease off as the level rises.
+    // A match played together has no level of its own (each device keeps its own): the middle one.
+    const helpLevel = () => (net ? 3 : level);
+
+    // A person's shot is helped onto the goal. A stick has eight ways to point on a keyboard and a thumb is
+    // no finer, and the goal is 3.6 m wide: aimed goalward from most of the pitch the ball went wide. If the
+    // aim points roughly at the goal, the shot goes inside the posts on the side it leans to; aimed well
+    // away from the goal (a clearance, a ball down the wing) it goes where it points, as before.
+    function goalAim(p, b, aim) {
+      const s = sgn(p.team);
+      const gx = (s * L - b.p.x) * s; // metres to the goal line
+      if (gx < 0.4 || gx > 19 || aim.x * s < 0.25) return { x: aim.x, z: aim.z };
+      const zt = b.p.z + (aim.z / (aim.x * s)) * gx; // where the aim crosses the goal line
+      if (Math.abs(zt) > GW + 5) return { x: aim.x, z: aim.z };
+      // (as far inside the post as the keeper's side needs: 0.5 m at the first level, 0.8 m at the last)
+      const inside = GW - 0.5 - helpLevel() * 0.04;
+      // an aim inside the posts is kept; one that misses is brought in, and the further it misses the nearer
+      // the middle the shot goes (a stick pointed well across the goal used to find the far corner every
+      // time, where no keeper can get: twelve goals from twelve from the wings)
+      const over = Math.abs(zt) - inside;
+      const z = over <= 0 ? zt : Math.sign(zt) * Math.max(0.3, inside - over * 0.3);
+      const l = hyp(gx, z - b.p.z);
+      return { x: (s * gx) / l, z: (z - b.p.z) / l };
+    }
+
     // Once a frame: the stick moves the kid you run, the buttons kick, tackle, pass, call and switch
     // Seconds the player has had a hand on the controls. The partner and the keeper can win a match on
     // their own, and a match nobody played should not earn the stars of one that was
@@ -859,20 +942,7 @@ export default {
       const spd = p.top * (p.sprinting ? SPRINT : 1) * (has ? 0.95 : 1) * (p.hold > 0 ? 0.8 : 1);
       p.want.set(dx * spd * mag, 0, dz * spd * mag);
       p.intent = mag > 0.2 ? { x: dx, z: dz } : null;
-      if (has && mag > 0.2) {
-        const bx = b.p.x - p.p.x;
-        const bz = b.p.z - p.p.z;
-        const bd = hyp(bx, bz);
-        const ahead = (bx * dx + bz * dz) / (bd || 1);
-        if (bd > 0.3 && bd < (p.sprinting ? 0.95 : 1.45) && ahead < 0.6) {
-          // turning: step round to the ball first, the next touch takes it the new way
-          p.want.set((bx / bd) * spd * mag, 0, (bz / bd) * spd * mag);
-        } else if (bd > 0.3 && bd < 1.5 && ahead > 0.5) {
-          // a little help to keep the ball in front
-          p.want.x += (bx / bd - dx) * spd * mag * 0.25;
-          p.want.z += (bz / bd - dz) * spd * mag * 0.25;
-        }
-      }
+      // (the kid goes where the stick points; the ball it dribbles comes round to its feet: carry)
       // where a kick goes: the mouse, else the stick, else the way the kid faces
       const m = mouseAim(b.p);
       if (m) p.aim.set(m.x, 0, m.z);
@@ -890,7 +960,7 @@ export default {
         if (!has) p.hold = 0;
         else if ((input.held('action') || mouse.down) && p.hold < 1) p.hold += dt;
         else {
-          queueKick(p, { kind: 'shot', aim: { x: p.aim.x, z: p.aim.z }, k: clamp(p.hold / 0.95, 0.06, 1) });
+          queueKick(p, { kind: 'shot', aim: goalAim(p, b, p.aim), k: clamp(p.hold / 0.95, 0.06, 1) });
           p.hold = 0;
         }
       }
@@ -932,8 +1002,12 @@ export default {
       steer(pl);
     }
     function bounds(pl) {
-      pl.p.z = clamp(pl.p.z, -BZ + 0.4, BZ - 0.4);
-      pl.p.x = clamp(pl.p.x, -BX + 0.4, BX - 0.4);
+      // 0.8 m off the boards: a ball lying against them (its centre 0.3 m off) is then a foot's length from
+      // the nearest a player can stand, and never inside them. At 0.4 m a player stood inside such a ball:
+      // their body blocked every kick they played on it, two of them held it still between them, and in
+      // six casual matches the ball lay dead at the boards for 30 to 86 of the 120 seconds in three.
+      pl.p.z = clamp(pl.p.z, -BZ + EDGE, BZ - EDGE);
+      pl.p.x = clamp(pl.p.x, -BX + EDGE, BX - EDGE);
       // the posts stop everyone; only keepers step into their goal
       for (const s of [-1, 1]) {
         for (const zs of [-1, 1]) {
@@ -1549,7 +1623,7 @@ export default {
         const k = clamp(p.hold / 0.95, 0.06, 1);
         const zone = zoneOf(k);
         H.power(k, ZONE_TEXT[zone]);
-        const r = shotKick(b.p, { x: p.aim.x, z: p.aim.z }, k, sgn(p.team));
+        const r = shotKick(b.p, goalAim(p, b, p.aim), k, sgn(p.team));
         trajectory(b.p, r.v, r.w, 1.6, 6, dots);
         aimDots.show(dots, ZONE_COLOR[zone]);
       } else if (p.passHold > 0.12) {
@@ -2055,15 +2129,9 @@ export default {
             return;
           }
         }
+        carry(me, b, h);
         const t = touchKind(me, b);
         if (t?.kind === 'push') pushOut(me, b, t.nx, t.nz);
-        if (t?.kind === 'dribble') {
-          const r = dribbleOf(me, t.dx, t.dz, t.d);
-          b.v.copy(r.v);
-          b.w.copy(r.w);
-          b.touchAt = simT;
-          me.touchCd = r.cd;
-        }
         b.step(h, guestEvent);
         me.own += h;
         // the host never confirmed it: show its ball again
@@ -2111,7 +2179,7 @@ export default {
         scratchB.w.copy(r.w);
         scratchB.p.x = me.p.x + t.nx * (R + 0.25);
         scratchB.p.z = me.p.z + t.nz * (R + 0.25);
-        me.touchCd = 0.15;
+        if (hyp(src.v.x - me.v.x, src.v.z - me.v.z) > 4) me.touchCd = Math.max(me.touchCd, 0.15);
         sendTouch('blk', scratchB);
         startGhost(scratchB);
         FS.kick(sound, 0.3);
@@ -2183,7 +2251,7 @@ export default {
     });
     link.listen('stun', () => {
       if (link.host || !me) return;
-      me.stun = 0.45;
+      me.stun = STUMBLE;
       me.kid.squash = 0.75;
       me.hold = me.passHold = 0;
       me.queued = null;
@@ -2346,7 +2414,7 @@ export default {
       phaseT = 0;
       takeBack();
       players.forEach((p, i) => {
-        p.p.set(-6 + i * 1.3, 0, W + 0.4);
+        p.p.set(-6 + i * 1.3, 0, BZ - EDGE);
         p.v.set(0, 0, 0);
         p.want.set(0, 0, 0);
         p.dive = null;
@@ -2371,6 +2439,7 @@ export default {
       return { zone: r.zone, v: arr(r.v), w: arr(r.w) };
     };
     dbg.acc = () => acc;
+    dbg.goalAim = (x, z, ax, az) => goalAim(me, { p: { x, z } }, { x: ax, z: az });
     dbg.resetScore = () => (score[0] = score[1] = 0);
     // a loose ball at (x, z) (the host)
     dbg.place = (x, z) => {

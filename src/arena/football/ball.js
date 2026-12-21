@@ -21,6 +21,8 @@ const PR = 0.065; // post and bar radius
 const NET_IN = 0.55; // how far into the ball the net gives (in radii)
 const { L, GW, GH, GD, GDT, BX, BZ } = A;
 const BH = 0.62; // the boards' height: a ball higher than this flies out of play
+const BANK = 0.45; // the banked strip at the foot of the boards, metres wide
+const BANK_G = 6.5; // and how hard it rolls a ball back in at the board itself, m/s/s
 const C = (GD - GDT) / GH; // back net: depth = GD - C * height
 const CN = Math.hypot(1, C);
 
@@ -92,6 +94,16 @@ export class Ball {
         w.x += (-1.5 * dz) / R;
         w.z += (1.5 * dx) / R;
       }
+      // the foot of the boards is banked: a ball rolling slowly along them, or lying in a corner, comes
+      // away from them (it used to lie flush against them, where nobody could get a foot behind it)
+      const ez = Math.abs(p.z) - (BZ - 0.06 - R - BANK);
+      const ex = Math.abs(p.x) - (BX - 0.06 - R - BANK);
+      if (ez > 0) v.z -= Math.sign(p.z) * BANK_G * Math.min(1, ez / BANK) * h;
+      if (ex > 0 && Math.abs(p.z) > GW) v.x -= Math.sign(p.x) * BANK_G * Math.min(1, ex / BANK) * h;
+      // and outside a goal's side netting, where no field player can stand (they are kept off the goal):
+      // a ball lying against the net rolls away from it into the pocket beside the goal
+      const en = BANK - (Math.abs(p.z) - GW - R);
+      if (Math.abs(p.x) > L && en > 0 && en <= BANK + 0.05) v.z += Math.sign(p.z) * BANK_G * Math.min(1, en / BANK) * h;
       const sp = Math.hypot(v.x, v.z);
       if (sp > 0) {
         const dec = (ROLL + ROLL_V * sp) * h;
